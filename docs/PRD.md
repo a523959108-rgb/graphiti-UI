@@ -502,3 +502,25 @@ Graphiti 维护者对字段的定义（v0.32 讨论，PR 2175）是：
 2. 图谱页在已有 `subgraph` 上调用 `filterSubgraphAsOf`，不要为了截至日期再打 `/api/graph`。未选日期时，原来的「显示已失效边」继续生效；选了日期之后，以这一天的时间状态为准。
 3. `SavedQueryList` 的 `onRerun` 收到收藏后，用 `replaySavedQuery(saved).request` 再跑原来的搜索或图谱装配，然后 `applySavedView(saved, { facts, subgraph })`。
 4. `CopyEvidenceButton` 接收当前可见的事实或边，以及这次结果里已有的片段。不要把设置对象传进去。
+
+## 15. 写入回执与更正记忆
+
+`add_memory` 仍然只表示进入队列。控制台在本地再留一条回执，用来追踪这次提交后来有没有变成片段。回执不写进仓库，开发时落在 `apps/server/data/receipts.json`（该目录已忽略）。写入前先脱敏，文件里不放密钥。
+
+回执状态只有三种：
+
+| 状态 | 何时 |
+| --- | --- |
+| 已入队 | `add_memory` 正常返回。抽取还没完成，所以还不能当成已经出现在图里。 |
+| 已找到对应片段 | 同一分组里恰好有一个片段带有这次的提交标识。 |
+| 暂未确认 | 请求超时。可能已经入队，也可能没有。 |
+
+提交标识是每次写入新生成的 UUID，放在 `source_description` 开头（`submission:<uuid>`），避免 300 字截断把它切掉。名称只用于展示。两条同名记忆必须能分开追踪。只靠名称相同、标识出现在别的分组、或同一个标识同时出现在多条片段上，都不把状态改成「已找到对应片段」。
+
+请求超时不自动再调用 `add_memory`。界面和接口提供「查一下是否已提交」，用 `get_episodes` 做一次只读核对。工具结果里的非空 `error` 仍由公共解析层当成失败，这种失败不记成已入队。
+
+更正从一条已有事实开始，带入原事实、分组和来源。操作者改完正文后，仍通过现有 `add_memory` 提交，可选 `referenceTime` 照旧传给 `reference_time`。不新增删除或覆盖工具，不调用 `clear_graph`。更正回执保存原事实快照；对照视图一边是原事实（能重新读到边时用当前的 `invalid_at` 判断是否已失效），另一边是按提交标识关联到的片段，以及 `get_episode_entities` 抽出的结果。
+
+`POST /api/memory` 在原有字段上增加回执。成功时多返回 `receipt`。超时返回 504，`checkHint` 为「查一下是否已提交」，`resubmitted` 为 false。`GET /api/receipts` 列出本地回执。`POST /api/receipts/:submissionId/check` 只读核对。`GET /api/receipts/:submissionId/comparison` 返回并排对照。样例模式走同一套回执，数据仍只在本进程内存里的样例图上，不会发到 MCP。
+
+界面组件在 `apps/web/src/receipts/`：回执面板、更正表单、「发起更正」按钮、并排对照。时间用 `Asia/Shanghai`，并标注「北京时间」。这些组件尚未接到现有写入页和事实详情侧栏，避免和并行的前端改动互相覆盖。

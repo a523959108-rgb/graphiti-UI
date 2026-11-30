@@ -1,6 +1,5 @@
 import { Hono } from "hono";
 import {
-  buildAddMemoryArgs,
   buildEpisodeQuery,
   buildFactQuery,
   buildNodeQuery,
@@ -22,7 +21,9 @@ import {
 import type { SampleMemory } from "@graphiti-ui/domain";
 import { collectStatus } from "./collectStatus.js";
 import { loadSubgraph, traceEpisodes } from "./graphRequest.js";
+import { mountReceiptRoutes, submitMemory } from "./memoryReceipt.js";
 import type { LogBuffer } from "./logBuffer.js";
+import { ReceiptStore } from "./receiptStore.js";
 import type { McpClient } from "./mcpClient.js";
 import type { ProcessControl } from "./processControl.js";
 import { mountStatic } from "./static.js";
@@ -36,6 +37,7 @@ export interface AppDeps {
   fetchHealth: (url: string) => Promise<{ ok: boolean; detail: string }>;
   processes: ProcessControl;
   sample: SampleMemory;
+  receipts?: ReceiptStore;
   now: () => Date;
   readLogFile: (filePath: string) => Promise<string>;
   staticRoot?: string | null;
@@ -64,6 +66,8 @@ function textField(body: Record<string, unknown>, key: string): string {
 }
 
 export function createApp(deps: AppDeps): Hono {
+  const receipts = deps.receipts ?? new ReceiptStore(null, deps.now);
+  const memoryDeps = { ...deps, receipts };
   const app = new Hono();
 
   app.onError((error, c) => {
@@ -179,27 +183,11 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   app.post("/api/memory", async (c) => {
-    const body = await readObject(c);
-    const input = {
-      name: textField(body, "name"),
-      body: textField(body, "body"),
-      groupId: textField(body, "groupId") || deps.settings.current.groupId,
-      source: textField(body, "source") || "text",
-      sourceDescription: textField(body, "sourceDescription"),
-      referenceTime: textField(body, "referenceTime"),
-    };
-    const args = buildAddMemoryArgs(input);
-    if (deps.settings.current.mode === "sample") {
-      deps.sample.add({ ...input, now: deps.now() });
-      const message = "已写入样例内存，没有发送到 Graphiti。";
-      deps.logs.push("写入", true, `${args.name}（样例，${String(args.episode_body).length} 字）`);
-      return c.json({ mode: "sample", queued: false, message });
-    }
-    await deps.mcp.callTool("add_memory", args);
-    const message = `已入队，分组 ${String(args.group_id)}。抽取在后台进行，现在还搜不到。`;
-    deps.logs.push("写入", true, `${args.name}（${String(args.episode_body).length} 字）已入队`);
-    return c.json({ mode: "live", queued: true, message });
+    const result = await submitMemory(memoryDeps, await readObject(c));
+    return c.json(result.payload, result.status);
   });
+
+  mountReceiptRoutes(app, memoryDeps);
 
   app.get("/api/logs", async (c) => {
     const filePath = deps.settings.current.logFilePath;

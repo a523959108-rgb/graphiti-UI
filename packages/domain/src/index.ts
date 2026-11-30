@@ -74,6 +74,32 @@ export {
   SUBGRAPH_EPISODE_LIMIT,
 } from "./focus.js";
 export type { GraphFocus, GraphFocusKind } from "./focus.js";
+export {
+  CHECK_SUBMISSION_LABEL,
+  RECEIPT_STATUS_LABEL,
+  ReceiptBook,
+  classifyWriteError,
+  isSubmissionId,
+  isSubmitTimeout,
+  matchReceiptEpisode,
+  normalizeSource,
+  presentReceipt,
+  receiptStatusLabel,
+  stampSourceDescription,
+  submissionMarker,
+  textCarriesSubmission,
+} from "./receipt.js";
+export type {
+  EpisodeCandidate,
+  OriginalFactSnapshot,
+  PublicReceipt,
+  ReceiptStatus,
+  RecordReceiptInput,
+  WriteFailure,
+  WriteReceipt,
+} from "./receipt.js";
+export { COMPARISON_NOTE, buildComparison, buildCorrectionDraft } from "./correction.js";
+export type { ComparisonFact, ComparisonMatch, ComparisonView, CorrectionDraft, CorrectionDraftInput } from "./correction.js";
 export { DEFAULT_SETTINGS } from "./types.js";
 export type {
   ConsoleMode,
