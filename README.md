@@ -105,3 +105,13 @@ npx vite --config apps/web/vite.activity.config.ts
 ```
 
 预览页在 `http://127.0.0.1:5174/activity.html`，`/api` 代理到 `127.0.0.1:4177`。
+
+## 来源别名
+
+左侧导航有「设置」。可以把多条不同的 `source_description` 归到同一个 Agent 名称。保存后，活动流的来源标签、筛选项和按来源筛选的结果马上改用这套映射，不用重启。归到同一个名称的说明在筛选器里只占一项；选中后，这些说明的片段都会出现。
+
+没有用户别名时，内置映射保持原样：两条「手动导入」仍然是两个筛选项。匹配仍是去掉首尾空白后的全文相等。取消映射后，该说明回到「来源未知」。
+
+别名写在 `source-aliases.json`，与 `settings.json`、`receipts.json` 同一目录。开发时是 `apps/server/data/source-aliases.json`，该目录已忽略，不进仓库，也不进浏览器本地存储。像密钥的来源说明或 Agent 名称会拒绝保存。规格在 [docs/PRD.md](docs/PRD.md) 第 18 节。
+
+样例演示：状态页改成样例模式，打开「设置」，把 `local-agent-migration import-ready` 和 `共享记忆-可导入事实草稿.md (2026-11-30)` 都填成同一个 Agent 名称并保存，再打开「活动」查看筛选和标签。

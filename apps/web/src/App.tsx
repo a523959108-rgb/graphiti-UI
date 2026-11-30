@@ -7,10 +7,11 @@ import { GraphPage } from "./pages/GraphPage";
 import { LogsPage } from "./pages/LogsPage";
 import { QueryPage } from "./pages/QueryPage";
 import { RetrievalTestsPage } from "./retrieval-tests/RetrievalTestsPage";
+import { SourceAliasPage } from "./settings/SourceAliasPage";
 import { StatusPage } from "./pages/StatusPage";
 import { WritePage } from "./pages/WritePage";
 
-type Page = "status" | "query" | "retrieval" | "activity" | "write" | "logs" | "graph";
+type Page = "status" | "query" | "retrieval" | "activity" | "write" | "logs" | "graph" | "settings";
 
 const PAGES: { id: Page; label: string }[] = [
   { id: "status", label: "状态" },
@@ -20,6 +21,7 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "write", label: "写入" },
   { id: "logs", label: "日志" },
   { id: "graph", label: "图谱" },
+  { id: "settings", label: "设置" },
 ];
 
 export function App() {
@@ -114,6 +116,7 @@ export function App() {
           ) : null}
           {page === "logs" ? <LogsPage /> : null}
           {page === "graph" ? <GraphPage settings={settings} intent={graphIntent} /> : null}
+          {page === "settings" ? <SourceAliasPage /> : null}
         </main>
       </div>
     </div>
@@ -176,6 +179,14 @@ function NavIcon({ id }: { id: Page }) {
         <circle cx="5.5" cy="10" r="1.35" />
         <circle cx="5.5" cy="14" r="1.35" />
         <path d="M8.6 6h7M8.6 10h5.4M8.6 14h3.6" />
+      </svg>
+    );
+  }
+  if (id === "settings") {
+    return (
+      <svg {...props}>
+        <circle cx="10" cy="10" r="2.3" />
+        <path d="M10 3.1v1.7M10 15.2v1.7M3.1 10h1.7M15.2 10h1.7M5.1 5.1l1.2 1.2M13.7 13.7l1.2 1.2M14.9 5.1l-1.2 1.2M6.3 13.7l-1.2 1.2" />
       </svg>
     );
   }

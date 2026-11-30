@@ -115,6 +115,16 @@ export {
   resolveSource,
 } from "./sourceMap.js";
 export type { ResolvedSource, SourceKind, SourceRule } from "./sourceMap.js";
+export {
+  SourceAliasBook,
+  listSourceAliasRows,
+  parseSourceAliasInput,
+  parseSourceAliases,
+  presentSourceAlias,
+  resolveSourceWithAliases,
+  sourceAliasId,
+} from "./sourceAlias.js";
+export type { SourceAlias, SourceAliasEpisode, SourceAliasRow } from "./sourceAlias.js";
 export { buildActivityFeed, presentEpisodeTrace } from "./activity.js";
 export type {
   ActivityEndpoint,
