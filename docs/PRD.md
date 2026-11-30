@@ -580,3 +580,46 @@ Graphiti 维护者对字段的定义（v0.32 讨论，PR 2175）是：
 | 共享记忆导入 1. 人与偏好 | `local-agent-migration import-ready` | 2026-11-30T03:20:00.000Z |
 
 上表按活动流的显示顺序排列。「共享记忆导入 2. 机器与网络」的事实起点不在样例节点里，用来看完整 UUID。活动流不改查询页、图谱页、`styles.css`、`apps/web/src/p2/` 或 `apps/web/src/receipts/`。导航只在 `App.tsx` 增加「活动」一项。
+
+## 17. 记忆检索测试
+
+这一节用来核对「同一句查询、同一个分组、同一个 Top K」还会不会把预期事实带回来。它只读，复用现有的事实查询，不新开数据库会话，不调用 `clear_graph`，也不连接一个另写的 MCP 查询。
+
+### 17.1 用例
+
+查询页每条事实结果上有「设为预期命中」。按下后记下这次搜索的查询词、分组、Top K（当次 `limit`）和事实 UUID。查询词或分组若像密钥，按收藏查询的规则拒绝保存。
+
+同一查询词、分组和 Top K 合并成一条用例，把 UUID 追加到预期列表；已经在列表里的不重复。可以取消某一条预期，也可以删掉整条用例。预期被拿光时，这条用例一起删掉。改 Top K 时，如果已经有同一查询词和分组的那一档，预期并进那一条。
+
+入口在左侧导航，紧挨「查询」，名称是「检索测试」。
+
+### 17.2 重跑
+
+「重跑全部用例」对每一条用例再查一次事实。样例模式走 `SampleMemory.searchFacts`，实时模式走 MCP `search_memory_facts`。参数仍由 `buildFactQuery` 生成，和 `POST /api/query/facts` 是同一条路径。不把截至日期写进这次查询。
+
+一条用例请求失败时，其余用例继续跑。整次重跑仍返回 200，失败写在对应用例上。直接调用 `POST /api/query/facts` 时，同样的失败仍是 502。
+
+### 17.3 命中、未命中和请求失败
+
+排名从 1 开始，按这次返回列表里的位置计算。
+
+| 结果 | 条件 | 当前排名 |
+| --- | --- | --- |
+| 命中 | 该 UUID 出现在返回列表里，且名次不超过 Top K | 1 基名次 |
+| 未命中 | 请求成功，但该 UUID 不在 Top K 内 | 空 |
+| 请求失败 | MCP 超时或其他查询失败（`McpCallError`，事实接口上是 502） | 空。整条用例的预期都标成请求失败，不把它们记成未命中 |
+
+上次排名取上一次跑完（命中或未命中）的名次。未命中的名次是空的，也算跑完。若上一次是请求失败并且没有名次，就再往前找最近一次有名次的结果。第一次跑，上次排名为空。请求失败不会改写这个上次排名。
+
+点一条结果打开该事实和来源：走现有的 `GraphIntent` / `onOpenGraph`，`focus.kind` 为 `fact`，来源仍用 `POST /api/episodes/trace`。UUID 完整显示，不截断。时间用 `Asia/Shanghai`，并标注「北京时间」。
+
+### 17.4 持久化
+
+用例和上次跑完的结果写在 `retrieval-tests.json`，与 `settings.json`、`receipts.json` 同一目录。`createRuntime` 用 `GRAPHITI_UI_DATA`，没有时用进程工作目录下的 `data/`。开发时服务从 `apps/server` 启动，所以文件是 `apps/server/data/retrieval-tests.json`（该目录已忽略）。写入方式和回执一样：临时文件再改名，解析时丢掉未声明字段，文件模式 `0o600`。不放进浏览器 `localStorage`，也不提交到仓库。返回给页面的内容先走 `stripSensitive` / `redact`。
+
+### 17.5 样例
+
+不要改动原有样例事实的相对顺序。另外加一小簇只会被「检索探针」命中的事实，顺序稳定，常量是 `SAMPLE_RETRIEVAL_RANK`。分组 `lab` 里原有的 `SAMPLE_LAB_FACT` 用来核对非默认分组。
+
+`SampleMemory.searchFacts` 对查询词「（样例）MCP 超时」（`SAMPLE_MCP_TIMEOUT_QUERY`）抛出超时类 `McpCallError`。因此样例模式下，`POST /api/query/facts` 和重跑都会走请求失败，不需要连接 `127.0.0.1:8765`。
+

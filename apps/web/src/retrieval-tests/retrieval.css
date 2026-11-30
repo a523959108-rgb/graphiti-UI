@@ -1,0 +1,72 @@
+.retrieval-case {
+  display: grid;
+  gap: 12px;
+}
+
+.retrieval-open {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+}
+
+.retrieval-open:hover strong {
+  text-decoration: underline;
+}
+
+.retrieval-open .mono {
+  word-break: break-all;
+}
+
+.retrieval-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--surface-recessed);
+  color: var(--muted);
+}
+
+.retrieval-pill-hit {
+  background: var(--green-soft);
+  color: var(--green);
+  border-color: var(--green-border);
+}
+
+.retrieval-pill-miss {
+  background: var(--amber-soft);
+  color: var(--amber);
+  border-color: var(--amber-border);
+}
+
+.retrieval-pill-failed {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: var(--danger-border);
+}
+
+.retrieval-k {
+  width: 96px;
+}
+
+.retrieval-add {
+  display: grid;
+  grid-template-columns: 1.4fr 0.7fr 96px 1.2fr auto;
+  gap: 12px;
+  align-items: end;
+}
+
+@media (max-width: 860px) {
+  .retrieval-add {
+    grid-template-columns: 1fr;
+  }
+}

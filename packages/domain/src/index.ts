@@ -57,11 +57,15 @@ export {
   SAMPLE_LAB_FACT,
   SAMPLE_LAB_GROUP,
   SAMPLE_LAB_NODE,
+  SAMPLE_MCP_TIMEOUT_QUERY,
   SAMPLE_MULTI_FACT,
   SAMPLE_OLD_EPISODE,
   SAMPLE_OLD_FACT,
   SAMPLE_PENDING_FACT,
   SAMPLE_RECENT_EPISODE,
+  SAMPLE_RETRIEVAL_EPISODE,
+  SAMPLE_RETRIEVAL_QUERY,
+  SAMPLE_RETRIEVAL_RANK,
 } from "./sample.js";
 export { assembleSubgraph, classifyEdge, mergeSubgraphs, EDGE_STATE_LABEL } from "./subgraph.js";
 export type { EdgeVisualState, GraphLink, GraphNode, Subgraph } from "./subgraph.js";
@@ -121,6 +125,8 @@ export type {
   ActivitySourceOption,
 } from "./activity.js";
 export { ACTIVITY_SAMPLE_IDS, createActivitySample } from "./activitySample.js";
+export { RetrievalBook, parseRetrievalCases, presentRetrievalCase, RETRIEVAL_OUTCOME_LABEL } from "./retrieval.js";
+export type { ExpectFactInput, RetrievalCase, RetrievalExpectation, RetrievalOutcome } from "./retrieval.js";
 export { DEFAULT_SETTINGS } from "./types.js";
 export type {
   ConsoleMode,

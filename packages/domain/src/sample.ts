@@ -1,4 +1,5 @@
 import { buildAddMemoryArgs, buildEpisodeQuery, buildFactQuery, buildNodeQuery } from "./args.js";
+import { McpCallError } from "./errors.js";
 import type { MemoryEpisode, MemoryFact, MemoryNode } from "./types.js";
 
 const SERVICE = "11111111-1111-4111-8111-111111111111";
@@ -20,6 +21,17 @@ export const SAMPLE_LAB_FACT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb9";
 export const SAMPLE_MULTI_FACT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb10";
 export const SAMPLE_OLD_FACT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb11";
 export const SAMPLE_PENDING_FACT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb13";
+
+/** 检索测试专用。查询词只命中这一簇，顺序就是稳定排名。 */
+export const SAMPLE_RETRIEVAL_QUERY = "检索探针";
+export const SAMPLE_MCP_TIMEOUT_QUERY = "（样例）MCP 超时";
+export const SAMPLE_RETRIEVAL_EPISODE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa30";
+export const SAMPLE_RETRIEVAL_RANK = [
+  "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb21",
+  "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb22",
+  "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb23",
+  "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb24",
+] as const;
 
 /** 供截至日期演示。生效、失效都是北京时间整点，expired_at 故意落在生效之前。 */
 export const SAMPLE_DATE_WINDOW = {
@@ -253,6 +265,20 @@ export function createSampleSeed(now = new Date()): {
       episodes: [EPISODE, SAMPLE_OLD_EPISODE, SAMPLE_ARCHIVED_EPISODE],
       attributes: {},
     },
+    ...SAMPLE_RETRIEVAL_RANK.map((uuid, index) => ({
+      uuid,
+      name: `PROBE_${index + 1}`,
+      fact: `检索探针${["甲", "乙", "丙", "丁"][index]}，稳定排在第 ${index + 1} 位。`,
+      source_node_uuid: CONSOLE,
+      target_node_uuid: SERVICE,
+      group_id: "main",
+      created_at: `2026-11-01T02:0${index}:00.000Z`,
+      valid_at: "2026-11-01T02:00:00.000Z",
+      invalid_at: null,
+      expired_at: null,
+      episodes: [SAMPLE_RETRIEVAL_EPISODE],
+      attributes: {},
+    })),
   ];
   const olderEpisodes: MemoryEpisode[] = Array.from({ length: 9 }, (_, index) => {
     const day = 29 - index;
@@ -284,6 +310,15 @@ export function createSampleSeed(now = new Date()): {
       created_at: "2026-03-01T00:00:00.000Z",
       source: "text",
       source_description: "样例日期窗",
+      group_id: "main",
+    },
+    {
+      uuid: SAMPLE_RETRIEVAL_EPISODE,
+      name: "检索探针说明",
+      content: "检索探针甲到丁按写入顺序稳定排列，用来核对 Top K。这不是真实记忆。",
+      created_at: "2026-10-01T02:00:00.000Z",
+      source: "text",
+      source_description: "graphiti-console",
       group_id: "main",
     },
     ...olderEpisodes,
@@ -319,6 +354,9 @@ export class SampleMemory {
 
   searchFacts(query: string, groupId: string, limit: number): MemoryFact[] {
     const args = buildFactQuery({ query, groupId, limit });
+    if (args.query === SAMPLE_MCP_TIMEOUT_QUERY) {
+      throw new McpCallError("The operation was aborted due to timeout");
+    }
     return this.facts
       .filter((fact) => fact.group_id === args.group_ids && hit(query, [fact.fact, fact.name]))
       .slice(0, Number(args.max_facts));

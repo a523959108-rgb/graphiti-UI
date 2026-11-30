@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import {
   buildEpisodeQuery,
-  buildFactQuery,
   buildNodeQuery,
   McpCallError,
   normalizeEpisodeUuids,
@@ -22,9 +21,12 @@ import type { SampleMemory } from "@graphiti-ui/domain";
 import { loadActivity, loadActivityTrace } from "./activityRequest.js";
 import { collectStatus } from "./collectStatus.js";
 import { loadSubgraph, traceEpisodes } from "./graphRequest.js";
+import { queryFacts } from "./factQuery.js";
 import { mountReceiptRoutes, submitMemory } from "./memoryReceipt.js";
 import type { LogBuffer } from "./logBuffer.js";
 import { ReceiptStore } from "./receiptStore.js";
+import { mountRetrievalRoutes } from "./retrievalRoutes.js";
+import { RetrievalStore } from "./retrievalStore.js";
 import type { McpClient } from "./mcpClient.js";
 import type { ProcessControl } from "./processControl.js";
 import { mountStatic } from "./static.js";
@@ -39,6 +41,7 @@ export interface AppDeps {
   processes: ProcessControl;
   sample: SampleMemory;
   receipts?: ReceiptStore;
+  retrievalTests?: RetrievalStore;
   now: () => Date;
   readLogFile: (filePath: string) => Promise<string>;
   staticRoot?: string | null;
@@ -68,6 +71,7 @@ function textField(body: Record<string, unknown>, key: string): string {
 
 export function createApp(deps: AppDeps): Hono {
   const receipts = deps.receipts ?? new ReceiptStore(null, deps.now);
+  const retrievalTests = deps.retrievalTests ?? new RetrievalStore(null, deps.now);
   const memoryDeps = { ...deps, receipts };
   const app = new Hono();
 
@@ -106,11 +110,14 @@ export function createApp(deps: AppDeps): Hono {
     const groupId = normalizeGroupId(textField(body, "groupId") || deps.settings.current.groupId);
     const query = textField(body, "query");
     const limit = Number(body.limit ?? 10);
-    const args = buildFactQuery({ query, groupId, limit });
-    const facts =
-      deps.settings.current.mode === "sample"
-        ? deps.sample.searchFacts(query, groupId, limit)
-        : factsFrom(await deps.mcp.callTool("search_memory_facts", args));
+    const facts = await queryFacts({
+      mode: deps.settings.current.mode,
+      sample: deps.sample,
+      callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
+      query,
+      groupId,
+      limit,
+    });
     deps.logs.push("查询事实", true, `「${query}」${facts.length} 条`);
     return c.json({ mode: deps.settings.current.mode, facts: annotateFacts(facts, deps.now()) });
   });
@@ -220,6 +227,13 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   mountReceiptRoutes(app, memoryDeps);
+  mountRetrievalRoutes(app, {
+    settings: deps.settings,
+    logs: deps.logs,
+    sample: deps.sample,
+    retrievalTests,
+    callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
+  });
 
   app.get("/api/logs", async (c) => {
     const filePath = deps.settings.current.logFilePath;
@@ -290,11 +304,6 @@ function mcpPortOf(mcpUrl: string): number {
 function asRecord(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   return value as Record<string, unknown>;
-}
-
-function factsFrom(value: unknown): MemoryFact[] {
-  const facts = asRecord(value).facts;
-  return Array.isArray(facts) ? (facts as MemoryFact[]) : [];
 }
 
 function annotateFacts(facts: MemoryFact[], now: Date): Array<MemoryFact & { temporal: string }> {
