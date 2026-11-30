@@ -6,14 +6,16 @@ import type { GraphIntent } from "./intent";
 import { GraphPage } from "./pages/GraphPage";
 import { LogsPage } from "./pages/LogsPage";
 import { QueryPage } from "./pages/QueryPage";
+import { RetrievalTestsPage } from "./retrieval-tests/RetrievalTestsPage";
 import { StatusPage } from "./pages/StatusPage";
 import { WritePage } from "./pages/WritePage";
 
-type Page = "status" | "query" | "activity" | "write" | "logs" | "graph";
+type Page = "status" | "query" | "retrieval" | "activity" | "write" | "logs" | "graph";
 
 const PAGES: { id: Page; label: string }[] = [
   { id: "status", label: "状态" },
   { id: "query", label: "查询" },
+  { id: "retrieval", label: "检索测试" },
   { id: "activity", label: "活动" },
   { id: "write", label: "写入" },
   { id: "logs", label: "日志" },
@@ -105,6 +107,7 @@ export function App() {
             />
           ) : null}
           {page === "query" ? <QueryPage settings={settings} onOpenGraph={openGraph} /> : null}
+          {page === "retrieval" ? <RetrievalTestsPage settings={settings} onOpenGraph={openGraph} /> : null}
           {page === "activity" ? <ActivityPage /> : null}
           {page === "write" ? (
             <WritePage settings={settings} liveConnected={Boolean(liveUp)} onOpenGraph={openGraph} />
@@ -153,6 +156,15 @@ function NavIcon({ id }: { id: Page }) {
       <svg {...props}>
         <circle cx="8.8" cy="8.8" r="5.2" />
         <path d="M12.8 12.8l4 4" />
+      </svg>
+    );
+  }
+  if (id === "retrieval") {
+    return (
+      <svg {...props}>
+        <circle cx="10" cy="10" r="6.2" />
+        <circle cx="10" cy="10" r="1.5" />
+        <path d="M10 2.8v2.1M10 15.1v2.1M2.8 10h2.1M15.1 10h2.1" />
       </svg>
     );
   }

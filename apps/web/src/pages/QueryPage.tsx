@@ -50,6 +50,8 @@ export function QueryPage({
   const [asOf, setAsOf] = useState<AsOfSelection>(EMPTY_AS_OF);
   const [showTools, setShowTools] = useState<"none" | "asof" | "saved" | "evidence">("none");
   const [correctingId, setCorrectingId] = useState<string | null>(null);
+  const [markingId, setMarkingId] = useState<string | null>(null);
+  const [markedIds, setMarkedIds] = useState<Record<string, true>>({});
   const [lastMeta, setLastMeta] = useState<Record<QueryTab, LastSearchMeta | null>>({
     facts: null,
     nodes: null,
@@ -110,6 +112,31 @@ export function QueryPage({
       setError(caught instanceof Error ? caught.message : "查询失败");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function markExpected(fact: MemoryFact) {
+    const meta = lastMeta.facts;
+    if (!meta) return;
+    setMarkingId(fact.uuid);
+    setError(null);
+    try {
+      await api("/api/retrieval-tests/expectations", {
+        method: "POST",
+        body: JSON.stringify({
+          query: meta.query,
+          groupId: meta.groupId,
+          topK: meta.limit,
+          uuid: fact.uuid,
+          fact: fact.fact,
+          name: fact.name,
+        }),
+      });
+      setMarkedIds((prev) => ({ ...prev, [fact.uuid]: true }));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "没能记入检索测试");
+    } finally {
+      setMarkingId(null);
     }
   }
 
@@ -372,6 +399,14 @@ export function QueryPage({
                         }
                       >
                         在图谱中查看
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={markingId === fact.uuid || !activeMeta}
+                        onClick={() => void markExpected(fact)}
+                      >
+                        {markingId === fact.uuid ? "保存中…" : markedIds[fact.uuid] ? "已设为预期" : "设为预期命中"}
                       </button>
                     </div>
                   </div>
