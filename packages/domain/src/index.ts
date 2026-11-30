@@ -172,6 +172,18 @@ export {
   validityWindowsOverlap,
 } from "./memoryReview.js";
 export type { MemoryReview, ReviewFact, ReviewGroup } from "./memoryReview.js";
+export {
+  ENTITY_TIMELINE_RULE,
+  ENTITY_TIMELINE_SCOPE,
+  TIMELINE_OPEN_LABEL,
+  buildEntityTimeline,
+  mergeTimelineFacts,
+  relationRemainsOpen,
+  selectEntityTimelineFacts,
+  timelineHoldersAt,
+  timelineTraceRequest,
+} from "./entityTimeline.js";
+export type { EntityTimeline, TimelineEntry, TimelineGroup } from "./entityTimeline.js";
 export { DEFAULT_SETTINGS } from "./types.js";
 export type {
   ConsoleMode,
