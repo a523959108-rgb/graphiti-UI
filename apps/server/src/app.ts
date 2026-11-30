@@ -5,8 +5,11 @@ import {
   buildFactQuery,
   buildNodeQuery,
   McpCallError,
+  normalizeEpisodeUuids,
   normalizeGroupId,
+  parseGraphFocus,
   redact,
+  temporalPhase,
   SettingsError,
   stripSensitive,
   ToolDeniedError,
@@ -18,7 +21,7 @@ import {
 } from "@graphiti-ui/domain";
 import type { SampleMemory } from "@graphiti-ui/domain";
 import { collectStatus } from "./collectStatus.js";
-import { loadSubgraph } from "./graphRequest.js";
+import { loadSubgraph, traceEpisodes } from "./graphRequest.js";
 import type { LogBuffer } from "./logBuffer.js";
 import type { McpClient } from "./mcpClient.js";
 import type { ProcessControl } from "./processControl.js";
@@ -104,7 +107,7 @@ export function createApp(deps: AppDeps): Hono {
         ? deps.sample.searchFacts(query, groupId, limit)
         : factsFrom(await deps.mcp.callTool("search_memory_facts", args));
     deps.logs.push("查询事实", true, `「${query}」${facts.length} 条`);
-    return c.json({ mode: deps.settings.current.mode, facts: stripSensitive(facts) });
+    return c.json({ mode: deps.settings.current.mode, facts: annotateFacts(facts, deps.now()) });
   });
 
   app.post("/api/query/nodes", async (c) => {
@@ -146,12 +149,33 @@ export function createApp(deps: AppDeps): Hono {
       groupId,
       centerNodeUuid,
       limit,
+      focus: parseGraphFocus(body.focus),
       sample: deps.sample,
       callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
       now: deps.now(),
     });
     deps.logs.push("图谱", true, query.trim() ? `「${query.trim()}」${loaded.subgraph.nodes.length} 个节点` : "最近片段");
     return c.json({ mode: deps.settings.current.mode, ...loaded });
+  });
+
+  app.post("/api/episodes/trace", async (c) => {
+    const body = await readObject(c);
+    const groupId = normalizeGroupId(textField(body, "groupId") || deps.settings.current.groupId);
+    const uuids = normalizeEpisodeUuids(body.uuids);
+    if (uuids.length === 0) throw new SettingsError("至少提供一个片段 UUID");
+    const traced = await traceEpisodes({
+      mode: deps.settings.current.mode,
+      groupId,
+      uuids,
+      sample: deps.sample,
+      callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
+      now: deps.now(),
+    });
+    deps.logs.push("溯源", true, `${uuids.length} 个片段，读到 ${traced.episodes.length} 条`);
+    const safe = stripSensitive(traced);
+    const payload =
+      safe && typeof safe === "object" && !Array.isArray(safe) ? (safe as Record<string, unknown>) : {};
+    return c.json({ mode: deps.settings.current.mode, ...payload });
   });
 
   app.post("/api/memory", async (c) => {
@@ -251,6 +275,15 @@ function asRecord(value: unknown): Record<string, unknown> {
 function factsFrom(value: unknown): MemoryFact[] {
   const facts = asRecord(value).facts;
   return Array.isArray(facts) ? (facts as MemoryFact[]) : [];
+}
+
+function annotateFacts(facts: MemoryFact[], now: Date): Array<MemoryFact & { temporal: string }> {
+  const safe = stripSensitive(facts);
+  const list = Array.isArray(safe) ? (safe as MemoryFact[]) : [];
+  return list.map((fact) => ({
+    ...fact,
+    temporal: temporalPhase(fact.valid_at, fact.invalid_at, now),
+  }));
 }
 
 function nodesFrom(value: unknown): MemoryNode[] {

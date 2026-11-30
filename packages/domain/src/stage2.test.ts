@@ -5,8 +5,16 @@ import { SettingsError } from "./errors.js";
 import { parseSettings } from "./settings.js";
 import { parseSseMessage, unwrapToolResult } from "./mcpParse.js";
 import { buildAddMemoryArgs, buildFactQuery } from "./args.js";
-import { SampleMemory } from "./sample.js";
-import { isFactActive } from "./temporal.js";
+import {
+  SAMPLE_ARCHIVED_EPISODE,
+  SAMPLE_LAB_FACT,
+  SAMPLE_LAB_GROUP,
+  SAMPLE_MULTI_FACT,
+  SAMPLE_OLD_EPISODE,
+  SAMPLE_RECENT_EPISODE,
+  SampleMemory,
+} from "./sample.js";
+import { isFactActive, temporalPhase } from "./temporal.js";
 
 describe("工具白名单", () => {
   it("拒绝清空和删除", () => {
@@ -78,6 +86,68 @@ describe("MCP 解析", () => {
     });
     expect(unwrapped).toEqual({ facts: [{ fact: "一条事实" }] });
   });
+
+  it("解开 structuredContent 里的 result，并继续丢掉嵌入", () => {
+    const unwrapped = unwrapToolResult({
+      result: {
+        structuredContent: {
+          result: {
+            message: "Facts retrieved successfully",
+            facts: [{ fact: "一条事实", fact_embedding: [0.1, 0.2] }],
+          },
+        },
+      },
+    });
+    expect(unwrapped).toEqual({
+      message: "Facts retrieved successfully",
+      facts: [{ fact: "一条事实" }],
+    });
+  });
+
+  it("result 包层里的 error 也是失败，搜索不会变成空 payload", () => {
+    expect(() =>
+      unwrapToolResult({
+        result: { structuredContent: { result: { error: "搜索失败 OPENAI_API_KEY=sk-test-secret" } } },
+      }),
+    ).toThrow(/已隐藏/);
+    expect(() =>
+      unwrapToolResult({
+        result: {
+          content: [{ type: "text", text: JSON.stringify({ result: { error: "写入失败" } }) }],
+        },
+      }),
+    ).toThrow(/写入失败/);
+  });
+
+  it("文本 JSON 里的 result 包层同样解开为节点和片段", () => {
+    expect(
+      unwrapToolResult({
+        result: {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ result: { nodes: [{ uuid: "n1", name: "控制台" }] } }),
+            },
+          ],
+        },
+      }),
+    ).toEqual({ nodes: [{ uuid: "n1", name: "控制台" }] });
+    expect(
+      unwrapToolResult({
+        result: {
+          structuredContent: { result: { episodes: [{ uuid: "e1", name: "旧片段" }] } },
+        },
+      }),
+    ).toEqual({ episodes: [{ uuid: "e1", name: "旧片段" }] });
+  });
+
+  it("没有 error 的空事实列表仍是成功的空结果", () => {
+    expect(
+      unwrapToolResult({
+        result: { structuredContent: { result: { message: "ok", facts: [] } } },
+      }),
+    ).toEqual({ message: "ok", facts: [] });
+  });
 });
 
 describe("参数", () => {
@@ -109,6 +179,40 @@ describe("样例记忆", () => {
     expect(added.message).toContain("queued");
     expect(memory.episodesFor("main", 5)[0]?.name).toBe("今日备忘");
   });
+
+  it("最近 8 条不含更早片段，30 条窗口仍能按 UUID 读到正文", () => {
+    const now = new Date("2026-11-30T04:00:00.000Z");
+    const memory = new SampleMemory(now);
+    const recent = memory.episodesFor("main", 8);
+    expect(recent.some((episode) => episode.uuid === SAMPLE_OLD_EPISODE)).toBe(false);
+    expect(recent.some((episode) => episode.uuid === SAMPLE_RECENT_EPISODE)).toBe(true);
+    expect(memory.episodeByUuid(SAMPLE_OLD_EPISODE, "main")?.content).toContain("早于最近八条");
+    expect(memory.episodeByUuid(SAMPLE_ARCHIVED_EPISODE, "main")).toBeNull();
+    expect(memory.factByUuid(SAMPLE_MULTI_FACT, "main")?.episodes).toEqual([
+      SAMPLE_RECENT_EPISODE,
+      SAMPLE_OLD_EPISODE,
+      SAMPLE_ARCHIVED_EPISODE,
+    ]);
+    expect(memory.factByUuid(SAMPLE_LAB_FACT, "main")).toBeNull();
+    expect(memory.factByUuid(SAMPLE_LAB_FACT, SAMPLE_LAB_GROUP)?.group_id).toBe(SAMPLE_LAB_GROUP);
+  });
+
+  it("referenceTime 写成事实的 valid_at", () => {
+    const now = new Date("2026-11-30T04:00:00.000Z");
+    const memory = new SampleMemory(now);
+    memory.add({
+      name: "将来",
+      body: "这件事还没发生。",
+      groupId: "main",
+      source: "text",
+      sourceDescription: "",
+      referenceTime: "2027-06-01T00:00:00.000Z",
+      now,
+    });
+    const created = memory.facts.at(-1);
+    expect(created?.valid_at).toBe("2027-06-01T00:00:00.000Z");
+    expect(temporalPhase(created?.valid_at, created?.invalid_at, now)).toBe("pending");
+  });
 });
 
 describe("事实是否成立", () => {
@@ -123,5 +227,14 @@ describe("事实是否成立", () => {
     expect(isFactActive("2026-11-29T04:00:00.000Z", now)).toBe(false);
     expect(isFactActive(now.toISOString(), now)).toBe(false);
     expect(isFactActive(new Date(now.getTime() + 1).toISOString(), now)).toBe(true);
+  });
+
+  it("区分尚未生效、当前有效和已失效，expired_at 不参与", () => {
+    expect(temporalPhase("2027-01-01T00:00:00.000Z", null, now)).toBe("pending");
+    expect(temporalPhase("2026-11-01T00:00:00.000Z", null, now)).toBe("current");
+    expect(temporalPhase("2026-11-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z", now)).toBe("current");
+    expect(temporalPhase("2026-11-01T00:00:00.000Z", "2026-11-29T00:00:00.000Z", now)).toBe("expired");
+    expect(temporalPhase("2027-01-01T00:00:00.000Z", "2026-11-29T00:00:00.000Z", now)).toBe("expired");
+    expect(temporalPhase(null, null, now)).toBe("current");
   });
 });

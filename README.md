@@ -15,6 +15,21 @@
 
 接手时从 `docs/PRD.md` 里第一个未完成阶段的进入标准做起。每完成一个阶段单独提交，并更新本表。
 
+## 实时 MCP 解析
+
+公共解析层同时接受工具的直接 payload，以及 `structuredContent` 或文本 JSON 里的 `{ result: payload }`。解开后如果有非空字符串 `error`，搜索接口返回失败而不是空列表，写入接口也不会显示已入队。没有 `error` 的空事实列表仍表示这次搜索没有命中。
+
+这项用假 MCP 回归，不依赖本机 `127.0.0.1:8765`。本环境没有真实 Graphiti 进程，不能据此声称已经连上过共享记忆服务。
+
+## 给前端的接口
+
+页面仍由单独的前端改动实现。服务端已经提供这些字段，领域规则在 `packages/domain`：
+
+- `POST /api/graph` 接受 `focus: { kind: "fact" | "node" | "episode", uuid }`，并使用请求里的 `groupId`。失效边即使默认筛选会隐藏，也留在 `subgraph.links` 里，`focus.hiddenByDefault` 为真。早于最近 8 条的片段会按 UUID 调用 `get_episode_entities`。
+- `POST /api/episodes/trace` 返回能读到的片段原文，以及 `missing` 里保留的来源 UUID 和 `rangeNote`。`facts` 是从这些片段反查到的事实，来源 UUID 不截断。
+- `POST /api/memory` 的可选 `referenceTime` 对应 MCP 的 `reference_time`。
+- 事实和图谱边的 `temporal` 是 `pending`（尚未生效）、`current`（当前有效）或 `expired`（已失效）。线型里的 `superseded` 只表示「可能被取代」，并且只在当前子图中同分组、同方向、同关系类型时出现。文案用 `TEMPORAL_LABEL` 和 `EDGE_STATE_LABEL`。
+
 ## 约束摘要
 
 - 只绑定 `127.0.0.1`。`GRAPHITI_UI_HOST=0.0.0.0` 会拒绝启动。

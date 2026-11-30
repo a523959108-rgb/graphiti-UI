@@ -94,13 +94,37 @@ export function unwrapToolResult(message: JsonRpcResponse): unknown {
       payload = stripSensitive(result);
     }
   }
-  return rejectToolError(payload);
+  return finalizeToolPayload(payload);
+}
+
+const DIRECT_PAYLOAD_KEYS = ["facts", "nodes", "episodes", "edges", "uuid", "fact", "edge", "status"] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * 实时 MCP 有两种成功形状：payload 本身，或 `structuredContent: { result: payload }`。
+ * 外层已经带事实、节点、片段、边或状态字段时保持原样。
+ */
+function liftResultEnvelope(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+  const inner = value.result;
+  if (!isRecord(inner)) return value;
+  if (DIRECT_PAYLOAD_KEYS.some((key) => key in value)) return value;
+  return inner;
+}
+
+function finalizeToolPayload(value: unknown): unknown {
+  const checked = rejectToolError(value);
+  const lifted = liftResultEnvelope(checked);
+  return lifted === checked ? checked : rejectToolError(lifted);
 }
 
 /** Graphiti 失败时常常仍以普通结果返回 `{error}`，不能当成成功。 */
 function rejectToolError(value: unknown): unknown {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
-  const error = (value as { error?: unknown }).error;
+  if (!isRecord(value)) return value;
+  const error = value.error;
   if (typeof error !== "string" || !error.trim()) return value;
   throw new McpCallError(redact(error));
 }
