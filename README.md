@@ -1,6 +1,6 @@
 # Graphiti 共享记忆
 
-本机 Graphiti 运维与子图控制台。它只作为已经在跑的 Graphiti MCP 的客户端，默认连接 `http://127.0.0.1:8765/mcp/`（Graphiti v0.32.1 + relate-db 1.0.1）。不打开数据库文件，不启动第二个写入进程，不提供清空整张图或 Cypher 输入。
+本机 Graphiti 运维与子图控制台。它只作为已经在跑的 Graphiti MCP 的客户端，默认连接 `http://127.0.0.1:8765/mcp`（无尾斜杠；Graphiti v0.32.1 + relate-db 1.0.1）。不打开数据库文件，不启动第二个写入进程，不提供清空整张图或 Cypher 输入。
 
 规格见 [docs/PRD.md](docs/PRD.md)。许可证是 MIT。
 
@@ -15,6 +15,10 @@
 
 接手时从 `docs/PRD.md` 里第一个未完成阶段的进入标准做起。每完成一个阶段单独提交，并更新本表。
 
+## 实时连接
+
+默认 MCP 地址是 `http://127.0.0.1:8765/mcp`。实机上无尾斜杠的 `POST /mcp` 会接受请求；`POST /mcp/` 返回 307，Location 指向无尾斜杠。客户端在请求前把已保存的 `/mcp/` 收成 `/mcp`，因此不用重填，也不跟随重定向。非回环地址仍然拒绝。本环境没有真实 Graphiti 进程，不能据此声称已经连上过 `127.0.0.1:8765`。
+
 ## 实时 MCP 解析
 
 公共解析层同时接受工具的直接 payload，以及 `structuredContent` 或文本 JSON 里的 `{ result: payload }`。解开后如果有非空字符串 `error`，搜索接口返回失败而不是空列表，写入接口也不会显示已入队。没有 `error` 的空事实列表仍表示这次搜索没有命中。
@@ -23,7 +27,17 @@
 
 ## 给前端的接口
 
-页面仍由单独的前端改动实现。服务端已经提供这些字段，领域规则在 `packages/domain`：
+现有 `apps/web` 已经接上这些字段，浏览器不直连 MCP：
+
+- 从查询结果跳到图谱时，带上分组、`fact` / `node` / `episode` 和 UUID，调用 `POST /api/graph` 的 `focus`。非默认分组的事实会打开对应侧栏。`focus.hiddenByDefault` 为真时，即使「显示已失效边」关着，目标边仍留在图上并可定位。
+- 事实详情列出全部来源 UUID。点开后走 `POST /api/episodes/trace`：读得到的显示原文、时间和来源说明；读不到的保留 UUID，并显示 `rangeNote`。
+- 写入表单的可选「事件发生时间」传给 `referenceTime`。
+- 查询结果和图谱边都用 `temporal` 与 `TEMPORAL_LABEL` 显示尚未生效、当前有效、已失效。线型里的 `superseded` 仍只表示「可能被取代」。
+- 查询或写入失败时显示失败，不会变成「找到 0 条」或「已入队」。
+
+样例数据包含非默认分组的失效边、多个来源（其中一条不在可读窗口），以及尚未生效的事实。截至某日、收藏查询和复制证据的领域模块与 `apps/web/src/p2/` 组件仍在；查询页和图谱页还没有接上这些组件。活动流和写入回执这次没有改。
+
+服务端字段与领域规则：
 
 - `POST /api/graph` 接受 `focus: { kind: "fact" | "node" | "episode", uuid }`，并使用请求里的 `groupId`。失效边即使默认筛选会隐藏，也留在 `subgraph.links` 里，`focus.hiddenByDefault` 为真。早于最近 8 条的片段会按 UUID 调用 `get_episode_entities`。
 - `POST /api/episodes/trace` 返回能读到的片段原文，以及 `missing` 里保留的来源 UUID 和 `rangeNote`。`facts` 是从这些片段反查到的事实，来源 UUID 不截断。

@@ -19,6 +19,7 @@ export const SAMPLE_LAB_PEER = "77777777-7777-4777-8777-777777777772";
 export const SAMPLE_LAB_FACT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb9";
 export const SAMPLE_MULTI_FACT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb10";
 export const SAMPLE_OLD_FACT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb11";
+export const SAMPLE_PENDING_FACT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb13";
 
 /** 供截至日期演示。生效、失效都是北京时间整点，expired_at 故意落在生效之前。 */
 export const SAMPLE_DATE_WINDOW = {
@@ -222,6 +223,20 @@ export function createSampleSeed(now = new Date()): {
       invalid_at: SAMPLE_DATE_WINDOW.invalidAt,
       expired_at: SAMPLE_DATE_WINDOW.expiredAt,
       episodes: [SAMPLE_DATE_WINDOW.episodeUuid],
+      attributes: {},
+    },
+    {
+      uuid: SAMPLE_PENDING_FACT,
+      name: "PLANNED",
+      fact: "本机控制台计划明年才启用这条尚未生效的说明。",
+      source_node_uuid: CONSOLE,
+      target_node_uuid: GROUP,
+      group_id: "main",
+      created_at: "2026-11-30T02:12:00.000Z",
+      valid_at: nextYear,
+      invalid_at: null,
+      expired_at: null,
+      episodes: [EPISODE],
       attributes: {},
     },
     {

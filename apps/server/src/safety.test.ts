@@ -28,6 +28,18 @@ describe("设置文件", () => {
     expect(store.current.groupId).toBe("main");
   });
 
+  it("读入带尾斜杠的 MCP 地址时收成无尾斜杠", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "graphiti-settings-"));
+    const file = path.join(dir, "settings.json");
+    await writeFile(file, `${JSON.stringify({ mcpUrl: "http://127.0.0.1:8765/mcp/" })}\n`, "utf8");
+    const store = new SettingsStore(file);
+    await store.load();
+    expect(store.current.mcpUrl).toBe("http://127.0.0.1:8765/mcp");
+    const saved = await store.save({ mcpUrl: "http://127.0.0.1:8765/mcp" });
+    expect(saved.mcpUrl).toBe("http://127.0.0.1:8765/mcp");
+    await expect(store.save({ mcpUrl: "http://10.0.0.8:8765/mcp" })).rejects.toThrow(/回环/);
+  });
+
   it("拒绝把密钥落盘", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "graphiti-settings-"));
     const file = path.join(dir, "settings.json");
@@ -83,6 +95,64 @@ describe("出站请求", () => {
     });
     const transport = fetchTransport(fetchImpl as typeof fetch);
     await transport.post("http://127.0.0.1:8765/mcp/", { jsonrpc: "2.0" }, null, 1000);
+  });
+});
+
+describe("MCP 地址", () => {
+  it("带尾斜杠的地址在请求前收成无尾斜杠", async () => {
+    const urls: string[] = [];
+    const transport: McpTransport = {
+      async post(url, body, sessionId) {
+        urls.push(url);
+        const message = body as { id?: number; method?: string; params?: { protocolVersion?: string } };
+        if (message.method === "notifications/initialized") {
+          return { status: 202, contentType: "application/json", sessionId, body: "" };
+        }
+        if (message.method === "initialize") {
+          return jsonResponse({
+            jsonrpc: "2.0",
+            id: message.id,
+            result: {
+              protocolVersion: message.params?.protocolVersion,
+              serverInfo: { name: "fake", version: "0.32.1" },
+            },
+          });
+        }
+        return jsonResponse({ jsonrpc: "2.0", id: message.id, result: { tools: [{ name: "get_status" }] } });
+      },
+    };
+    const client = new McpClient(transport, () => "http://127.0.0.1:8765/mcp/");
+    await client.listTools();
+    expect(urls.length).toBeGreaterThan(0);
+    expect(new Set(urls)).toEqual(new Set(["http://127.0.0.1:8765/mcp"]));
+  });
+
+  it("收到 307 时不改去 Location", async () => {
+    const urls: string[] = [];
+    const transport: McpTransport = {
+      async post(url) {
+        urls.push(url);
+        return {
+          status: 307,
+          contentType: "text/plain",
+          sessionId: null,
+          body: "",
+        };
+      },
+    };
+    const client = new McpClient(transport, () => "http://127.0.0.1:8765/mcp/");
+    await expect(client.listTools()).rejects.toThrow(/不会跟随重定向/);
+    expect(urls).toEqual(["http://127.0.0.1:8765/mcp"]);
+  });
+
+  it("非回环地址在发出请求前被拒绝", async () => {
+    const transport: McpTransport = {
+      async post() {
+        throw new Error("不应该发出请求");
+      },
+    };
+    const client = new McpClient(transport, () => "http://10.0.0.8:8765/mcp");
+    await expect(client.listTools()).rejects.toThrow(/回环/);
   });
 });
 

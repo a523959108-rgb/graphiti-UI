@@ -1,5 +1,5 @@
 export { LoopbackError, McpCallError, SettingsError, ToolDeniedError } from "./errors.js";
-export { assertBindHost, assertLoopbackUrl } from "./loopback.js";
+export { assertBindHost, assertLoopbackUrl, normalizeMcpUrl } from "./loopback.js";
 export { isSensitiveField, redact, stripSensitive } from "./redact.js";
 export { ALLOWED_TOOLS, assertAllowedTool } from "./allowlist.js";
 export type { AllowedTool } from "./allowlist.js";
@@ -60,6 +60,7 @@ export {
   SAMPLE_MULTI_FACT,
   SAMPLE_OLD_EPISODE,
   SAMPLE_OLD_FACT,
+  SAMPLE_PENDING_FACT,
   SAMPLE_RECENT_EPISODE,
 } from "./sample.js";
 export { assembleSubgraph, classifyEdge, mergeSubgraphs, EDGE_STATE_LABEL } from "./subgraph.js";

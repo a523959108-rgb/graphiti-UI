@@ -1,4 +1,4 @@
-import { assertAllowedTool, assertLoopbackUrl, McpCallError, parseMcpBody, redact, unwrapToolResult } from "@graphiti-ui/domain";
+import { assertAllowedTool, McpCallError, normalizeMcpUrl, parseMcpBody, redact, unwrapToolResult } from "@graphiti-ui/domain";
 import type { AllowedTool, JsonRpcResponse } from "@graphiti-ui/domain";
 
 export interface TransportResponse {
@@ -43,6 +43,9 @@ export function fetchTransport(fetchImpl: typeof fetch): McpTransport {
 }
 
 function parseResponse(response: TransportResponse): JsonRpcResponse | null {
+  if (response.status >= 300 && response.status < 400) {
+    throw new McpCallError(`MCP 返回 ${response.status}，不会跟随重定向`);
+  }
   if (!response.body.trim()) return null;
   if (response.status >= 400) {
     try {
@@ -108,7 +111,7 @@ export class McpClient {
   }
 
   private endpoint(): string {
-    return assertLoopbackUrl(this.urlOf()).toString();
+    return normalizeMcpUrl(this.urlOf());
   }
 
   private async callToolNow(name: AllowedTool, args: Record<string, unknown>, timeoutMs: number): Promise<unknown> {

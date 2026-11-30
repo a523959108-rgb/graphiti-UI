@@ -1,17 +1,31 @@
 import { useEffect, useState } from "react";
-import type { MemoryEpisode, MemoryFact, MemoryNode, Settings } from "@graphiti-ui/domain";
-import { isFactActive } from "@graphiti-ui/domain";
-import { api } from "../api";
+import {
+  TEMPORAL_LABEL,
+  temporalPhase,
+  type MemoryEpisode,
+  type MemoryFact,
+  type MemoryNode,
+  type Settings,
+  type TemporalPhase,
+} from "@graphiti-ui/domain";
+import { ApiError, api } from "../api";
+import { EpisodeSources } from "../EpisodeSources";
 import { formatBeijing } from "../format";
+import type { GraphFocusTarget } from "../navigation";
 
 type Tab = "facts" | "nodes" | "episodes";
+type FactHit = MemoryFact & { temporal?: TemporalPhase; error?: string };
+
+function factPhase(fact: FactHit): TemporalPhase {
+  return fact.temporal ?? temporalPhase(fact.valid_at, fact.invalid_at, new Date());
+}
 
 export function QueryPage({
   settings,
   onOpenGraph,
 }: {
   settings: Settings | null;
-  onOpenGraph: (query: string, highlight: string | null, groupId?: string) => void;
+  onOpenGraph: (query: string, focus: GraphFocusTarget | null, groupId?: string) => void;
 }) {
   const [tab, setTab] = useState<Tab>("facts");
   const [query, setQuery] = useState("");
@@ -19,7 +33,7 @@ export function QueryPage({
   const [limit, setLimit] = useState(10);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [facts, setFacts] = useState<MemoryFact[] | null>(null);
+  const [facts, setFacts] = useState<FactHit[] | null>(null);
   const [nodes, setNodes] = useState<MemoryNode[] | null>(null);
   const [episodes, setEpisodes] = useState<MemoryEpisode[] | null>(null);
 
@@ -38,39 +52,45 @@ export function QueryPage({
     setBusy(true);
     try {
       if (tab === "facts") {
-        const body = await api<{ facts: MemoryFact[] }>("/api/query/facts", {
+        const body = await api<{ facts?: FactHit[]; error?: string }>("/api/query/facts", {
           method: "POST",
           body: JSON.stringify({ query, groupId, limit }),
         });
+        if (body.error || !body.facts) throw new ApiError(body.error || "查询失败");
         setFacts(body.facts);
       } else if (tab === "nodes") {
-        const body = await api<{ nodes: MemoryNode[] }>("/api/query/nodes", {
+        const body = await api<{ nodes?: MemoryNode[]; error?: string }>("/api/query/nodes", {
           method: "POST",
           body: JSON.stringify({ query, groupId, limit }),
         });
+        if (body.error || !body.nodes) throw new ApiError(body.error || "查询失败");
         setNodes(body.nodes);
       } else {
-        const body = await api<{ episodes: MemoryEpisode[] }>("/api/query/episodes", {
+        const body = await api<{ episodes?: MemoryEpisode[]; error?: string }>("/api/query/episodes", {
           method: "POST",
           body: JSON.stringify({ groupId, limit }),
         });
+        if (body.error || !body.episodes) throw new ApiError(body.error || "查询失败");
         setEpisodes(body.episodes);
       }
     } catch (caught) {
+      if (tab === "facts") setFacts(null);
+      else if (tab === "nodes") setNodes(null);
+      else setEpisodes(null);
       setError(caught instanceof Error ? caught.message : "查询失败");
     } finally {
       setBusy(false);
     }
   }
 
-  const count =
-    tab === "facts" ? facts?.length : tab === "nodes" ? nodes?.length : episodes?.length;
+  const shown = tab === "facts" ? facts : tab === "nodes" ? nodes : episodes;
+  const count = shown?.length;
 
   return (
     <section className="page">
       <div className="page-head">
         <h2>查询</h2>
-        <p>事实和节点需要查询词。近期片段按分组读取，不跑语义搜索。</p>
+        <p>事实和节点需要查询词。近期片段按分组读取，不跑语义搜索。事实上的时间状态与图谱相同。</p>
       </div>
       <div className="tabs" role="tablist">
         {(
@@ -88,6 +108,7 @@ export function QueryPage({
             className={tab === id ? "tab is-active" : "tab"}
             onClick={() => {
               setTab(id);
+              setError(null);
               setLimit((current) => Math.min(current, id === "nodes" ? 50 : id === "episodes" ? 30 : 80));
             }}
           >
@@ -124,7 +145,7 @@ export function QueryPage({
         </button>
       </form>
       {error ? <div className="banner banner-danger">{error}</div> : null}
-      {count != null ? (
+      {count != null && !error ? (
         <p className="hint">
           找到 {count} 条。
           {tab !== "episodes" && query.trim() ? (
@@ -136,19 +157,27 @@ export function QueryPage({
       ) : null}
       <div className="results">
         {tab === "facts"
-          ? (facts ?? []).map((fact) => (
-              <article key={fact.uuid} className="result">
-                <h3>{fact.fact}</h3>
-                <p className="meta">
-                  关系 {fact.name} · group {fact.group_id} · {isFactActive(fact.invalid_at, new Date()) ? "仍有效" : "已失效"} ·{" "}
-                  {formatBeijing(fact.valid_at)}
-                </p>
-                <p className="mono">{fact.uuid}</p>
-                <button type="button" className="btn btn-ghost" onClick={() => onOpenGraph(fact.fact, fact.uuid, groupId)}>
-                  在图谱中查看
-                </button>
-              </article>
-            ))
+          ? (facts ?? []).map((fact) => {
+              const phase = factPhase(fact);
+              return (
+                <article key={fact.uuid} className="result">
+                  <h3>{fact.fact}</h3>
+                  <p className="meta">
+                    关系 {fact.name} · group {fact.group_id} · <span className={`temporal temporal-${phase}`}>{TEMPORAL_LABEL[phase]}</span> ·{" "}
+                    {formatBeijing(fact.valid_at)}
+                  </p>
+                  <p className="mono">{fact.uuid}</p>
+                  <EpisodeSources groupId={fact.group_id || groupId} uuids={fact.episodes} />
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => onOpenGraph(fact.fact, { kind: "fact", uuid: fact.uuid }, fact.group_id || groupId)}
+                  >
+                    在图谱中查看
+                  </button>
+                </article>
+              );
+            })
           : null}
         {tab === "nodes"
           ? (nodes ?? []).map((node) => (
@@ -159,7 +188,11 @@ export function QueryPage({
                 </p>
                 {node.summary ? <p>{node.summary}</p> : null}
                 <p className="mono">{node.uuid}</p>
-                <button type="button" className="btn btn-ghost" onClick={() => onOpenGraph(node.name, node.uuid, groupId)}>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => onOpenGraph(node.name, { kind: "node", uuid: node.uuid }, node.group_id || groupId)}
+                >
                   在图谱中查看
                 </button>
               </article>
@@ -174,7 +207,13 @@ export function QueryPage({
                 </p>
                 <p>{episode.content}</p>
                 <p className="mono">{episode.uuid}</p>
-                <button type="button" className="btn btn-ghost" onClick={() => onOpenGraph(episode.name, episode.uuid, groupId)}>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() =>
+                    onOpenGraph(episode.name, { kind: "episode", uuid: episode.uuid }, episode.group_id || groupId)
+                  }
+                >
                   在图谱中查看
                 </button>
               </article>

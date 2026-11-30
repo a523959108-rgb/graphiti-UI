@@ -32,11 +32,14 @@ describe("设置", () => {
     expect(() => parseSettings({ mode: "demo" })).toThrow(/模式/);
   });
 
-  it("接受回环地址和空启动命令", () => {
+  it("接受回环地址和空启动命令，并把尾斜杠收成实机要的形式", () => {
     const settings = parseSettings({ mcpUrl: "http://127.0.0.1:8765/mcp/", startCommand: [] });
-    expect(settings.mcpUrl).toBe("http://127.0.0.1:8765/mcp/");
+    expect(settings.mcpUrl).toBe("http://127.0.0.1:8765/mcp");
+    expect(parseSettings({ mcpUrl: "http://127.0.0.1:8765/mcp" }).mcpUrl).toBe(settings.mcpUrl);
     expect(settings.groupId).toBe("main");
     expect(settings.mode).toBe("live");
+    expect(() => parseSettings({ mcpUrl: "http://10.0.0.8:8765/mcp" })).toThrow(SettingsError);
+    expect(() => parseSettings({ mcpUrl: "http://10.0.0.8:8765/mcp/" })).toThrow(SettingsError);
   });
 
   it("拒绝把密钥写进启动命令或分组", () => {
