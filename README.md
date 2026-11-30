@@ -65,3 +65,15 @@ Mac 安装包的步骤在 [docs/PACKAGING.md](docs/PACKAGING.md)。`npm run pack
 收藏存在浏览器本地存储，键名 `graphiti-ui.saved-queries.v1`，不进仓库，也不进 `settings.json`。重跑使用原来的查询词、分组和条数，再把保存的筛选作用到返回结果上。复制证据生成中文摘录，包含事实、来源 UUID、原文摘要、分组和时间状态，并走同一套脱敏。
 
 查询页和图谱页还没有接上这些组件。组件在 `apps/web/src/p2/`，接入方式见 `docs/PRD.md` 末尾。
+
+## 写入回执与更正
+
+每次 `POST /api/memory` 会在本地留下一条回执，状态是「已入队」「已找到对应片段」或「暂未确认」。回执用单独的提交标识关联片段，同名记忆也能分开。只有同一分组里恰好一个片段带有这个标识时，才会变成「已找到对应片段」。
+
+请求超时不会自动再提交。返回 504，并给出「查一下是否已提交」（`POST /api/receipts/:submissionId/check`）。这是一次 `get_episodes` 只读核对。MCP 工具结果里的非空 `error` 仍然不算已入队。
+
+更正复用 `add_memory`：带上原事实、分组和来源，编辑后提交。`GET /api/receipts/:submissionId/comparison` 把原事实和更正后关联到的片段并排显示，用来看旧事实是否已经失效。没有删除工具，也不会调用 `clear_graph`。`referenceTime` 仍会传给 `reference_time`。
+
+本地回执在开发时写到 `apps/server/data/receipts.json`，这个目录已被忽略，不进仓库，内容会先脱敏。样例模式用内存样例走完「写入 → 回执 → 核对 → 并排对照」，不连接 MCP。
+
+前端组件在 `apps/web/src/receipts/`（`ReceiptPanel`、`CorrectionForm`、`CorrectionLaunchButton`、`ComparisonView`）。现有写入页和事实详情侧栏还没有引用它们，留给写入页和侧栏的前端改动合并后再接。时间显示为北京时间。
