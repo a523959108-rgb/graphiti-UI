@@ -1,4 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type { Settings, StatusReport } from "@graphiti-ui/domain";
+import { api } from "./api";
+import { GraphPage } from "./pages/GraphPage";
+import { LogsPage } from "./pages/LogsPage";
+import { QueryPage } from "./pages/QueryPage";
+import { StatusPage } from "./pages/StatusPage";
+import { WritePage } from "./pages/WritePage";
 
 type Page = "status" | "query" | "write" | "logs" | "graph";
 
@@ -12,21 +19,34 @@ const PAGES: { id: Page; label: string }[] = [
 
 export function App() {
   const [page, setPage] = useState<Page>("status");
-  const [consoleUp, setConsoleUp] = useState<"unknown" | "up" | "down">("unknown");
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [status, setStatus] = useState<StatusReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [graphIntent, setGraphIntent] = useState<{ query: string; highlight: string | null } | null>(null);
+
+  const refreshStatus = useCallback(async () => {
+    const [nextSettings, nextStatus] = await Promise.all([
+      api<Settings>("/api/settings"),
+      api<StatusReport>("/api/status"),
+    ]);
+    setSettings(nextSettings);
+    setStatus(nextStatus);
+    setError(null);
+  }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    fetch("/api/health")
-      .then((response) => {
-        if (!cancelled) setConsoleUp(response.ok ? "up" : "down");
-      })
-      .catch(() => {
-        if (!cancelled) setConsoleUp("down");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    refreshStatus().catch((caught: unknown) => {
+      setError(caught instanceof Error ? caught.message : "连不上本控制台 API");
+    });
+  }, [refreshStatus]);
+
+  function openGraph(query: string, highlight: string | null) {
+    setGraphIntent({ query, highlight });
+    setPage("graph");
+  }
+
+  const sample = status?.mode === "sample";
+  const liveUp = status?.mode === "live" && status.listener.listening;
 
   return (
     <div className="shell">
@@ -39,10 +59,10 @@ export function App() {
           </div>
         </div>
         <div className="topbar-meta">
-          <span className="pill pill-muted">Graphiti 未探测</span>
-          <span className={consoleUp === "up" ? "pill pill-ok" : "pill pill-muted"}>
-            {consoleUp === "up" ? "本控制台在线" : consoleUp === "down" ? "本控制台 API 未启动" : "正在连接本控制台"}
+          <span className={sample ? "pill pill-amber" : liveUp ? "pill pill-ok" : "pill pill-muted"}>
+            {sample ? "样例模式" : liveUp ? "运行中" : status ? "未连接" : "正在检查"}
           </span>
+          <span className="pill pill-muted">{status?.groupId ?? "main"}</span>
         </div>
       </header>
       <div className="body">
@@ -60,68 +80,25 @@ export function App() {
           ))}
         </nav>
         <main className="content">
-          {page === "status" && <StatusPage consoleUp={consoleUp} />}
-          {page === "query" && <Placeholder title="查询" body="阶段 2 会在这里检索事实、节点和最近片段。空查询不会发往 MCP。" />}
-          {page === "write" && <Placeholder title="写入" body="阶段 2 会通过已有 MCP 的 add_memory 把记忆送进队列。本控制台不打开 Relate 文件。" />}
-          {page === "logs" && <Placeholder title="日志" body="阶段 2 会显示本控制台操作日志，以及可选的外部日志。密钥和 .env 赋值会先换成「已隐藏」。" />}
-          {page === "graph" && (
-            <Placeholder
-              title="图谱"
-              body="图谱在阶段 3 提供。真实模式下这里只会画搜索结果和最近片段拼出来的子图，不是整张 Relate 图。没有 Cypher 输入，也不会为了画全图再打开数据库。"
+          {page === "status" ? (
+            <StatusPage
+              settings={settings}
+              status={status}
+              error={error}
+              onRefresh={refreshStatus}
+              onSettings={async (next) => {
+                await api("/api/settings", { method: "PUT", body: JSON.stringify(next) });
+                await refreshStatus();
+              }}
             />
-          )}
+          ) : null}
+          {page === "query" ? <QueryPage settings={settings} onOpenGraph={openGraph} /> : null}
+          {page === "write" ? <WritePage settings={settings} onOpenGraph={openGraph} /> : null}
+          {page === "logs" ? <LogsPage /> : null}
+          {page === "graph" ? <GraphPage intent={graphIntent} /> : null}
         </main>
       </div>
     </div>
-  );
-}
-
-function StatusPage({ consoleUp }: { consoleUp: "unknown" | "up" | "down" }) {
-  return (
-    <section className="page">
-      <div className="page-head">
-        <h2>状态</h2>
-        <p>这一阶段只确认本控制台自己绑在回环地址上。Graphiti 的端口、握手和健康检查在阶段 2。</p>
-      </div>
-      <div className="grid-2">
-        <article className="card">
-          <h3>本控制台</h3>
-          <dl className="facts">
-            <div>
-              <dt>API</dt>
-              <dd>{consoleUp === "up" ? "127.0.0.1:4177 正常" : "尚未连上本机 API"}</dd>
-            </div>
-            <div>
-              <dt>监听</dt>
-              <dd>只接受 127.0.0.1 或 ::1。0.0.0.0 会被拒绝。</dd>
-            </div>
-            <div>
-              <dt>Graphiti</dt>
-              <dd>未探测。默认端点将是 http://127.0.0.1:8765/mcp/。</dd>
-            </div>
-          </dl>
-        </article>
-        <article className="card">
-          <h3>不会做的事</h3>
-          <ul className="quiet-list">
-            <li>不启动第二个写入进程，不打开 Relate 数据库文件。</li>
-            <li>不提供清空整张图，也不提供 Cypher 输入框。</li>
-            <li>不把界面或 MCP 暴露到局域网。</li>
-          </ul>
-        </article>
-      </div>
-    </section>
-  );
-}
-
-function Placeholder({ title, body }: { title: string; body: string }) {
-  return (
-    <section className="page">
-      <div className="page-head">
-        <h2>{title}</h2>
-        <p>{body}</p>
-      </div>
-    </section>
   );
 }
 

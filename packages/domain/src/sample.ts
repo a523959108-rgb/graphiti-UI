@@ -1,0 +1,248 @@
+import { buildAddMemoryArgs, buildEpisodeQuery, buildFactQuery, buildNodeQuery } from "./args.js";
+import type { MemoryEpisode, MemoryFact, MemoryNode } from "./types.js";
+
+const SERVICE = "11111111-1111-4111-8111-111111111111";
+const CONSOLE = "22222222-2222-4222-8222-222222222222";
+const RELATE = "33333333-3333-4333-8333-333333333333";
+const AGENTS = "44444444-4444-4444-8444-444444444444";
+const GROUP = "55555555-5555-4555-8555-555555555555";
+const RETIRED = "66666666-6666-4666-8666-666666666666";
+
+const EPISODE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
+
+function node(
+  uuid: string,
+  name: string,
+  labels: string[],
+  summary: string,
+): MemoryNode {
+  return {
+    uuid,
+    name,
+    labels,
+    created_at: "2026-11-30T02:00:00.000Z",
+    summary,
+    group_id: "main",
+    attributes: {},
+  };
+}
+
+export function createSampleSeed(now = new Date("2026-11-30T04:00:00.000Z")): {
+  nodes: MemoryNode[];
+  facts: MemoryFact[];
+  episodes: MemoryEpisode[];
+} {
+  const nextYear = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000).toISOString();
+  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+  const nodes = [
+    node(SERVICE, "共享记忆服务", ["Entity"], "已经在本机运行的 Graphiti MCP。"),
+    node(CONSOLE, "本机控制台", ["Object"], "只通过 MCP 访问共享记忆的桌面界面。"),
+    node(RELATE, "Relate 数据库", ["Object"], "图谱文件。只应由现有的 MCP 进程写入。"),
+    node(AGENTS, "本机 Agent", ["Entity"], "和本控制台共用同一分组的本地代理。"),
+    node(GROUP, "分组 main", ["Topic"], "默认分组。"),
+    node(RETIRED, "清空全图", ["Requirement"], "被明确排除的操作。"),
+  ];
+  const facts: MemoryFact[] = [
+    {
+      uuid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1",
+      name: "USES",
+      fact: "本机控制台通过回环 MCP 使用共享记忆服务。",
+      source_node_uuid: CONSOLE,
+      target_node_uuid: SERVICE,
+      group_id: "main",
+      created_at: "2026-11-30T02:00:00.000Z",
+      valid_at: "2026-11-30T02:00:00.000Z",
+      invalid_at: null,
+      expired_at: null,
+      episodes: [EPISODE],
+      attributes: {},
+    },
+    {
+      uuid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2",
+      name: "STORES",
+      fact: "共享记忆服务把图谱存在 Relate 数据库里。",
+      source_node_uuid: SERVICE,
+      target_node_uuid: RELATE,
+      group_id: "main",
+      created_at: "2026-11-30T02:05:00.000Z",
+      valid_at: "2026-11-30T02:05:00.000Z",
+      invalid_at: null,
+      expired_at: null,
+      episodes: [EPISODE],
+      attributes: {},
+    },
+    {
+      uuid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3",
+      name: "SHARES",
+      fact: "本机 Agent 与控制台共用分组 main。",
+      source_node_uuid: AGENTS,
+      target_node_uuid: GROUP,
+      group_id: "main",
+      created_at: "2026-11-30T02:06:00.000Z",
+      valid_at: "2026-11-30T02:06:00.000Z",
+      invalid_at: null,
+      expired_at: null,
+      episodes: [EPISODE],
+      attributes: {},
+    },
+    {
+      uuid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4",
+      name: "USED_EMBEDDING",
+      fact: "共享记忆服务曾经把向量存在占位模型里。",
+      source_node_uuid: SERVICE,
+      target_node_uuid: RELATE,
+      group_id: "main",
+      created_at: "2026-11-29T02:00:00.000Z",
+      valid_at: "2026-11-29T02:00:00.000Z",
+      invalid_at: "2026-11-30T02:05:00.000Z",
+      expired_at: "2026-11-30T02:05:00.000Z",
+      episodes: [EPISODE],
+      attributes: {},
+    },
+    {
+      uuid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb5",
+      name: "OFFERED_CLEAR",
+      fact: "本机控制台曾经提供清空整张图的按钮。",
+      source_node_uuid: CONSOLE,
+      target_node_uuid: RETIRED,
+      group_id: "main",
+      created_at: "2026-11-28T02:00:00.000Z",
+      valid_at: "2026-11-28T02:00:00.000Z",
+      invalid_at: yesterday,
+      expired_at: null,
+      episodes: [EPISODE],
+      attributes: {},
+    },
+    {
+      uuid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb6",
+      name: "TRIAL",
+      fact: "这份试用说明到明年仍然成立。",
+      source_node_uuid: CONSOLE,
+      target_node_uuid: GROUP,
+      group_id: "main",
+      created_at: "2026-11-30T03:00:00.000Z",
+      valid_at: "2026-11-30T03:00:00.000Z",
+      invalid_at: nextYear,
+      expired_at: "2026-11-30T03:00:00.000Z",
+      episodes: [EPISODE],
+      attributes: { fact_embedding: [0.2, 0.3], note: "样例不应带出嵌入" },
+    },
+  ];
+  const episodes: MemoryEpisode[] = [
+    {
+      uuid: EPISODE,
+      name: "控制台自检",
+      content: "本机控制台通过回环 MCP 使用共享记忆服务，图谱存在 Relate 数据库里。",
+      created_at: "2026-11-30T02:08:00.000Z",
+      source: "text",
+      source_description: "graphiti-console",
+      group_id: "main",
+    },
+  ];
+  return { nodes, facts, episodes };
+}
+
+function hit(query: string, parts: Array<string | null | undefined>): boolean {
+  const needle = query.trim().toLowerCase();
+  return parts.some((part) => (part ?? "").toLowerCase().includes(needle));
+}
+
+export class SampleMemory {
+  nodes: MemoryNode[];
+  facts: MemoryFact[];
+  episodes: MemoryEpisode[];
+
+  constructor(now?: Date) {
+    const seed = createSampleSeed(now);
+    this.nodes = seed.nodes;
+    this.facts = seed.facts;
+    this.episodes = seed.episodes;
+  }
+
+  searchFacts(query: string, groupId: string, limit: number): MemoryFact[] {
+    const args = buildFactQuery({ query, groupId, limit });
+    return this.facts
+      .filter((fact) => fact.group_id === args.group_ids && hit(query, [fact.fact, fact.name]))
+      .slice(0, Number(args.max_facts));
+  }
+
+  searchNodes(query: string, groupId: string, limit: number): MemoryNode[] {
+    const args = buildNodeQuery({ query, groupId, limit });
+    return this.nodes
+      .filter((node) => node.group_id === args.group_ids && hit(query, [node.name, node.summary, ...node.labels]))
+      .slice(0, Number(args.max_nodes));
+  }
+
+  episodesFor(groupId: string, limit: number): MemoryEpisode[] {
+    const args = buildEpisodeQuery({ groupId, limit });
+    return this.episodes
+      .filter((episode) => episode.group_id === args.group_ids)
+      .slice(0, Number(args.max_episodes));
+  }
+
+  provenance(episodeUuids: string[]): { nodes: MemoryNode[]; edges: MemoryFact[] } {
+    const ids = new Set(episodeUuids);
+    const edges = this.facts.filter((fact) => fact.episodes.some((id) => ids.has(id)));
+    const nodeIds = new Set<string>();
+    for (const edge of edges) {
+      nodeIds.add(edge.source_node_uuid);
+      nodeIds.add(edge.target_node_uuid);
+    }
+    return {
+      nodes: this.nodes.filter((node) => nodeIds.has(node.uuid)),
+      edges,
+    };
+  }
+
+  add(input: {
+    name: string;
+    body: string;
+    groupId: string;
+    source: string;
+    sourceDescription: string;
+    referenceTime?: string;
+    now?: Date;
+  }): { message: string; episode: MemoryEpisode } {
+    const args = buildAddMemoryArgs(input);
+    const now = input.now ?? new Date();
+    const episode: MemoryEpisode = {
+      uuid: crypto.randomUUID(),
+      name: String(args.name),
+      content: String(args.episode_body),
+      created_at: now.toISOString(),
+      source: String(args.source),
+      source_description: String(args.source_description),
+      group_id: String(args.group_id),
+    };
+    const created: MemoryNode = {
+      uuid: crypto.randomUUID(),
+      name: episode.name,
+      labels: ["Entity"],
+      created_at: episode.created_at,
+      summary: episode.content.slice(0, 180),
+      group_id: episode.group_id,
+      attributes: {},
+    };
+    const fact: MemoryFact = {
+      uuid: crypto.randomUUID(),
+      name: "REMEMBERS",
+      fact: episode.content.slice(0, 240),
+      source_node_uuid: created.uuid,
+      target_node_uuid: SERVICE,
+      group_id: episode.group_id,
+      created_at: episode.created_at,
+      valid_at: episode.created_at,
+      invalid_at: null,
+      expired_at: null,
+      episodes: [episode.uuid],
+      attributes: {},
+    };
+    this.episodes.unshift(episode);
+    this.nodes.push(created);
+    this.facts.push(fact);
+    return {
+      message: `Episode '${episode.name}' queued for processing in group '${episode.group_id}'`,
+      episode,
+    };
+  }
+}

@@ -21,3 +21,10 @@ export class SettingsError extends Error {
     this.name = "SettingsError";
   }
 }
+
+export class McpCallError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "McpCallError";
+  }
+}
