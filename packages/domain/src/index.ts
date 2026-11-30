@@ -101,6 +101,26 @@ export type {
 } from "./receipt.js";
 export { COMPARISON_NOTE, buildComparison, buildCorrectionDraft } from "./correction.js";
 export type { ComparisonFact, ComparisonMatch, ComparisonView, CorrectionDraft, CorrectionDraftInput } from "./correction.js";
+export {
+  IMPORT_DRAFT_SOURCE_ID,
+  IMPORT_MIGRATION_SOURCE_ID,
+  SELFTEST_SOURCE_ID,
+  SOURCE_RULES,
+  UNKNOWN_SOURCE_ID,
+  UNKNOWN_SOURCE_LABEL,
+  resolveSource,
+} from "./sourceMap.js";
+export type { ResolvedSource, SourceKind, SourceRule } from "./sourceMap.js";
+export { buildActivityFeed, presentEpisodeTrace } from "./activity.js";
+export type {
+  ActivityEndpoint,
+  ActivityEpisodeTrace,
+  ActivityFactView,
+  ActivityFeed,
+  ActivityItem,
+  ActivitySourceOption,
+} from "./activity.js";
+export { ACTIVITY_SAMPLE_IDS, createActivitySample } from "./activitySample.js";
 export { DEFAULT_SETTINGS } from "./types.js";
 export type {
   ConsoleMode,

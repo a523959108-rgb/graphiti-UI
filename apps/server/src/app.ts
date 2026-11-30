@@ -19,6 +19,7 @@ import {
   type MemoryNode,
 } from "@graphiti-ui/domain";
 import type { SampleMemory } from "@graphiti-ui/domain";
+import { loadActivity, loadActivityTrace } from "./activityRequest.js";
 import { collectStatus } from "./collectStatus.js";
 import { loadSubgraph, traceEpisodes } from "./graphRequest.js";
 import { mountReceiptRoutes, submitMemory } from "./memoryReceipt.js";
@@ -180,6 +181,37 @@ export function createApp(deps: AppDeps): Hono {
     const payload =
       safe && typeof safe === "object" && !Array.isArray(safe) ? (safe as Record<string, unknown>) : {};
     return c.json({ mode: deps.settings.current.mode, ...payload });
+  });
+
+  app.post("/api/activity", async (c) => {
+    const body = await readObject(c);
+    const groupId = normalizeGroupId(textField(body, "groupId") || deps.settings.current.groupId);
+    const sourceId = textField(body, "sourceId");
+    const limit = Number(body.limit ?? 30);
+    const feed = await loadActivity({
+      mode: deps.settings.current.mode,
+      groupId,
+      sourceId,
+      limit,
+      callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
+    });
+    deps.logs.push("活动流", true, `${groupId} ${feed.items.length} 条`);
+    return c.json(stripSensitive({ mode: deps.settings.current.mode, ...feed }));
+  });
+
+  app.post("/api/activity/trace", async (c) => {
+    const body = await readObject(c);
+    const groupId = normalizeGroupId(textField(body, "groupId") || deps.settings.current.groupId);
+    const trace = await loadActivityTrace({
+      mode: deps.settings.current.mode,
+      groupId,
+      episodeUuid: textField(body, "episodeUuid"),
+      sample: deps.sample,
+      callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
+      now: deps.now(),
+    });
+    deps.logs.push("活动流溯源", true, trace.episodeUuid);
+    return c.json(stripSensitive({ mode: deps.settings.current.mode, ...trace }));
   });
 
   app.post("/api/memory", async (c) => {

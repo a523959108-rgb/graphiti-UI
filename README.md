@@ -91,3 +91,17 @@ Mac 安装包的步骤在 [docs/PACKAGING.md](docs/PACKAGING.md)。`npm run pack
 本地回执在开发时写到 `apps/server/data/receipts.json`，这个目录已被忽略，不进仓库，内容会先脱敏。样例模式用内存样例走完「写入 → 回执 → 核对 → 并排对照」，不连接 MCP。
 
 前端组件在 `apps/web/src/receipts/`（`ReceiptPanel`、`CorrectionForm`、`CorrectionLaunchButton`、`ComparisonView`）。现有写入页和事实详情侧栏还没有引用它们，留给写入页和侧栏的前端改动合并后再接。时间显示为北京时间。
+
+## 记忆活动流
+
+`POST /api/activity` 按入库时间（`created_at`）从新到旧列出片段，可按分组和来源筛选。对不上映射的 `source_description` 显示「来源未知」。`POST /api/activity/trace` 从一条片段看它产生的事实：来源 UUID 不截断；读不到正文时保留 UUID，并说明这次的可读范围。实时模式复用已有的片段溯源。规格在 [docs/PRD.md](docs/PRD.md) 第 16 节。
+
+映射表在 `packages/domain/src/sourceMap.ts`。抽查到的三种来源说明按原文映射，前两种是「手动导入」，`graphiti-memory self-test` 是「自检」。页面组件里不写这些字符串。
+
+样例活动流是单独的 4 条内存片段，不写入 Graphiti，也不替换查询页的样例记忆。把模式改成「样例」后，用下面的命令单独预览（主界面导航还没有接上）：
+
+```bash
+npx vite --config apps/web/vite.activity.config.ts
+```
+
+预览页在 `http://127.0.0.1:5174/activity.html`，`/api` 代理到 `127.0.0.1:4177`。接入主界面时，在导航增加「活动」，渲染 `apps/web/src/activity/ActivityPage.tsx`。现有查询页、图谱页和导航这次不改。
