@@ -465,3 +465,40 @@ Graphiti 维护者对字段的定义（v0.32 讨论，PR 2175）是：
 - 边的时间字段：`graphiti_core/edges.py` 中 `EntityEdge` 的 `valid_at`、`invalid_at`、`expired_at`
 - 力导向库：`force-graph`、`3d-force-graph`（MIT）
 - 本仓库许可证：根目录 `LICENSE`（MIT）
+
+## 14. 截至某日、收藏查询与复制证据
+
+这一节是已加载结果上的查看能力。它不新开数据库会话，也不把日期当成另一次全量 MCP 查询。
+
+### 14.1 截至某日
+
+查询列表和当前子图可以选一个公历日期。该日期表示北京时间当天 23:59:59.999，不是浏览器本地时区的午夜，也不是再调用 `search_memory_facts`。
+
+对已经在内存里的每条事实，沿用 `temporalPhase`，只是把「现在」换成这个截止时刻：
+
+| 状态 | 条件 | 截至某日的文案 |
+| --- | --- | --- |
+| `pending` | `invalid_at` 还没到，且 `valid_at` 晚于截止时刻 | 尚未生效 |
+| `current` | `invalid_at` 为空或晚于截止时刻，且 `valid_at` 为空或不晚于截止时刻 | 当时有效 |
+| `expired` | `invalid_at` 等于或早于截止时刻 | 已失效 |
+
+`invalid_at` 为空、空白或无法解析时，不把它当成已失效。`invalid_at` 正好等于截止时刻时，不再算当时有效。`expired_at` 不参与。子图上的线型仍用 `classifyEdge`，兄弟边只来自当前已经加载的边；时间状态改成截止时刻上的结果。未选日期时，列表和子图保持原样。
+
+样例里有一条固定的日期窗事实，关系名 `DATE_WINDOW`，分组 `main`。`valid_at` 是北京时间 2026-03-01 00:00，`invalid_at` 是北京时间 2026-07-01 00:00，`expired_at` 早于生效日。截至 2026-02-28、2026-04-15、2026-07-01 分别是尚未生效、当时有效、已失效。常量是 `SAMPLE_DATE_WINDOW`。
+
+### 14.2 收藏与证据
+
+收藏保存查询词、分组、条数、可选的中心节点，以及截至日期、要留下的时间状态、是否显示已失效边、关掉的节点类型。重跑先用这些查询参数再请求一次原来的接口，日期和类型筛选仍作用在返回结果上，不写进 MCP 参数。相同的查询和筛选再保存一次会更新原记录，而不是堆成两条。
+
+收藏的序列化版本是 1，浏览器键名 `graphiti-ui.saved-queries.v1`。领域模块只提供读写接口，不写文件。页面使用 `localStorage`。不要把收藏放进 `settings.json`，也不要提交到仓库。查询词、名称、分组和类型名若像密钥，拒绝保存。解析时丢掉 `apiKey`、`mcpUrl`、`startCommand` 以及其他未声明字段。
+
+复制证据把当前事实写成一段中文：事实原文、关系名、事实 UUID、分组、时间状态、生效和失效时间、能对上的来源 UUID 和原文摘要。摘要先脱敏再截断。不写入属性、嵌入、启动命令、日志路径或密钥。事实正文里如果出现密钥，按现有脱敏规则变成 `[已隐藏]`。
+
+### 14.3 页面接入
+
+组件已经放在 `apps/web/src/p2/`，当前没有改查询页和图谱页。P0 前端合并后这样接：
+
+1. 查询页在 `/api/query/facts` 返回之后，用 `filterFactsAsOf(facts, asOfDate, phases)` 得到要显示的列表。请求体仍然只有查询词、分组和条数。
+2. 图谱页在已有 `subgraph` 上调用 `filterSubgraphAsOf`，不要为了截至日期再打 `/api/graph`。未选日期时，原来的「显示已失效边」继续生效；选了日期之后，以这一天的时间状态为准。
+3. `SavedQueryList` 的 `onRerun` 收到收藏后，用 `replaySavedQuery(saved).request` 再跑原来的搜索或图谱装配，然后 `applySavedView(saved, { facts, subgraph })`。
+4. `CopyEvidenceButton` 接收当前可见的事实或边，以及这次结果里已有的片段。不要把设置对象传进去。
