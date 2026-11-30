@@ -9,11 +9,13 @@ import { QueryPage } from "./pages/QueryPage";
 import { RetrievalTestsPage } from "./retrieval-tests/RetrievalTestsPage";
 import type { ReviewBundle } from "./review/handoff";
 import { ReviewPage } from "./review/ReviewPage";
+import type { TimelineBundle } from "./timeline/handoff";
+import { TimelinePage } from "./timeline/TimelinePage";
 import { SourceAliasPage } from "./settings/SourceAliasPage";
 import { StatusPage } from "./pages/StatusPage";
 import { WritePage } from "./pages/WritePage";
 
-type Page = "status" | "query" | "retrieval" | "activity" | "write" | "logs" | "graph" | "review" | "settings";
+type Page = "status" | "query" | "retrieval" | "activity" | "write" | "logs" | "graph" | "review" | "timeline" | "settings";
 
 const PAGES: { id: Page; label: string }[] = [
   { id: "status", label: "状态" },
@@ -24,6 +26,7 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "logs", label: "日志" },
   { id: "graph", label: "图谱" },
   { id: "review", label: "待核对" },
+  { id: "timeline", label: "时间线" },
   { id: "settings", label: "设置" },
 ];
 
@@ -34,8 +37,10 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [graphIntent, setGraphIntent] = useState<GraphIntent | null>(null);
   const [reviewBundle, setReviewBundle] = useState<ReviewBundle | null>(null);
+  const [timelineBundle, setTimelineBundle] = useState<TimelineBundle | null>(null);
   const nonceRef = useRef(0);
   const reviewNonceRef = useRef(0);
+  const timelineNonceRef = useRef(0);
 
   const refreshStatus = useCallback(async () => {
     const [nextSettings, nextStatus] = await Promise.all([
@@ -63,6 +68,12 @@ export function App() {
     reviewNonceRef.current += 1;
     setReviewBundle({ ...handoff, nonce: reviewNonceRef.current });
     setPage("review");
+  }
+
+  function openTimeline(handoff: Omit<TimelineBundle, "nonce">) {
+    timelineNonceRef.current += 1;
+    setTimelineBundle({ ...handoff, nonce: timelineNonceRef.current });
+    setPage("timeline");
   }
 
   const sample = status?.mode === "sample";
@@ -119,15 +130,20 @@ export function App() {
               }}
             />
           ) : null}
-          {page === "query" ? <QueryPage settings={settings} onOpenGraph={openGraph} onOpenReview={openReview} /> : null}
+          {page === "query" ? (
+            <QueryPage settings={settings} onOpenGraph={openGraph} onOpenReview={openReview} onOpenTimeline={openTimeline} />
+          ) : null}
           {page === "retrieval" ? <RetrievalTestsPage settings={settings} onOpenGraph={openGraph} /> : null}
           {page === "activity" ? <ActivityPage /> : null}
           {page === "write" ? (
             <WritePage settings={settings} liveConnected={Boolean(liveUp)} onOpenGraph={openGraph} />
           ) : null}
           {page === "logs" ? <LogsPage /> : null}
-          {page === "graph" ? <GraphPage settings={settings} intent={graphIntent} onOpenReview={openReview} /> : null}
+          {page === "graph" ? (
+            <GraphPage settings={settings} intent={graphIntent} onOpenReview={openReview} onOpenTimeline={openTimeline} />
+          ) : null}
           {page === "review" ? <ReviewPage bundle={reviewBundle} onOpenGraph={openGraph} /> : null}
+          {page === "timeline" ? <TimelinePage bundle={timelineBundle} onOpenGraph={openGraph} /> : null}
           {page === "settings" ? <SourceAliasPage /> : null}
         </main>
       </div>
@@ -191,6 +207,17 @@ function NavIcon({ id }: { id: Page }) {
         <circle cx="5.5" cy="10" r="1.35" />
         <circle cx="5.5" cy="14" r="1.35" />
         <path d="M8.6 6h7M8.6 10h5.4M8.6 14h3.6" />
+      </svg>
+    );
+  }
+  if (id === "timeline") {
+    return (
+      <svg {...props}>
+        <path d="M6 3.2v13.6" />
+        <circle cx="6" cy="6" r="1.4" />
+        <circle cx="6" cy="10" r="1.4" />
+        <circle cx="6" cy="14" r="1.4" />
+        <path d="M9 6h6.2M9 10h4.4M9 14h3" />
       </svg>
     );
   }

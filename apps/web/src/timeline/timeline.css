@@ -1,0 +1,139 @@
+.timeline-page {
+  display: grid;
+  gap: 14px;
+}
+
+.timeline-rules {
+  display: grid;
+  gap: 8px;
+}
+
+.timeline-rules p,
+.timeline-readout p {
+  margin: 0;
+}
+
+.timeline-entity h3 {
+  margin: 0 0 8px;
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.timeline-group {
+  display: grid;
+  gap: 12px;
+}
+
+.timeline-group > h3 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.timeline-rail {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0;
+}
+
+.timeline-item {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.timeline-spine {
+  position: relative;
+}
+
+.timeline-spine::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--amber-border);
+}
+
+.timeline-item:first-child .timeline-spine::before {
+  top: 18px;
+}
+
+.timeline-item:last-child .timeline-spine::before {
+  bottom: auto;
+  height: 18px;
+}
+
+.timeline-item:only-child .timeline-spine::before {
+  display: none;
+}
+
+.timeline-dot {
+  position: absolute;
+  left: 2px;
+  top: 16px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 2px solid var(--amber);
+  box-sizing: border-box;
+}
+
+.timeline-card h3 {
+  margin: 8px 0 4px;
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.timeline-card h3 .text-button {
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: left;
+  line-height: 1.45;
+}
+
+.timeline-uuid {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.45;
+  word-break: break-all;
+  color: var(--ink-soft);
+}
+
+.timeline-source {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
+}
+
+.timeline-source article {
+  display: grid;
+  gap: 4px;
+}
+
+.timeline-kind {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.timeline-kind-overlap {
+  background: var(--danger-soft);
+  color: var(--danger);
+}

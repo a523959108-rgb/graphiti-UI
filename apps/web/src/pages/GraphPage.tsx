@@ -5,6 +5,7 @@ import {
   filterSubgraphAsOf,
   mergeSubgraphs,
   reviewFactFromLink,
+  selectEntityTimelineFacts,
   type GraphFocus,
   type GraphLink,
   type GraphNode,
@@ -22,6 +23,7 @@ import type { GraphIntent } from "../intent";
 import { AsOfDateControl, CopyEvidenceButton, EMPTY_AS_OF, type AsOfSelection } from "../p2";
 import { CorrectionForm, CorrectionLaunchButton } from "../receipts";
 import type { ReviewHandoff } from "../review/handoff";
+import type { TimelineHandoff } from "../timeline/handoff";
 import { classifyDrawnLink, getTemporalState, TEMPORAL_STATE_LABEL } from "../temporal";
 
 type Selection = { kind: "node" | "link" | "episode"; id: string };
@@ -64,10 +66,12 @@ export function GraphPage({
   settings,
   intent,
   onOpenReview,
+  onOpenTimeline,
 }: {
   settings: Settings | null;
   intent: GraphIntent | null;
   onOpenReview: (handoff: ReviewHandoff) => void;
+  onOpenTimeline: (handoff: TimelineHandoff) => void;
 }) {
   const [query, setQuery] = useState(intent?.query ?? "");
   const [groupId, setGroupId] = useState(intent?.groupId ?? settings?.groupId ?? "main");
@@ -411,6 +415,20 @@ export function GraphPage({
     }
   }
 
+  function openNodeTimeline(node: GraphNode) {
+    const names = new Map((subgraph?.nodes ?? []).map((item) => [item.id, item.name]));
+    const group = node.groupId || groupRef.current;
+    onOpenTimeline({
+      origin: "graph",
+      entity: { uuid: node.id, name: node.name, groupId: group, labels: node.labels },
+      facts: selectEntityTimelineFacts(
+        (subgraph?.links ?? []).map((link) => reviewFactFromLink(link, names)),
+        node.id,
+        group,
+      ),
+    });
+  }
+
   function openFactFromSidebar(fact: GraphLink) {
     if (getTemporalState(fact.validAt, fact.invalidAt, referenceNow) === "expired" && !showInactive) {
       setShowInactive(true);
@@ -614,6 +632,7 @@ export function GraphPage({
               referenceNow={referenceNow}
               isAsOf={Boolean(asOf.asOfDate)}
               onExpand={() => void expand(selectedNode)}
+              onOpenTimeline={() => openNodeTimeline(selectedNode)}
               onOpenLink={openFactFromSidebar}
               onOpenEpisode={(epId) => selectWithHistory({ kind: "episode", id: epId })}
             />
@@ -686,6 +705,7 @@ function NodeCard({
   referenceNow,
   isAsOf,
   onExpand,
+  onOpenTimeline,
   onOpenLink,
   onOpenEpisode,
 }: {
@@ -695,6 +715,7 @@ function NodeCard({
   referenceNow: Date;
   isAsOf: boolean;
   onExpand: () => void;
+  onOpenTimeline: () => void;
   onOpenLink: (link: GraphLink) => void;
   onOpenEpisode: (episodeUuid: string) => void;
 }) {
@@ -730,6 +751,14 @@ function NodeCard({
       </dl>
       <button className="btn btn-ghost btn-sm" type="button" onClick={onExpand}>
         以此为中心再检索
+      </button>
+      <button
+        className="btn btn-ghost btn-sm"
+        type="button"
+        onClick={onOpenTimeline}
+        title="用当前子图里连到这个实体的事实，包括默认不画的已失效边"
+      >
+        查看时间线
       </button>
 
       {connectedLinks.length > 0 ? (
