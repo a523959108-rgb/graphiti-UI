@@ -123,7 +123,7 @@ apps/desktop                Electron 主进程与 electron-builder 配置
 3. 发送通知 `notifications/initialized`。
 4. 后续 `tools/call` 串行，避免把同一个会话打乱。
 5. 响应可能是 JSON，也可能是 `text/event-stream`。解析 SSE 的 `data:` 行，取 JSON-RPC 结果。
-6. 工具结果优先用 `structuredContent`；否则解析 `content[].text` 里的 JSON；再否则保留文本。`isError: true` 或 JSON-RPC `error` 都当成失败。
+6. 工具结果优先用 `structuredContent`；否则解析 `content[].text` 里的 JSON；再否则保留文本。这两种位置都接受直接 payload，也接受再包一层的 `{ result: payload }`。外层已经带有 `facts`、`nodes`、`episodes`、`edges`、`uuid`、`fact`、`edge` 或 `status` 时不要拆开，避免把直接 payload 误当成信封。解开之后如果对象里有非空字符串 `error`，或者 `isError: true`，或者 JSON-RPC `error`，都当成失败。搜索失败必须返回错误，不能显示成空列表；写入失败不能显示成已入队。没有 `error` 的空 `facts` 数组仍是一次成功的空搜索。
 
 超时：普通工具 20 秒，`add_memory` 20 秒（它入队后应立刻返回），`get_episode_entities` 30 秒。
 

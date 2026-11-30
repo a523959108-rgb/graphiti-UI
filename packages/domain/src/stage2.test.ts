@@ -78,6 +78,68 @@ describe("MCP 解析", () => {
     });
     expect(unwrapped).toEqual({ facts: [{ fact: "一条事实" }] });
   });
+
+  it("解开 structuredContent 里的 result，并继续丢掉嵌入", () => {
+    const unwrapped = unwrapToolResult({
+      result: {
+        structuredContent: {
+          result: {
+            message: "Facts retrieved successfully",
+            facts: [{ fact: "一条事实", fact_embedding: [0.1, 0.2] }],
+          },
+        },
+      },
+    });
+    expect(unwrapped).toEqual({
+      message: "Facts retrieved successfully",
+      facts: [{ fact: "一条事实" }],
+    });
+  });
+
+  it("result 包层里的 error 也是失败，搜索不会变成空 payload", () => {
+    expect(() =>
+      unwrapToolResult({
+        result: { structuredContent: { result: { error: "搜索失败 OPENAI_API_KEY=sk-test-secret" } } },
+      }),
+    ).toThrow(/已隐藏/);
+    expect(() =>
+      unwrapToolResult({
+        result: {
+          content: [{ type: "text", text: JSON.stringify({ result: { error: "写入失败" } }) }],
+        },
+      }),
+    ).toThrow(/写入失败/);
+  });
+
+  it("文本 JSON 里的 result 包层同样解开为节点和片段", () => {
+    expect(
+      unwrapToolResult({
+        result: {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ result: { nodes: [{ uuid: "n1", name: "控制台" }] } }),
+            },
+          ],
+        },
+      }),
+    ).toEqual({ nodes: [{ uuid: "n1", name: "控制台" }] });
+    expect(
+      unwrapToolResult({
+        result: {
+          structuredContent: { result: { episodes: [{ uuid: "e1", name: "旧片段" }] } },
+        },
+      }),
+    ).toEqual({ episodes: [{ uuid: "e1", name: "旧片段" }] });
+  });
+
+  it("没有 error 的空事实列表仍是成功的空结果", () => {
+    expect(
+      unwrapToolResult({
+        result: { structuredContent: { result: { message: "ok", facts: [] } } },
+      }),
+    ).toEqual({ message: "ok", facts: [] });
+  });
 });
 
 describe("参数", () => {

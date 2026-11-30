@@ -153,6 +153,37 @@ function clientReturningError(calls: string[]): McpClient {
   );
 }
 
+function clientReturningStructured(payload: unknown, calls: string[]): McpClient {
+  return new McpClient(
+    {
+      async post(_url, body, sessionId) {
+        const message = body as { id?: number; method?: string; params?: { name?: string; protocolVersion?: string } };
+        if (message.method === "initialize") {
+          calls.push("initialize");
+          return jsonResponse({
+            jsonrpc: "2.0",
+            id: message.id,
+            result: { protocolVersion: message.params?.protocolVersion, serverInfo: { name: "fake", version: "0.32.1" } },
+          });
+        }
+        if (message.method === "notifications/initialized") {
+          return { status: 202, contentType: "application/json", sessionId, body: "" };
+        }
+        if (message.method === "tools/call") {
+          calls.push(message.params?.name ?? "");
+          return jsonResponse({
+            jsonrpc: "2.0",
+            id: message.id,
+            result: { structuredContent: payload },
+          });
+        }
+        return jsonResponse({ jsonrpc: "2.0", id: message.id, error: { message: "unexpected" } });
+      },
+    },
+    () => "http://127.0.0.1:8765/mcp/",
+  );
+}
+
 function clientWithBrokenProvenance(calls: string[]): McpClient {
   return new McpClient(
     {
@@ -450,6 +481,106 @@ describe("本控制台 API", () => {
     const body = (await response.json()) as { error?: string; facts?: unknown };
     expect(body.facts).toBeUndefined();
     expect(JSON.stringify(body)).not.toContain("sk-test-secret");
+  });
+
+  it("structuredContent.result 里的事实能被读出，而不是空列表", async () => {
+    const calls: string[] = [];
+    const response = await createApp(
+      deps({
+        calls,
+        mcp: clientReturningStructured(
+          {
+            result: {
+              message: "Facts retrieved successfully",
+              facts: [
+                {
+                  uuid: "fact-wrapped",
+                  name: "USES",
+                  fact: "控制台使用共享记忆。",
+                  fact_embedding: [0.2],
+                  source_node_uuid: "a",
+                  target_node_uuid: "b",
+                  group_id: "main",
+                  created_at: null,
+                  valid_at: null,
+                  invalid_at: null,
+                  expired_at: null,
+                  episodes: [],
+                  attributes: {},
+                },
+              ],
+            },
+          },
+          calls,
+        ),
+      }),
+    ).request("/api/query/facts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: "共享记忆", groupId: "main", limit: 10 }),
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { facts: Array<{ uuid: string; fact: string }> };
+    expect(body.facts).toEqual([expect.objectContaining({ uuid: "fact-wrapped", fact: "控制台使用共享记忆。" })]);
+    expect(JSON.stringify(body)).not.toContain("fact_embedding");
+  });
+
+  it("result 包层里的搜索 error 不是空列表", async () => {
+    const calls: string[] = [];
+    const response = await createApp(
+      deps({
+        calls,
+        mcp: clientReturningStructured({ result: { error: "搜索失败 OPENAI_API_KEY=sk-test-secret" } }, calls),
+      }),
+    ).request("/api/query/facts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: "共享记忆", groupId: "main", limit: 10 }),
+    });
+    expect(response.status).toBe(502);
+    const body = (await response.json()) as { error?: string; facts?: unknown };
+    expect(body.facts).toBeUndefined();
+    expect(body.error).toContain("已隐藏");
+    expect(JSON.stringify(body)).not.toContain("sk-test-secret");
+    expect(calls).toContain("search_memory_facts");
+  });
+
+  it("没有 error 的空 result.facts 仍是成功的空搜索", async () => {
+    const calls: string[] = [];
+    const response = await createApp(
+      deps({
+        calls,
+        mcp: clientReturningStructured({ result: { message: "ok", facts: [] } }, calls),
+      }),
+    ).request("/api/query/facts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: "没有命中", groupId: "main", limit: 10 }),
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { facts: unknown[] };
+    expect(body.facts).toEqual([]);
+  });
+
+  it("result 包层里的写入 error 不算已入队", async () => {
+    const calls: string[] = [];
+    const response = await createApp(
+      deps({
+        calls,
+        mcp: clientReturningStructured({ result: { error: "队列拒绝 OPENAI_API_KEY=sk-test-secret" } }, calls),
+      }),
+    ).request("/api/memory", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "今日备忘", body: "正文", source: "text", groupId: "main" }),
+    });
+    expect(response.status).toBe(502);
+    const body = (await response.json()) as { error?: string; message?: string; queued?: boolean };
+    expect(body.queued).not.toBe(true);
+    expect(body.message ?? "").not.toContain("入队");
+    expect(body.error).toContain("已隐藏");
+    expect(JSON.stringify(body)).not.toContain("sk-test-secret");
+    expect(calls).toContain("add_memory");
   });
 
   it("片段溯源失败时仍然返回搜索子图", async () => {
