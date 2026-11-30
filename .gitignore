@@ -1,0 +1,13 @@
+node_modules/
+dist/
+release/
+apps/server/data/
+coverage/
+.env
+.env.*
+*.pem
+*.dmg
+*.log
+.DS_Store
+.vite/
+*.tsbuildinfo

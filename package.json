@@ -1,0 +1,24 @@
+{
+  "name": "graphiti-ui",
+  "private": true,
+  "version": "0.1.0",
+  "description": "本机 Graphiti 运维与子图控制台",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run build -w @graphiti-ui/domain && concurrently -n server,web -c green,blue \"npm run dev -w @graphiti-ui/server\" \"npm run dev -w @graphiti-ui/web\"",
+    "build": "npm run build -w @graphiti-ui/domain && npm run build -w @graphiti-ui/web && npm run build -w @graphiti-ui/server",
+    "start": "npm run build -w @graphiti-ui/domain && npm run start -w @graphiti-ui/server",
+    "test": "npm run build -w @graphiti-ui/domain && npm run test -w @graphiti-ui/domain && npm run test -w @graphiti-ui/server",
+    "typecheck": "npm run typecheck -w @graphiti-ui/domain && npm run typecheck -w @graphiti-ui/server && npm run typecheck -w @graphiti-ui/web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
