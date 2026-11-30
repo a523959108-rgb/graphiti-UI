@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Settings } from "@graphiti-ui/domain";
-import { ApiError, api } from "../api";
-import { beijingLocalToIso } from "../format";
-import type { GraphFocusTarget } from "../navigation";
+import { beijingInputToIso, formatBeijing, nowBeijingInput } from "../format";
+import type { GraphIntent } from "../intent";
+import { ReceiptPanel, submitMemory } from "../receipts";
 
 export function WritePage({
   settings,
@@ -11,7 +11,7 @@ export function WritePage({
 }: {
   settings: Settings | null;
   liveConnected: boolean;
-  onOpenGraph: (query: string, focus: GraphFocusTarget | null, groupId?: string) => void;
+  onOpenGraph: (intent: Omit<GraphIntent, "nonce">) => void;
 }) {
   const sample = settings?.mode === "sample";
   const disconnected = !sample && !liveConnected;
@@ -20,33 +20,60 @@ export function WritePage({
   const [source, setSource] = useState("text");
   const [sourceDescription, setSourceDescription] = useState("graphiti-console");
   const [groupId, setGroupId] = useState(settings?.groupId ?? "main");
-  const [occurredAt, setOccurredAt] = useState("");
+  const [referenceTimeInput, setReferenceTimeInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [receiptKey, setReceiptKey] = useState(0);
+
+  useEffect(() => {
+    const next = settings?.groupId;
+    if (!next) return;
+    setGroupId((current) => (current === "main" ? next : current));
+  }, [settings?.groupId]);
+
+  const parsedReferenceTime = referenceTimeInput.trim() ? beijingInputToIso(referenceTimeInput) : "";
 
   async function submit() {
-    setBusy(true);
     setError(null);
     setMessage(null);
+    setUnconfirmed(false);
+    if (!name.trim()) {
+      setError("名称不能是空的");
+      return;
+    }
+    if (!body.trim()) {
+      setError("内容不能是空的");
+      return;
+    }
+    if (source === "json") {
+      try {
+        JSON.parse(body);
+      } catch {
+        setError("来源类型为 json 时，内容必须先能被 JSON.parse 解析");
+        return;
+      }
+    }
+    if (referenceTimeInput.trim() && !parsedReferenceTime) {
+      setError("事件发生时间格式不合法，请重新选择或输入 ISO-8601 时间");
+      return;
+    }
+
+    setBusy(true);
     try {
-      let referenceTime: string | undefined;
-      if (occurredAt.trim()) referenceTime = beijingLocalToIso(occurredAt);
-      const result = await api<{ message?: string; error?: string; queued?: boolean }>("/api/memory", {
-        method: "POST",
-        body: JSON.stringify({
-          name,
-          body,
-          source,
-          sourceDescription,
-          groupId,
-          ...(referenceTime ? { referenceTime } : {}),
-        }),
+      const result = await submitMemory({
+        name: name.trim(),
+        body,
+        source,
+        sourceDescription,
+        groupId: groupId.trim() || settings?.groupId || "main",
+        ...(parsedReferenceTime ? { referenceTime: parsedReferenceTime } : {}),
       });
-      if (result.error || !result.message) throw new ApiError(result.error || "写入失败");
       setMessage(result.message);
+      setUnconfirmed(result.outcome === "unconfirmed");
+      setReceiptKey((value) => value + 1);
     } catch (caught) {
-      setMessage(null);
       setError(caught instanceof Error ? caught.message : "写入失败");
     } finally {
       setBusy(false);
@@ -59,14 +86,14 @@ export function WritePage({
         <h2>写入</h2>
         <p>
           {sample
-            ? "当前是样例模式。这条记忆只留在本进程内存里。填写事件发生时间后，它会成为新事实的生效时间。"
+            ? "当前是样例模式。这条记忆只留在本进程内存里，不会写入 Graphiti。"
             : disconnected
               ? "实时模式还没有连上 Graphiti。写入已禁用，不会把这条记忆改存到样例里。"
-              : "调用已有 MCP 的 add_memory。服务端先入队，再在后台抽取实体和关系，所以不会立刻出现在搜索里。事件发生时间对应 reference_time。"}
+              : "调用已有 MCP 的 add_memory。服务端先入队，再在后台抽取实体和关系，所以不会立刻出现在搜索里。"}
         </p>
       </div>
       <form
-        className="card stack"
+        className="card stack write-form"
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
@@ -79,9 +106,11 @@ export function WritePage({
         <label>
           内容
           <textarea
-            rows={8}
+            rows={7}
             value={body}
-            placeholder="用完整的句子写下要记住的事实。"
+            placeholder={
+              source === "json" ? '例如：{"topic": "回环校验", "status": "已启用"}' : "用完整的句子写下要记住的事实。"
+            }
             onChange={(event) => setBody(event.target.value)}
           />
         </label>
@@ -102,32 +131,68 @@ export function WritePage({
             group_id
             <input value={groupId} onChange={(event) => setGroupId(event.target.value)} />
           </label>
-          <label className="span-2">
-            事件发生时间（可选，北京时间）
+        </div>
+        <div className="reference-time-row">
+          <label className="reference-time-input">
+            <span>事件发生时间（可选 · 北京时间 Asia/Shanghai）</span>
             <input
-              aria-label="事件发生时间"
               type="datetime-local"
-              value={occurredAt}
-              onChange={(event) => setOccurredAt(event.target.value)}
+              aria-label="事件发生时间"
+              value={referenceTimeInput}
+              onChange={(event) => setReferenceTimeInput(event.target.value)}
             />
           </label>
+          <div className="button-row reference-time-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setReferenceTimeInput(nowBeijingInput())}
+            >
+              填入当前北京时间
+            </button>
+            {referenceTimeInput ? (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReferenceTimeInput("")}>
+                清除时间
+              </button>
+            ) : null}
+          </div>
+          <p className="hint reference-time-hint">
+            {parsedReferenceTime
+              ? `提交时将附带 referenceTime：${parsedReferenceTime}（${formatBeijing(parsedReferenceTime)}）`
+              : "留空则提交时不传 referenceTime / reference_time 字段，由服务端按默认时间处理。"}
+          </p>
         </div>
-        <p className="hint">留空则不传 referenceTime。样例模式下，这个时间就是新事实的 valid_at。</p>
         <div className="button-row end">
           <button className="btn" type="submit" disabled={busy || disconnected}>
-            {busy ? "提交中" : sample ? "写入样例" : "写入"}
+            {busy ? "提交中…" : sample ? "写入样例" : "写入"}
           </button>
         </div>
       </form>
       {message ? (
-        <div className="banner banner-green">
+        <div className={unconfirmed ? "banner banner-amber banner-action" : "banner banner-green banner-action"}>
           <p>{message}</p>
-          <button type="button" className="btn btn-ghost" onClick={() => onOpenGraph(name, null, groupId)}>
-            用该名称刷新图谱
-          </button>
+          {unconfirmed ? (
+            <span className="hint">请在下方「写入回执」点击「查一下是否已提交」，不要重复提交。</span>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() =>
+                onOpenGraph({
+                  kind: "search",
+                  query: name.trim(),
+                  highlight: null,
+                  groupId: groupId.trim() || settings?.groupId || "main",
+                })
+              }
+            >
+              用该名称刷新图谱
+            </button>
+          )}
         </div>
       ) : null}
       {error ? <div className="banner banner-danger">{error}</div> : null}
+      <ReceiptPanel refreshKey={receiptKey} />
     </section>
   );
 }

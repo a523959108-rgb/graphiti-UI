@@ -1,24 +1,25 @@
 .p2-panel {
-  background: var(--card, #fbf7f1);
-  border: 1px solid var(--line, #ddd3c4);
-  border-radius: var(--radius, 18px);
-  box-shadow: var(--shadow, none);
-  padding: 14px 16px 16px;
-  margin: 0 0 12px;
+  background: var(--card, #fcf9f2);
+  border: 1px solid var(--line, #dcd1bf);
+  border-radius: var(--radius, 16px);
+  box-shadow: var(--shadow-sm);
+  padding: 16px 18px;
+  margin: 0 0 14px;
 }
 
 .p2-panel h3 {
   margin: 0 0 6px;
   font-family: var(--serif, "Iowan Old Style", Palatino, "Songti SC", serif);
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 600;
 }
 
 .p2-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 8px 10px;
   align-items: flex-end;
+  margin-top: 10px;
 }
 
 .p2-row label {
@@ -26,13 +27,15 @@
 }
 
 .p2-note {
-  color: var(--muted, #6e655c);
+  color: var(--muted, #6f665b);
   font-size: 13px;
   margin: 8px 0 0;
+  line-height: 1.5;
 }
 
 .p2-status {
   font-weight: 600;
+  color: var(--ink, #1c1814);
 }
 
 .p2-list {
@@ -48,13 +51,16 @@
   justify-content: space-between;
   gap: 12px;
   align-items: flex-start;
-  border-top: 1px solid var(--line, #ddd3c4);
-  padding-top: 8px;
+  border-top: 1px dashed rgba(210, 198, 179, 0.75);
+  padding-top: 10px;
 }
 
 .p2-evidence {
   width: 100%;
-  min-height: 160px;
-  margin-top: 8px;
+  min-height: 150px;
+  margin-top: 10px;
   white-space: pre-wrap;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  background: var(--surface-recessed, #f3ede2);
 }

@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Settings, StatusReport } from "@graphiti-ui/domain";
 import { api } from "./api";
+import type { GraphIntent } from "./intent";
 import { GraphPage } from "./pages/GraphPage";
 import { LogsPage } from "./pages/LogsPage";
 import { QueryPage } from "./pages/QueryPage";
 import { StatusPage } from "./pages/StatusPage";
 import { WritePage } from "./pages/WritePage";
-import type { GraphFocusTarget, GraphIntent } from "./navigation";
 
 type Page = "status" | "query" | "write" | "logs" | "graph";
 
@@ -24,6 +24,7 @@ export function App() {
   const [status, setStatus] = useState<StatusReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [graphIntent, setGraphIntent] = useState<GraphIntent | null>(null);
+  const nonceRef = useRef(0);
 
   const refreshStatus = useCallback(async () => {
     const [nextSettings, nextStatus] = await Promise.all([
@@ -41,8 +42,9 @@ export function App() {
     });
   }, [refreshStatus]);
 
-  function openGraph(query: string, focus: GraphFocusTarget | null, groupId?: string) {
-    setGraphIntent({ query, focus, groupId: groupId ?? null, nonce: Date.now() });
+  function openGraph(intent: Omit<GraphIntent, "nonce">) {
+    nonceRef.current += 1;
+    setGraphIntent({ ...intent, nonce: nonceRef.current });
     setPage("graph");
   }
 
@@ -61,11 +63,17 @@ export function App() {
         </div>
         <div className="topbar-meta">
           <span className={sample ? "pill pill-amber" : liveUp ? "pill pill-ok" : "pill pill-muted"}>
+            <span className="pill-dot" aria-hidden="true" />
             {sample ? "样例模式" : liveUp ? "运行中" : status ? "未连接" : "正在检查"}
           </span>
-          <span className="pill pill-muted">{status?.groupId ?? "main"}</span>
+          <span className="pill pill-muted">分组 {status?.groupId ?? settings?.groupId ?? "main"}</span>
         </div>
       </header>
+      {sample ? (
+        <div className="sample-strip" role="status">
+          样例模式：数据只在本进程内存里，不会写入 Graphiti。
+        </div>
+      ) : null}
       <div className="body">
         <nav className="rail" aria-label="目的地">
           {PAGES.map((item) => (
@@ -76,7 +84,8 @@ export function App() {
               aria-current={page === item.id ? "page" : undefined}
               onClick={() => setPage(item.id)}
             >
-              {item.label}
+              <NavIcon id={item.id} />
+              <span>{item.label}</span>
             </button>
           ))}
         </nav>
@@ -108,9 +117,64 @@ export function App() {
 function Logo() {
   return (
     <svg className="logo" viewBox="0 0 32 32" aria-hidden="true">
-      <rect x="2" y="6" width="14" height="14" rx="4" fill="#1e6b43" />
-      <rect x="16" y="12" width="14" height="14" rx="4" fill="#c4622d" />
-      <path d="M12 13h8" stroke="#fbf7f1" strokeWidth="1.6" />
+      <rect x="2" y="5" width="14" height="14" rx="4.5" fill="#1e6b43" />
+      <rect x="16" y="13" width="14" height="14" rx="4.5" fill="#c4622d" />
+      <path d="M12.5 13.5h7" stroke="#fbf7f1" strokeWidth="1.8" strokeLinecap="round" />
+      <circle cx="9" cy="12" r="2" fill="#fbf7f1" />
+      <circle cx="23" cy="20" r="2" fill="#fbf7f1" />
+    </svg>
+  );
+}
+
+function NavIcon({ id }: { id: Page }) {
+  const props = {
+    className: "rail-icon",
+    viewBox: "0 0 20 20",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.6,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+  if (id === "status") {
+    return (
+      <svg {...props}>
+        <circle cx="10" cy="10" r="7" />
+        <path d="M6.5 10.5l2.2 2.2 4.8-5" />
+      </svg>
+    );
+  }
+  if (id === "query") {
+    return (
+      <svg {...props}>
+        <circle cx="8.8" cy="8.8" r="5.2" />
+        <path d="M12.8 12.8l4 4" />
+      </svg>
+    );
+  }
+  if (id === "write") {
+    return (
+      <svg {...props}>
+        <path d="M4 16h3.4l8.3-8.3a1.8 1.8 0 0 0-2.5-2.5L4.9 13.5V16Z" />
+        <path d="M11.6 6.8l2.5 2.5" />
+      </svg>
+    );
+  }
+  if (id === "logs") {
+    return (
+      <svg {...props}>
+        <rect x="3.5" y="4" width="13" height="12" rx="2.5" />
+        <path d="M6.8 8h6.4M6.8 11.5h4.5" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...props}>
+      <circle cx="5.5" cy="10" r="2.2" />
+      <circle cx="14.5" cy="5.5" r="2.2" />
+      <circle cx="14.5" cy="14.5" r="2.2" />
+      <path d="M7.5 9l5-2.5M7.5 11l5 2.5" />
     </svg>
   );
 }
