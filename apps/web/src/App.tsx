@@ -7,11 +7,13 @@ import { GraphPage } from "./pages/GraphPage";
 import { LogsPage } from "./pages/LogsPage";
 import { QueryPage } from "./pages/QueryPage";
 import { RetrievalTestsPage } from "./retrieval-tests/RetrievalTestsPage";
+import type { ReviewBundle } from "./review/handoff";
+import { ReviewPage } from "./review/ReviewPage";
 import { SourceAliasPage } from "./settings/SourceAliasPage";
 import { StatusPage } from "./pages/StatusPage";
 import { WritePage } from "./pages/WritePage";
 
-type Page = "status" | "query" | "retrieval" | "activity" | "write" | "logs" | "graph" | "settings";
+type Page = "status" | "query" | "retrieval" | "activity" | "write" | "logs" | "graph" | "review" | "settings";
 
 const PAGES: { id: Page; label: string }[] = [
   { id: "status", label: "状态" },
@@ -21,6 +23,7 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "write", label: "写入" },
   { id: "logs", label: "日志" },
   { id: "graph", label: "图谱" },
+  { id: "review", label: "待核对" },
   { id: "settings", label: "设置" },
 ];
 
@@ -30,7 +33,9 @@ export function App() {
   const [status, setStatus] = useState<StatusReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [graphIntent, setGraphIntent] = useState<GraphIntent | null>(null);
+  const [reviewBundle, setReviewBundle] = useState<ReviewBundle | null>(null);
   const nonceRef = useRef(0);
+  const reviewNonceRef = useRef(0);
 
   const refreshStatus = useCallback(async () => {
     const [nextSettings, nextStatus] = await Promise.all([
@@ -52,6 +57,12 @@ export function App() {
     nonceRef.current += 1;
     setGraphIntent({ ...intent, nonce: nonceRef.current });
     setPage("graph");
+  }
+
+  function openReview(handoff: Omit<ReviewBundle, "nonce">) {
+    reviewNonceRef.current += 1;
+    setReviewBundle({ ...handoff, nonce: reviewNonceRef.current });
+    setPage("review");
   }
 
   const sample = status?.mode === "sample";
@@ -108,14 +119,15 @@ export function App() {
               }}
             />
           ) : null}
-          {page === "query" ? <QueryPage settings={settings} onOpenGraph={openGraph} /> : null}
+          {page === "query" ? <QueryPage settings={settings} onOpenGraph={openGraph} onOpenReview={openReview} /> : null}
           {page === "retrieval" ? <RetrievalTestsPage settings={settings} onOpenGraph={openGraph} /> : null}
           {page === "activity" ? <ActivityPage /> : null}
           {page === "write" ? (
             <WritePage settings={settings} liveConnected={Boolean(liveUp)} onOpenGraph={openGraph} />
           ) : null}
           {page === "logs" ? <LogsPage /> : null}
-          {page === "graph" ? <GraphPage settings={settings} intent={graphIntent} /> : null}
+          {page === "graph" ? <GraphPage settings={settings} intent={graphIntent} onOpenReview={openReview} /> : null}
+          {page === "review" ? <ReviewPage bundle={reviewBundle} onOpenGraph={openGraph} /> : null}
           {page === "settings" ? <SourceAliasPage /> : null}
         </main>
       </div>
@@ -179,6 +191,15 @@ function NavIcon({ id }: { id: Page }) {
         <circle cx="5.5" cy="10" r="1.35" />
         <circle cx="5.5" cy="14" r="1.35" />
         <path d="M8.6 6h7M8.6 10h5.4M8.6 14h3.6" />
+      </svg>
+    );
+  }
+  if (id === "review") {
+    return (
+      <svg {...props}>
+        <rect x="3.2" y="3.5" width="5.6" height="13" rx="1.4" />
+        <rect x="11.2" y="3.5" width="5.6" height="13" rx="1.4" />
+        <path d="M4.6 7.2h2.8M12.6 7.2h2.8M4.6 10.4h2.8M12.6 10.4h2.8" />
       </svg>
     );
   }
