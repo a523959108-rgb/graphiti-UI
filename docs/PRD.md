@@ -526,3 +526,57 @@ Graphiti 维护者对字段的定义（v0.32 讨论，PR 2175）是：
 `POST /api/memory` 在原有字段上增加回执。成功时多返回 `receipt`。超时返回 504，`checkHint` 为「查一下是否已提交」，`resubmitted` 为 false。`GET /api/receipts` 列出本地回执。`POST /api/receipts/:submissionId/check` 只读核对。`GET /api/receipts/:submissionId/comparison` 返回并排对照。样例模式走同一套回执，数据仍只在本进程内存里的样例图上，不会发到 MCP。
 
 界面组件在 `apps/web/src/receipts/`：回执面板、更正表单、「发起更正」按钮、并排对照。时间用 `Asia/Shanghai`，并标注「北京时间」。这些组件尚未接到现有写入页和事实详情侧栏，避免和并行的前端改动互相覆盖。
+
+## 16. 记忆活动流
+
+活动流替代「近期片段」那种平铺列表，但查询页的现有片段页签不动。左侧导航在「查询」和「写入」之间增加「活动」，渲染 `apps/web/src/activity/ActivityPage.tsx`。预览入口仍是 `apps/web/activity.html`（`apps/web/vite.activity.config.ts`，只绑 `127.0.0.1:5174`）。
+
+### 16.1 列表
+
+`POST /api/activity`，请求 `{ groupId, sourceId, limit }`。`sourceId` 为空或 `all` 表示不按来源收窄。`limit` 只截断返回的条目，不改变来源计数；缺省和上限都是 30。
+
+实时模式调用 `get_episodes`（该分组最近最多 30 条）。样例模式不调用 MCP，使用 `createActivitySample()` 里的 4 条抽查片段，不并进查询页那份样例记忆。
+
+排序键是片段的 `created_at`（入库时间），从新到旧。缺失或无法解析的时间放在最后，再按 UUID 稳定排序。界面用 `Asia/Shanghai`，并写明「北京时间」。这不是全库时间线。
+
+分组按 `group_id` 精确筛选。来源筛选用映射后的 `source.id`。筛来源之后，响应里的 `sources` 仍是这个分组窗口里的全部来源，方便继续切换。
+
+### 16.2 来源映射
+
+映射表在 `packages/domain/src/sourceMap.ts` 的 `SOURCE_RULES`。算法只做 trim 后的全文相等，页面组件不写这些字符串，也不做前缀或包含判断。对不上的一律是「来源未知」，多条未识别来源在筛选项里合并成一项，每条片段上仍保留原文。
+
+抽查到的 `source_description` 都不是 Agent 名称，固定映射为来源类别：
+
+| source_description（原文） | 类别 |
+| --- | --- |
+| `local-agent-migration import-ready` | 手动导入 |
+| `共享记忆-可导入事实草稿.md (2026-11-30)` | 手动导入 |
+| `graphiti-memory self-test` | 自检 |
+
+两条「手动导入」的筛选项仍然分开，因为来源说明不同。片段标题不是来源说明：`共享记忆导入 1. 人与偏好`、`共享记忆导入 2. 机器与网络`、`共享记忆导入 4. 助手对照`、`graphiti-selftest-41d39089` 如果出现在 `source_description` 里，按未确认处理，显示「来源未知」。
+
+主人列出的 Agent 名称（Ori、钉钉助手、抖音采集助手、拼多多耗材采集助手、Grok 承接助手、生图助手、信息收集助手、人话bot、开发运维助手、NAS 整理助手、给对象做程序用的·任务队列工具、Codex、Claude）只有在 `source_description` 与名称完全一致时才显示为该 Agent。抽查样本里还没有这些字符串，样例不用它们。以后补真实样本，只在 `SOURCE_RULES` 加一行。
+
+### 16.3 从片段看事实
+
+点开一条调用 `POST /api/activity/trace`，请求 `{ groupId, episodeUuid }`。实时模式复用已有的 `traceEpisodes`（`get_episodes` 加 `get_episode_entities`）。样例模式在活动流样例里查找。
+
+- 读到正文：显示正文。
+- 片段在可读窗口里但正文为空：保留完整 UUID，说明这次只读到名称、入库时间、分组和来源说明。
+- 片段不在 `get_episodes` 最近 30 条里：UUID 原样留在 `episodeUuid`，说明可读范围（`EPISODE_RANGE_NOTE`）。关联事实如果 `get_episode_entities` 返回了，仍然列出。
+- 事实的 `source_node_uuid` 和 `target_node_uuid` 不截断。端点名称只在这次返回的节点里查找。没有名称，或名称只是 UUID 前 8 位的占位时，名称留空，并写明 UUID 保持完整。
+
+样例的 4 条正文留空，就是为了走「读不到正文」这条。关联事实是虚构的演示句子，不是这些导入的真实内容。样例入库时间只用于排序。
+
+### 16.4 样例里的四条
+
+都在分组 `main`：
+
+| 名称 | source_description | 样例入库时间（UTC） |
+| --- | --- | --- |
+| graphiti-selftest-41d39089 | `graphiti-memory self-test` | 2026-11-30T10:15:00.000Z |
+| 共享记忆导入 4. 助手对照 | `共享记忆-可导入事实草稿.md (2026-11-30)` | 2026-11-30T08:40:00.000Z |
+| 共享记忆导入 2. 机器与网络 | `local-agent-migration import-ready` | 2026-11-30T06:05:00.000Z |
+| 共享记忆导入 1. 人与偏好 | `local-agent-migration import-ready` | 2026-11-30T03:20:00.000Z |
+
+上表按活动流的显示顺序排列。「共享记忆导入 2. 机器与网络」的事实起点不在样例节点里，用来看完整 UUID。活动流不改查询页、图谱页、`styles.css`、`apps/web/src/p2/` 或 `apps/web/src/receipts/`。导航只在 `App.tsx` 增加「活动」一项。

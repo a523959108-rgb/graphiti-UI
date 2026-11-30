@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Settings, StatusReport } from "@graphiti-ui/domain";
+import { ActivityPage } from "./activity/ActivityPage";
 import { api } from "./api";
 import type { GraphIntent } from "./intent";
 import { GraphPage } from "./pages/GraphPage";
@@ -8,11 +9,12 @@ import { QueryPage } from "./pages/QueryPage";
 import { StatusPage } from "./pages/StatusPage";
 import { WritePage } from "./pages/WritePage";
 
-type Page = "status" | "query" | "write" | "logs" | "graph";
+type Page = "status" | "query" | "activity" | "write" | "logs" | "graph";
 
 const PAGES: { id: Page; label: string }[] = [
   { id: "status", label: "状态" },
   { id: "query", label: "查询" },
+  { id: "activity", label: "活动" },
   { id: "write", label: "写入" },
   { id: "logs", label: "日志" },
   { id: "graph", label: "图谱" },
@@ -103,6 +105,7 @@ export function App() {
             />
           ) : null}
           {page === "query" ? <QueryPage settings={settings} onOpenGraph={openGraph} /> : null}
+          {page === "activity" ? <ActivityPage /> : null}
           {page === "write" ? (
             <WritePage settings={settings} liveConnected={Boolean(liveUp)} onOpenGraph={openGraph} />
           ) : null}
@@ -150,6 +153,17 @@ function NavIcon({ id }: { id: Page }) {
       <svg {...props}>
         <circle cx="8.8" cy="8.8" r="5.2" />
         <path d="M12.8 12.8l4 4" />
+      </svg>
+    );
+  }
+  if (id === "activity") {
+    return (
+      <svg {...props}>
+        <path d="M5.5 3.5v13" />
+        <circle cx="5.5" cy="6" r="1.35" />
+        <circle cx="5.5" cy="10" r="1.35" />
+        <circle cx="5.5" cy="14" r="1.35" />
+        <path d="M8.6 6h7M8.6 10h5.4M8.6 14h3.6" />
       </svg>
     );
   }
