@@ -529,7 +529,7 @@ Graphiti 维护者对字段的定义（v0.32 讨论，PR 2175）是：
 
 ## 16. 记忆活动流
 
-活动流替代「近期片段」那种平铺列表，但查询页的现有片段页签先不动。导航接入留到主界面那次前端改动：页面在 `apps/web/src/activity/ActivityPage.tsx`，预览入口是 `apps/web/activity.html`（`apps/web/vite.activity.config.ts`，只绑 `127.0.0.1:5174`）。
+活动流替代「近期片段」那种平铺列表，但查询页的现有片段页签不动。左侧导航在「查询」和「写入」之间增加「活动」，渲染 `apps/web/src/activity/ActivityPage.tsx`。预览入口仍是 `apps/web/activity.html`（`apps/web/vite.activity.config.ts`，只绑 `127.0.0.1:5174`）。
 
 ### 16.1 列表
 
@@ -579,4 +579,4 @@ Graphiti 维护者对字段的定义（v0.32 讨论，PR 2175）是：
 | 共享记忆导入 2. 机器与网络 | `local-agent-migration import-ready` | 2026-11-30T06:05:00.000Z |
 | 共享记忆导入 1. 人与偏好 | `local-agent-migration import-ready` | 2026-11-30T03:20:00.000Z |
 
-上表按活动流的显示顺序排列。「共享记忆导入 2. 机器与网络」的事实起点不在样例节点里，用来看完整 UUID。活动流不改现有查询页、图谱页或导航，也不替换 `apps/web/src/p2/` 与 `apps/web/src/receipts/`。
+上表按活动流的显示顺序排列。「共享记忆导入 2. 机器与网络」的事实起点不在样例节点里，用来看完整 UUID。活动流不改查询页、图谱页、`styles.css`、`apps/web/src/p2/` 或 `apps/web/src/receipts/`。导航只在 `App.tsx` 增加「活动」一项。

@@ -98,10 +98,10 @@ Mac 安装包的步骤在 [docs/PACKAGING.md](docs/PACKAGING.md)。`npm run pack
 
 映射表在 `packages/domain/src/sourceMap.ts`。抽查到的三种来源说明按原文映射，前两种是「手动导入」，`graphiti-memory self-test` 是「自检」。页面组件里不写这些字符串。
 
-样例活动流是单独的 4 条内存片段，不写入 Graphiti，也不替换查询页的样例记忆。把模式改成「样例」后，用下面的命令单独预览（主界面导航还没有接上）：
+样例活动流是单独的 4 条内存片段，不写入 Graphiti，也不替换查询页的样例记忆。主界面左侧导航在「查询」和「写入」之间有「活动」，渲染 `apps/web/src/activity/ActivityPage.tsx`。查询页的片段页签没有改。也可以单独预览：
 
 ```bash
 npx vite --config apps/web/vite.activity.config.ts
 ```
 
-预览页在 `http://127.0.0.1:5174/activity.html`，`/api` 代理到 `127.0.0.1:4177`。接入主界面时，在导航增加「活动」，渲染 `apps/web/src/activity/ActivityPage.tsx`。现有查询页、图谱页和导航这次不改。
+预览页在 `http://127.0.0.1:5174/activity.html`，`/api` 代理到 `127.0.0.1:4177`。

@@ -8,7 +8,7 @@ import { SourceBadge } from "./SourceBadge";
 import "./activity.css";
 
 /**
- * 记忆活动流。尚未接入 App 的左侧导航，预览入口是 apps/web/activity.html。
+ * 记忆活动流。左侧导航「活动」渲染本页，预览入口仍是 apps/web/activity.html。
  * 来源名称由接口返回，这里不保存映射表。
  */
 export function ActivityPage() {

@@ -13,7 +13,7 @@ createRoot(root).render(
         <div className="brand">
           <div>
             <h1>Graphiti 共享记忆</h1>
-            <p>记忆活动流预览。左侧导航还没有这一项，主界面合并后再接上。</p>
+            <p>记忆活动流预览。主界面左侧导航里也有「活动」。</p>
           </div>
         </div>
       </header>
