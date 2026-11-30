@@ -1,0 +1,41 @@
+{
+  "name": "@graphiti-ui/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Graphiti 共享记忆的 Electron 壳。窗口只打开 127.0.0.1。",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "local.graphiti.console",
+    "productName": "Graphiti 共享记忆",
+    "directories": {
+      "output": "../../release"
+    },
+    "files": [
+      "main.cjs"
+    ],
+    "extraResources": [
+      {
+        "from": "../server/dist",
+        "to": "server"
+      },
+      {
+        "from": "../web/dist",
+        "to": "web"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg"
+      ]
+    }
+  }
+}

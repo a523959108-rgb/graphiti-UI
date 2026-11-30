@@ -1,0 +1,93 @@
+import { McpCallError } from "./errors.js";
+import { redact, stripSensitive } from "./redact.js";
+
+export interface JsonRpcError {
+  code?: number;
+  message?: string;
+  data?: unknown;
+}
+
+export interface McpContent {
+  type?: string;
+  text?: string;
+}
+
+export interface McpToolResult {
+  content?: McpContent[];
+  structuredContent?: unknown;
+  isError?: boolean;
+  serverInfo?: { name?: string; version?: string };
+  tools?: { name?: string }[];
+  protocolVersion?: string;
+}
+
+export interface JsonRpcResponse {
+  jsonrpc?: string;
+  id?: number | string | null;
+  result?: McpToolResult;
+  error?: JsonRpcError;
+}
+
+export function parseMcpBody(contentType: string | null, body: string): JsonRpcResponse {
+  const trimmed = body.trim();
+  if (!trimmed) throw new McpCallError("MCP 响应是空的");
+  const header = contentType ?? "";
+  const looksLikeSse =
+    header.includes("text/event-stream") || trimmed.startsWith("event:") || trimmed.startsWith("data:");
+  if (looksLikeSse) return parseSseMessage(trimmed);
+  try {
+    return JSON.parse(trimmed) as JsonRpcResponse;
+  } catch {
+    throw new McpCallError("MCP 响应不是 JSON");
+  }
+}
+
+export function parseSseMessage(body: string): JsonRpcResponse {
+  const events = body.split(/\r?\n\r?\n/);
+  const payloads: string[] = [];
+  for (const event of events) {
+    const lines = event
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trimStart());
+    if (lines.length > 0) payloads.push(lines.join("\n"));
+  }
+  for (let index = payloads.length - 1; index >= 0; index -= 1) {
+    const payload = payloads[index]?.trim();
+    if (!payload || payload === "[DONE]") continue;
+    try {
+      return JSON.parse(payload) as JsonRpcResponse;
+    } catch {
+      continue;
+    }
+  }
+  throw new McpCallError("SSE 里没有 JSON-RPC 消息");
+}
+
+export function unwrapToolResult(message: JsonRpcResponse): unknown {
+  if (message.error) {
+    throw new McpCallError(redact(message.error.message || "MCP 调用失败"));
+  }
+  const result = message.result;
+  if (!result) throw new McpCallError("MCP 响应缺少 result");
+  if (result.isError) {
+    const text = result.content?.map((item) => item.text ?? "").join("\n") || "工具返回错误";
+    throw new McpCallError(redact(text));
+  }
+  if (result.structuredContent && typeof result.structuredContent === "object") {
+    return stripSensitive(result.structuredContent);
+  }
+  const text = result.content?.find((item) => item.type === "text" && item.text)?.text;
+  if (typeof text === "string") {
+    const trimmed = text.trim();
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        return stripSensitive(JSON.parse(trimmed) as unknown);
+      } catch {
+        return { text: redact(text) };
+      }
+    }
+    return { text: redact(text) };
+  }
+  return stripSensitive(result);
+}

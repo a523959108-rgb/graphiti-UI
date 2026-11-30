@@ -1,0 +1,51 @@
+import path from "node:path";
+import { existsSync } from "node:fs";
+import { SampleMemory, redact } from "@graphiti-ui/domain";
+import { createApp } from "./app.js";
+import { fetchTransport, McpClient } from "./mcpClient.js";
+import { probeListener } from "./probe.js";
+import { ProcessControl } from "./processControl.js";
+import { LogBuffer } from "./logBuffer.js";
+import { readLogTail } from "./logFile.js";
+import { SettingsStore } from "./settingsStore.js";
+import { assertLoopbackUrl } from "@graphiti-ui/domain";
+
+async function fetchHealth(url: string): Promise<{ ok: boolean; detail: string }> {
+  assertLoopbackUrl(url);
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(3000) });
+    const text = (await response.text()).slice(0, 300);
+    return { ok: response.ok, detail: redact(text) || `HTTP ${response.status}` };
+  } catch (error) {
+    return { ok: false, detail: redact(error instanceof Error ? error.message : "请求失败") };
+  }
+}
+
+export async function createRuntime(dataFile?: string | null) {
+  const file =
+    dataFile === undefined
+      ? path.join(process.env.GRAPHITI_UI_DATA ?? path.join(process.cwd(), "data"), "settings.json")
+      : dataFile;
+  const settings = new SettingsStore(file);
+  await settings.load();
+  const logs = new LogBuffer();
+  const mcp = new McpClient(fetchTransport(fetch), () => settings.current.mcpUrl);
+  const app = createApp({
+    settings,
+    logs,
+    mcp,
+    probe: probeListener,
+    fetchHealth,
+    processes: new ProcessControl(),
+    sample: new SampleMemory(),
+    now: () => new Date(),
+    readLogFile: readLogTail,
+    staticRoot: existingDirectory(process.env.GRAPHITI_UI_STATIC),
+  });
+  return { app };
+}
+
+function existingDirectory(value: string | undefined): string | null {
+  if (!value) return null;
+  return existsSync(value) ? value : null;
+}

@@ -1,0 +1,424 @@
+# Graphiti 本机控制台 — 产品需求文档
+
+实施状态以仓库根目录的 `README.md` 为准。本文是规格，不是进度板。另一位代理接手时：先读 `README.md` 的「当前进度」，再按下面对应阶段的进入/退出标准继续，不要重做已经验收的阶段。
+
+本文描述的是全新桌面控制台。早期网页预览的截图只说明信息架构和交互，不构成实现，也不要抄它的代码。
+
+## 1. 产品目标
+
+志远的 MacBook Air 上已经跑着一套共享的 Graphiti 记忆服务。四个本机 Agent 通过官方 MCP 读写同一张图。本产品是第五个客户端：一个只绑定本机的桌面控制台，用来查看服务是否健康、检索事实/节点/片段、写入一条记忆，以及把「搜索结果 + 近期片段」拼成可交互的子图。
+
+成功看起来是这样的：
+
+- 服务已经在 `127.0.0.1:8765` 上时，控制台探测到它，只作为 MCP 客户端说话，不再启动第二个写入进程。
+- 查询、写入、日志、子图都走这一条已有的 MCP，不打开 Relate 数据库文件。
+- 界面是中文。
+- 密钥、令牌、`.env` 的值不会出现在界面或日志里。
+- 在 macOS 上可以按文档打出 DMG。Linux 云主机只负责把打包配置和步骤写好，不假装已经打出 DMG。
+
+## 2. 用户与场景
+
+唯一的操作者是这台 Mac 的主人。他同时跑着若干本地 Agent，它们和本控制台共用默认分组 `main`（可改）。典型场景：
+
+1. 看服务是否还在听 `127.0.0.1:8765`，MCP 能否完成 `initialize`。
+2. 用一句话检索事实、节点，或列出最近片段。
+3. 把一条明确的记忆手工写入队列，并知道抽取是异步的，不会立刻可搜。
+4. 从这次搜索和最近片段拼出子图，点节点或边看详情，区分仍然成立的边和已经失效的边。
+5. 写入之后手动刷新子图。抽取没完成时，图可以还是旧的，界面要这么说。
+
+不服务公网用户，不做账号系统，不做多机管理。
+
+## 3. 硬约束
+
+这些条款优先于任何「顺便做一下」的实现冲动。
+
+| 编号 | 约束 |
+| --- | --- |
+| C1 | 只连接已经在跑的 Graphiti MCP。默认端点 `http://127.0.0.1:8765/mcp/`。栈是官方 Graphiti **v0.32.1**，数据库是 **relate-db 1.0.1**。官方 MCP 源码已被打过 Relate 补丁。不要把后端换成 Neo4j 或 FalkorDB，不要在本仓库里再实现一个 Graphiti 服务。 |
+| C2 | Relate 对每个数据库文件只允许一个写入进程。本控制台禁止打开图文件，禁止 `import` relate/kuzu 驱动，禁止再拉起一个 `graphiti` / `graphiti_mcp` 进程去碰同一文件。写入只通过现有 MCP 的 `add_memory`。 |
+| C3 | 控制台自己的 HTTP 只绑定 `127.0.0.1` 或 `::1`。拒绝 `0.0.0.0`、公网地址和任何非回环的 MCP URL。不要做内网穿透，不要把 UI 或 Graphiti 暴露到公网。 |
+| C4 | 不做 Cypher 输入框。MCP 没有安全的只读 Cypher 工具；再开一个查询进程会撞上单写入者规则。官方 `get_status` 内部可能自己跑一条计数查询，那是已经持有连接的那个进程的事。本控制台只调用工具，不新开数据库会话。若 `get_status` 在 Relate 补丁上失败，记下失败，改用 `/health`、`initialize` 和一次只读 `get_episodes` 作为健康信号。 |
+| C5 | 真实模式下的图永远是子图：由 `search_nodes`、`search_memory_facts`、`get_episodes`、`get_episode_entities` 装配。不是全图导出。这个限制要写在界面上，不能只写在文档里。 |
+| C6 | 不提供「清空整张图」。禁止调用 `clear_graph`。工具白名单里不放它。 |
+| C7 | 不展示、不记录密钥、API key、Bearer token、`.env` 赋值。日志先脱敏再显示。不要把 Graphiti 的 `.env` 读进界面。 |
+| C8 | 不复制 Brusdeylins/graphiti-ui 或其他未授权社区 UI 的代码。2D/3D、侧栏、边的线型可以独立实现。graphiti-lens（Apache-2.0）只作为「有效/失效边应该能被看出来」的产品参考，不移植它的 Neo4j 查询。 |
+| C9 | 不提交密钥、`.env`、证书、API key。许可证保持 MIT。 |
+| C10 | 本环境是 Linux。可以准备 Mac 打包脚本，不可以声称生成了可用的 Mac DMG，除非真的在 macOS 上打出来了。 |
+
+## 4. 非目标
+
+- 不替换、不重启、不包装那四个 Agent。
+- 不实现账号、权限、多用户、云同步。
+- 不提供原生 Cypher、不提供全图浏览、不提供「导出整个数据库」。
+- 不在 v1 做 `delete_episode`、`delete_entity_edge`、`clear_graph`、`build_communities`、`summarize_saga`、`add_triplet`。这些要么会级联删除，要么超出运维控制台的第一刀。以后若要做删除，必须单独确认，且仍然不能做清空全图。
+- 不读取 Graphiti 的 `config.yaml` / `.env` 来猜测模型名。模型名只有两种合法来源：用户在设置里手填的展示用标签，或日志里已经是非密钥的 `LLM model:` / `embedder model:` 行。没有就显示「MCP 未提供」。
+- 不在 Linux 上交叉编译一个假装能用的 DMG。
+- 不把样例数据写成真实记忆。样例模式只存在于本进程内存。
+
+## 5. 技术选型
+
+### 5.1 决定
+
+| 层 | 选择 | 理由 |
+| --- | --- | --- |
+| 语言 | TypeScript，严格模式 | 领域规则（脱敏、边状态、子图装配、MCP 解析）需要单测。UI 和桌面主进程共用同一套规则。 |
+| UI | React 19 + Vite | 中文桌面界面，组件边界清楚。开发时用浏览器就能验收。 |
+| 图 | `force-graph`（2D）和 `3d-force-graph`（3D），均为 MIT | 直接用命令式 API 画同一份 `graphData`，避免再包一层 React 适配。这是通用力导向库，不是 Graphiti UI 的移植。 |
+| 本机服务 | Node 22 上的 Hono，只听回环地址 | 浏览器和 Electron 窗口都只访问这个本机 API。由它去连 MCP，页面拿不到 MCP 的原始密钥，也绕开 MCP 不给网页源站发 CORS 的问题。 |
+| 桌面壳 | Electron | 主进程就是 Node，和 API 服务是同一份代码。窗口加载 `http://127.0.0.1:<port>`。`electron-builder` 以后在 macOS 上打 DMG。 |
+| 测试 | Vitest | 领域模块和 Hono `app.request` 不需要图形界面。 |
+| 包管理 | npm workspaces | 仓库目前没有锁文件偏好，npm 与 Node 22 匹配。 |
+| 许可证 | 已有的 MIT | 新仓库已经声明 MIT，保持不变。 |
+
+没有选 Tauri：MCP 客户端、日志脱敏和设置都是 TypeScript，再移植一份到 Rust 会拆成两套行为。Electron 让桌面壳和测试走同一条传输层。Tauri 仍然是以后可以替换的壳，但不是这一版的打包路径。
+
+### 5.2 以后如何打 Mac DMG
+
+DMG 只能在 macOS 上产生（`hdiutil`）。步骤写在阶段 4 的 `docs/PACKAGING.md`，脚本是 `npm run pack:mac`。
+
+- 在 macOS 上：安装 Node 22 与 Xcode Command Line Tools，`npm ci`，`npm test`，`npm run build`，`npm run pack:mac`。产物在 `release/`，文件名形如 `Graphiti 共享记忆-*.dmg`。
+- 代码签名和公证是可选项，用本机钥匙串或 `CSC_LINK` / `APPLE_ID` 等环境变量，不写进仓库。
+- 在 Linux 上运行 `npm run pack:mac` 必须非零退出，并说明要换到 Mac。不得留下一个 0 字节或假的 `.dmg` 当作成功。
+
+### 5.3 运行形态
+
+```
+浏览器或 Electron 窗口
+        │  只访问 http://127.0.0.1:4177
+        ▼
+Hono 本机 API（白名单、脱敏、单写入者守卫）
+        │  只访问回环 MCP
+        ▼
+已在运行的 Graphiti MCP  127.0.0.1:8765/mcp/
+        │  进程内唯一的 Relate 写入者
+        ▼
+relate-db 1.0.1 的图文件
+```
+
+开发时 Vite 绑在 `127.0.0.1:5173`，把 `/api` 代理到 `127.0.0.1:4177`。生产与 Electron 由 Hono 同时提供静态文件和 `/api`，不再开第二个可被局域网访问的端口。
+
+环境变量 `GRAPHITI_UI_HOST` 只要不是 `127.0.0.1` 或 `::1`，进程拒绝启动。`GRAPHITI_UI_PORT` 默认 `4177`。
+
+## 6. 架构与数据流
+
+### 6.1 目录（实现必须遵守）
+
+```
+docs/PRD.md                 本文
+docs/PACKAGING.md           阶段 4 才添加
+packages/domain             纯函数：类型、脱敏、回环校验、工具白名单、边状态、子图装配、MCP 结果解析、样例数据
+apps/server                 Hono API、MCP 客户端、进程探测、设置、日志
+apps/web                    React 界面
+apps/desktop                Electron 主进程与 electron-builder 配置
+```
+
+`packages/domain` 不发起网络请求，不读文件系统。方便单测，也避免 UI 私自打 MCP。
+
+### 6.2 传输
+
+页面只调用相对路径 `/api/*`。服务端持有 MCP 会话：
+
+1. `POST /mcp/`，`initialize`，协议版本先试 `2025-03-26`，若服务端拒绝再试 `2024-11-05`。
+2. 保存响应头 `mcp-session-id`（没有则按无状态服务器处理）。
+3. 发送通知 `notifications/initialized`。
+4. 后续 `tools/call` 串行，避免把同一个会话打乱。
+5. 响应可能是 JSON，也可能是 `text/event-stream`。解析 SSE 的 `data:` 行，取 JSON-RPC 结果。
+6. 工具结果优先用 `structuredContent`；否则解析 `content[].text` 里的 JSON；再否则保留文本。`isError: true` 或 JSON-RPC `error` 都当成失败。
+
+超时：普通工具 20 秒，`add_memory` 20 秒（它入队后应立刻返回），`get_episode_entities` 30 秒。
+
+### 6.3 工具契约（Graphiti MCP v0.32.1）
+
+白名单以及本控制台会传的参数：
+
+| 工具 | 用途 | 参数 |
+| --- | --- | --- |
+| `get_status` | 健康检查。失败不影响「进程活着」的判断 | 无 |
+| `search_nodes` | 节点检索 | `query`（必填，禁止空串）, `group_ids`, `max_nodes`（1–50）, `entity_types`, `center_node_uuid` |
+| `search_memory_facts` | 事实检索 | `query`（必填）, `group_ids`, `max_facts`（1–80）, `center_node_uuid` |
+| `get_episodes` | 最近片段 | `group_ids`, `max_episodes`（1–30） |
+| `get_episode_entities` | 用片段 UUID 取它产生的节点和边，用来补全子图端点名称 | `episode_uuids`（1–8 个）, `group_id` |
+| `get_entity_edge` | 侧栏按 UUID 补一条边 | `uuid`, `group_id` |
+| `add_memory` | 唯一的写入 | `name`, `episode_body`, `group_id`, `source`（`text`/`json`/`message`）, `source_description`。可选 `reference_time`（ISO-8601） |
+
+`group_ids` 在官方服务端可以是字符串或数组。本客户端统一传字符串（单分组）。
+
+`add_memory` 成功只表示已进入该进程的队列。抽取、消解、嵌入都在后台。同一 `group_id` 在服务端串行处理。界面文案必须是「已入队」，不能是「已写入图谱并可搜索」。
+
+事实对象来自 `EntityEdge.model_dump`，字段至少包括：`uuid`, `name`, `fact`, `source_node_uuid`, `target_node_uuid`, `group_id`, `created_at`, `valid_at`, `invalid_at`, `expired_at`, `episodes`, `attributes`。可能没有端点名称。节点对象是 `NodeResult`：`uuid`, `name`, `labels`, `created_at`, `summary`, `group_id`, `attributes`。片段：`uuid`, `name`, `content`, `created_at`, `source`, `source_description`, `group_id`。
+
+任何键名包含 `embedding`、`api_key`、`apikey`、`token`、`secret`、`password`、`authorization` 的字段，在离开服务端之前删除。
+
+官方 `get_status` 的实现会在 **MCP 进程内部** 执行 `MATCH (n) RETURN count(n)`。Relate 补丁可能让它失败。本控制台调用它，但不依赖它来判断端口。失败时健康检查那一行显示错误摘要（先脱敏），整体状态仍可以是「MCP 已握手」。
+
+### 6.4 启动与停止
+
+默认不做进程管理。
+
+- **探测**：TCP 连接 `127.0.0.1:8765`（端口随设置变化），再请求 `GET /health`。能用 `lsof` 时读监听进程的 pid 和命令名，只用于展示。读不到就空着。
+- **启动**：仅当同时满足（1）端口上没有监听者（2）设置里保存了 argv 数组形式的启动命令。使用 `spawn`，`shell: false`。启动前再查一次端口，已占用就放弃。本控制台记下自己拉起的子进程 pid。
+- **停止**：只能停止「这次由本控制台启动且 pid 仍匹配」的子进程。已经在跑的共享服务，停止按钮保持禁用，说明四个 Agent 还在用它。不要按端口去 `kill`。
+- 启动命令不是必填。不配置时，启动按钮禁用，并写明原因。这是默认状态。
+
+### 6.5 样例模式
+
+设置项 `mode`：`live` 或 `sample`。默认 `live`。
+
+- `live`：所有读写打到 MCP。MCP 不在时，页面是明确的未连接状态，写入按钮禁用。不要悄悄改成样例并假装保存成功。
+- `sample`：使用 `packages/domain` 里的内存样例。顶部常驻横幅「样例模式：数据只在本进程内存里，不会写入 Graphiti」。样例写入只改内存，重启即失。样例数据用虚构的产品说明，不要拷贝任何真实个人图谱。
+
+切回 `live` 不会把样例推送到 MCP。
+
+### 6.6 设置
+
+保存在用户数据目录的 `settings.json`（开发时为 `apps/server/data/settings.json`，已 gitignore）。字段：
+
+```json
+{
+  "mcpUrl": "http://127.0.0.1:8765/mcp/",
+  "groupId": "main",
+  "logFilePath": "",
+  "startCommand": [],
+  "mode": "live",
+  "modelLabel": "",
+  "embedderLabel": "",
+  "embeddingDimensions": ""
+}
+```
+
+校验：`mcpUrl` 必须是回环地址；`logFilePath` 若填写，必须是绝对路径，且文件名不能是 `.env` 或以 `.env` 结尾；`startCommand` 是字符串数组，最多 20 项；`mode` 只能是 `live` 或 `sample`。文件里出现密钥样式的值就拒绝保存。
+
+## 7. 界面
+
+中文。暖色纸面，不是通用紫蓝后台。左侧五个目的地：状态、查询、写入、日志、图谱。顶栏是产品名、连接状态、样例/实时标记。时间用 `Asia/Shanghai`，标注「北京时间」。
+
+### 7.1 状态
+
+- 服务卡片：是否在监听、pid（可空）、MCP 端点、分组、本控制台是否拥有该进程。
+- 模型卡片：只显示已知的展示标签和 `get_status` 消息里能安全读出的数据库描述。未知就是未知。
+- 健康检查：端口、`/health`、MCP `initialize`、工具列表是否包含白名单、`get_status`、一次 `get_episodes(max_episodes=1)`。每一行独立成功或失败。
+- 若 `tools/list` 里存在 `clear_graph`，用一行字说明「服务端注册了该工具，本控制台不会调用」。
+- 刷新按钮重新探测。不要自动轮询得比 15 秒更密；v1 可以只做手动刷新。
+
+### 7.2 查询
+
+三个页签：事实、节点、近期片段。
+
+- 事实和节点：查询词、分组、条数、搜索。空查询不发请求。
+- 片段：不需要查询词，按分组取最近 N 条。
+- 每条结果可以「在图谱中查看」。这会切到图谱页，并用该查询词（片段则用其名称）重新装配子图，同时高亮对应 uuid。
+
+### 7.3 写入
+
+字段：名称、正文、来源类型（text / json / message）、来源说明、`group_id`。json 来源要能被 `JSON.parse`，否则在提交前拒绝。提交调用 `add_memory`。成功后提示已入队，并提供「用该名称刷新图谱」的入口。样例模式下按钮文案改为「写入样例」。
+
+### 7.4 日志
+
+两个来源，都先脱敏：
+
+1. 本控制台操作日志（环形缓冲，约 400 条）：时间、动作、成功或失败、脱敏后的摘要。
+2. 可选的外部日志文件：只读末尾约 200KB，按行脱敏。路径为空时不读。拒绝 `.env`。
+
+界面说明脱敏规则，避免操作者以为原文就是 `[已隐藏]`。
+
+### 7.5 图谱
+
+见第 8 节。此页在阶段 3 之前可以是占位，占位要写明「阶段 3 才提供子图」，不能画一个假的实时全图。
+
+## 8. 子图与视觉编码
+
+### 8.1 装配算法
+
+输入是一次用户意图（查询词可空、分组、可选的中心节点 uuid、要高亮的 uuid）。
+
+1. 查询词非空时调用 `search_nodes` 与 `search_memory_facts`。中心节点 uuid 有值时作为 `center_node_uuid` 传入。这是「围绕该节点再检索」，不是邻居全量展开。
+2. 调用 `get_episodes`。
+3. 取这些片段的 uuid，最多 8 个，调用 `get_episode_entities`，把其中的节点和边并进来。
+4. 合并：节点按 uuid 去重；边按 uuid 去重。边的端点如果还没有节点，放一个占位节点，名称用 uuid 前 8 位，`labels` 含 `Unresolved`，侧栏说明「这次结果里没有该节点的名称」。
+5. 丢掉键名像嵌入或密钥的属性。
+6. 上限：节点 80、边 120。超出时保留搜索命中，其次保留片段溯源，并在界面写「已截断」。
+
+查询词为空时只做步骤 2–6，并说明这是最近片段带出来的邻域，不是全图。
+
+从查询页跳转时带上查询词和高亮 uuid，走完整装配。
+
+### 8.2 边的三种线型
+
+Graphiti 维护者对字段的定义（v0.32 讨论，PR 2175）是：
+
+- `valid_at` / `invalid_at`：事实在真实世界里成立的区间。判断「现在是否成立」用 `invalid_at == null || invalid_at > now`。
+- `created_at` / `expired_at`：Graphiti 何时记下或改写这条边。`expired_at` **不是**「事实已失效」。带有结束日期的边，哪怕结束日在未来，也可能在写入时就带上 `expired_at`。
+
+因此：
+
+| 状态 | 条件 | 线型 | 默认 |
+| --- | --- | --- | --- |
+| 仍有效 `active` | `invalid_at` 为空，或晚于现在 | 实线 | 显示 |
+| 已被取代 `superseded` | 已失效，且当前子图里存在另一条边，端点相同（无向），其 `valid_at` 或 `created_at` 不早于这条边的 `invalid_at` | 虚线 | 隐藏，可打开 |
+| 已撤回 `retracted` | 已失效，且子图里看不到满足上一条的替代边 | 点线 | 隐藏，可打开 |
+
+这是子图上的展示启发式，不是数据库里的「撤回」标志。替代边若没被这次搜索返回，一条实际上被取代的边会画成点线。图例和侧栏都要写这句话。
+
+不要用 `expired_at` 单独决定线型。
+
+### 8.3 交互
+
+- 2D 与 3D 使用同一份已装配数据。3D 只在切到 3D 时挂载。
+- 点击节点或边打开右侧栏：名称、标签、摘要、时间、事实原文、有效期、相关片段 uuid。相关片段能在本页结果里对上名字时显示名字。
+- 类型筛选来自当前子图里出现的 `labels`，外加一组稳定配色（Entity、Person、Location、Object、Event、Document、Preference、Procedure、Requirement、Topic、Unresolved）。没出现的类型不必占一排禁用框；出现过的都可开关。关掉某类型时，隐藏该类型节点，以及因此失去端点的边。
+- 「显示已失效边」默认关。
+- 搜索框在当前子图里定位名称或事实（不重新请求）。回车或「定位」把相机移到命中节点。这和顶栏的「重新检索」不同，后者才打 MCP。
+- 侧栏「以此为中心再检索」用该节点 uuid 作为 `center_node_uuid`，查询词用节点名称，把新结果合并进当前子图。
+- 写入成功后的刷新入口重新跑装配。抽取未完成时结果可以不变，提示保留。
+
+### 8.4 必须一直可见的限制说明
+
+图谱页有一行固定说明：「这是搜索结果和最近片段拼出来的子图，不是整张 Relate 图。没有只读 Cypher，也不能为了画全图再开一个数据库进程。」
+
+## 9. 安全与脱敏
+
+在写入日志、返回 API、渲染之前，对字符串做替换：
+
+- `KEY`、`TOKEN`、`SECRET`、`PASSWORD`、`CREDENTIAL`、`AUTHORIZATION` 的环境变量赋值（`NAME=value` 或 `NAME: value`）整段值换成 `[已隐藏]`。
+- `sk-` 开头的长令牌、`Bearer ` 后的令牌、`api_key=` / `api-key:` 的值。
+- 看起来像 PEM 的块。
+
+替换不区分大小写。已经是 `[已隐藏]` 的不再嵌套。单测覆盖这些形式，以及「普通句子里的等号不被误伤」。
+
+操作日志不记录 `episode_body` 全文时可记录长度和名称；若记录正文，也走同一脱敏函数。错误对象若带上了环境变量转储，同样脱敏后再给前端。
+
+本机 API 不做 CORS 反射。不提供代理任意 URL 的接口。`/api/tools/call` 即使被直接请求，也只能打白名单里的工具名。
+
+## 10. 分阶段计划
+
+每个阶段一个 git 提交，提交说明里带阶段号。一个 PR 可以包含多阶段，但提交历史必须能按阶段回看。不要把半成品阶段和完成的阶段揉进同一个提交。做不完就停在上一阶段的退出标准上，并改 `README.md`。
+
+### 阶段 1 — 规格、脚手架、应用壳、回环绑定
+
+**进入：** `main` 上只有 MIT 许可证和占位 README。
+
+**范围：**
+
+- 本文档进仓库。
+- npm workspaces、TypeScript、Vitest、`.gitignore`。
+- `packages/domain` 先包含回环 URL 校验和脱敏（脱敏的完整单测可以在阶段 1 就写好，阶段 2 接着用）。
+- `apps/server` 启动时强制回环，提供 `GET /api/health`（本控制台自己的健康，不是 Graphiti 的）。
+- `apps/web` 应用壳：五个导航、顶栏、图谱占位、连接状态为「未探测」。样式成型，中文。
+- Vite `server.host` 与预览 host 都是 `127.0.0.1`。
+- README 写明如何安装、测试、启动，以及这一阶段还没有 MCP。
+
+**不做：** 不连真 MCP，不画图，不打 DMG。
+
+**退出：** `npm test` 与 `npm run typecheck` 通过。单测证明非回环 URL 被拒绝、服务监听地址是回环。浏览器能打开壳并在五个目的地之间切换。
+
+**验收：**
+
+- [ ] 把 `GRAPHITI_UI_HOST=0.0.0.0` 喂给启动函数时抛错，且不会 `listen`。
+- [ ] `http://10.0.0.8:8765/mcp/` 被 `assertLoopbackUrl` 拒绝。
+- [ ] `http://127.0.0.1:8765/mcp/` 与 `http://localhost:8765/mcp/` 通过。`localhost` 只接受这一字面量，不做 DNS 解析后再判断。
+- [ ] 页面没有「清空图谱」，没有 Cypher 输入框。
+
+### 阶段 2 — 运维控制台
+
+**进入：** 阶段 1 已退出。
+
+**范围：**
+
+- MCP 客户端（JSON 与 SSE、会话头、串行队列）。
+- 状态页的探测与健康检查。
+- 查询三页签、写入、日志与脱敏展示。
+- 设置的读写和校验。
+- 启动/停止的守卫（默认不启动；不杀外来进程）。
+- 样例模式，含内存版的搜索、片段、写入。
+- 工具白名单单测：`clear_graph` 返回 403，不发出网络请求。
+- 用一个本机假 MCP 做服务端集成测试，不断言真实的 8765。
+
+**不做：** 不画 2D/3D。图谱页仍是占位，但查询结果上的「在图谱中查看」可以先把查询词记到前端状态，等阶段 3 接上。不要做成死按钮却没有任何状态。
+
+**退出：** 假 MCP 测试覆盖 initialize、搜索事实、`add_memory` 入队文案、脱敏日志。样例模式在浏览器里能完成查询和写入。真实 MCP 不在时，live 模式展示未连接且不能写入。
+
+**验收：**
+
+- [ ] `clear_graph`、`delete_episode`、`delete_entity_edge` 被拒绝。
+- [ ] 日志样例 `OPENAI_API_KEY=sk-test-secret` 显示为 `OPENAI_API_KEY=[已隐藏]`。
+- [ ] 端口已被占用时，配置了启动命令也不会 `spawn`。
+- [ ] 停止按钮在「进程不是我们启动的」时不发送 kill。
+- [ ] `add_memory` 的成功文案含「入队」或等价表述，不含「已可搜索」。
+
+### 阶段 3 — 子图可视化
+
+**进入：** 阶段 2 已退出。
+
+**范围：**
+
+- `assembleSubgraph` 与 `classifyEdge` 的单测，覆盖：未来 `invalid_at` 仍视为有效、`expired_at` 单独出现不视为失效、取代与撤回的启发式、占位节点、去重、截断。
+- 图谱页 2D/3D、侧栏、类型筛选、失效边开关、子图内定位、以节点为中心再检索、从查询结果跳转、写入后的刷新入口。
+- 固定的子图限制说明。
+- 样例数据要包含三种边，以便没有真实 MCP 时也能验收线型。
+
+**不做：** 不增加全图导出，不增加 Cypher。
+
+**退出：** 领域单测通过。浏览器在样例模式下能完成：打开图谱、看见实线/虚线/点线（打开失效边之后）、点击节点看到侧栏、关掉一个类型后面上的对应节点消失、从查询页跳转后高亮、2D 与 3D 切换不丢数据。
+
+**验收：**
+
+- [ ] `invalid_at` 在未来且 `expired_at` 已设置 → `active`。
+- [ ] `invalid_at` 在过去且同端点有更新的边 → `superseded`。
+- [ ] `invalid_at` 在过去且没有替代边 → `retracted`。
+- [ ] 装配结果里没有 `fact_embedding` / `name_embedding`。
+- [ ] 界面文字说明这不是全图。
+
+### 阶段 4 — Mac 打包准备
+
+**进入：** 阶段 3 已退出。若时间不够，允许在阶段 2 之后先做阶段 4 的文档和脚本，但 PRD 状态里要写明图谱未做。默认顺序仍是 3 然后 4。
+
+**范围：**
+
+- Electron 主进程：启动回环服务，打开窗口，窗口关闭时关掉自己启动的服务。不在主进程里打开 Relate。
+- `electron-builder` 的 mac 目标为 `dmg`，应用名「Graphiti 共享记忆」。
+- `npm run pack:mac`：`darwin` 才调用 builder；其他平台退出码 1，stderr 说明原因。
+- `docs/PACKAGING.md`：Mac 前置条件、命令、签名变量、产物路径、Linux 不能打 DMG 的原因。
+- README 链到该文档，并写明本仓库的 CI/云主机没有附带 DMG。
+
+**不做：** 不在 Linux 上运行成功的 DMG 构建。不提交 `release/`。
+
+**退出：** `pack:mac` 在本机 Linux 上失败且信息明确。文档足够让另一台 Mac 接手打包。`npm test` 仍然通过。
+
+**验收：**
+
+- [ ] 仓库里没有 `.dmg` 文件。
+- [ ] 文档没有「已在本环境生成 DMG」之类的句子。
+- [ ] Electron 加载的 URL 主机是 `127.0.0.1`。
+
+## 11. 风险
+
+| 风险 | 处理 |
+| --- | --- |
+| Relate 补丁后的 MCP 与官方 v0.32.1 工具参数不完全一致 | 客户端按本文参数调用。多出来的字段忽略。缺少工具时，健康检查把该行标为失败，其他功能继续。不要为了兼容去直连数据库。 |
+| `get_status` 内部 Cypher 在 Relate 上失败 | 视为该检查失败，不重试、不改用第二条连接。 |
+| `add_memory` 异步，用户以为坏了 | 文案和刷新都强调入队。不做自动狂刷。 |
+| 搜索不返回端点名称 | 占位节点 + `get_episode_entities` 补名。补不到就保持占位。 |
+| 子图启发式把「被取代」画成「已撤回」 | 图例写明限制。不要再加一次全图查询去「修正」。 |
+| SSE 与 JSON 两种 MCP 响应 | 客户端两种都解析。集成测试至少覆盖 JSON；SSE 用一条夹具单测。 |
+| 操作者填了启动命令，和已有服务赛跑 | 占用即放弃，`shell: false`，只杀自己的子进程。 |
+| 日志文件其实是 `.env` 的拷贝 | 路径规则拒绝 `.env`；即便漏过，脱敏仍会抹掉赋值。 |
+| Electron 在无显示的 Linux 上起不来 | 验收用浏览器打 Vite。桌面壳以「窗口 URL 正确、打包脚本行为正确」为准。 |
+| 社区 UI 的实现看起来省事 | 禁止复制。缺交互就按本文自己写。 |
+
+## 12. 接手说明
+
+1. 读 `README.md` 的当前进度，找到第一个未完成阶段。
+2. 从该阶段的进入标准开工，做完就单独提交并推送，更新 README。
+3. 跑 `npm test` 和 `npm run typecheck`。动过界面就在浏览器里按该阶段验收清单点一遍。
+4. 不要连接非回环地址，不要调用 `clear_graph`，不要新增数据库驱动。
+5. 真实的 `127.0.0.1:8765` 可能不存在。用样例模式和假 MCP 验收。有真实服务时只做只读探测和明确的手工写入，不要清空数据。
+6. 打包阶段若在 Linux 上，停在文档和失败脚本即可。
+
+## 13. 参考
+
+- Graphiti v0.32.1：`https://github.com/getzep/graphiti/releases/tag/v0.32.1`
+- MCP 工具实现：`mcp_server/src/graphiti_mcp_server.py`（该标签）
+- 响应类型：`mcp_server/src/models/response_types.py`
+- 边的时间字段：`graphiti_core/edges.py` 中 `EntityEdge` 的 `valid_at`、`invalid_at`、`expired_at`
+- 力导向库：`force-graph`、`3d-force-graph`（MIT）
+- 本仓库许可证：根目录 `LICENSE`（MIT）

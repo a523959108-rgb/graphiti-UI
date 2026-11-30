@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import { ToolDeniedError } from "./errors.js";
+import { assertAllowedTool } from "./allowlist.js";
+import { SettingsError } from "./errors.js";
+import { parseSettings } from "./settings.js";
+import { parseSseMessage, unwrapToolResult } from "./mcpParse.js";
+import { buildAddMemoryArgs, buildFactQuery } from "./args.js";
+import { SampleMemory } from "./sample.js";
+import { isFactActive } from "./temporal.js";
+
+describe("工具白名单", () => {
+  it("拒绝清空和删除", () => {
+    for (const name of ["clear_graph", "delete_episode", "delete_entity_edge"]) {
+      expect(() => assertAllowedTool(name)).toThrow(ToolDeniedError);
+    }
+    expect(assertAllowedTool("add_memory")).toBe("add_memory");
+  });
+});
+
+describe("设置", () => {
+  it("拒绝公网 MCP 和 .env 日志", () => {
+    expect(() => parseSettings({ mcpUrl: "http://10.0.0.8:8765/mcp/" })).toThrow(SettingsError);
+    expect(() => parseSettings({ logFilePath: "/tmp/project/.env" })).toThrow(/\.env/);
+    expect(() => parseSettings({ mode: "demo" })).toThrow(/模式/);
+  });
+
+  it("接受回环地址和空启动命令", () => {
+    const settings = parseSettings({ mcpUrl: "http://127.0.0.1:8765/mcp/", startCommand: [] });
+    expect(settings.mcpUrl).toBe("http://127.0.0.1:8765/mcp/");
+    expect(settings.groupId).toBe("main");
+    expect(settings.mode).toBe("live");
+  });
+});
+
+describe("MCP 解析", () => {
+  it("从 SSE 取出最后一条 JSON-RPC", () => {
+    const body = [
+      "event: message",
+      'data: {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\\"message\\":\\"ok\\",\\"facts\\":[]}"}]}}',
+      "",
+    ].join("\n");
+    const message = parseSseMessage(body);
+    expect(unwrapToolResult(message)).toEqual({ message: "ok", facts: [] });
+  });
+
+  it("丢掉事实里的嵌入", () => {
+    const unwrapped = unwrapToolResult({
+      result: {
+        structuredContent: { facts: [{ fact: "一条事实", fact_embedding: [1, 2] }] },
+      },
+    });
+    expect(unwrapped).toEqual({ facts: [{ fact: "一条事实" }] });
+  });
+});
+
+describe("参数", () => {
+  it("空查询和非法 JSON 会被拒绝", () => {
+    expect(() => buildFactQuery({ query: "  ", groupId: "main", limit: 10 })).toThrow(/查询词/);
+    expect(() =>
+      buildAddMemoryArgs({
+        name: "记录",
+        body: "{",
+        groupId: "main",
+        source: "json",
+        sourceDescription: "",
+      }),
+    ).toThrow(/JSON/);
+  });
+});
+
+describe("样例记忆", () => {
+  it("能搜到虚构事实，写入不需要 MCP", () => {
+    const memory = new SampleMemory(new Date("2026-11-30T04:00:00.000Z"));
+    expect(memory.searchFacts("Relate", "main", 10).length).toBeGreaterThan(0);
+    const added = memory.add({
+      name: "今日备忘",
+      body: "样例里记一笔。",
+      groupId: "main",
+      source: "text",
+      sourceDescription: "graphiti-console",
+    });
+    expect(added.message).toContain("queued");
+    expect(memory.episodesFor("main", 5)[0]?.name).toBe("今日备忘");
+  });
+});
+
+describe("事实是否成立", () => {
+  const now = new Date("2026-11-30T04:00:00.000Z");
+
+  it("未来的 invalid_at 仍然有效，即使调用方另外持有 expired_at", () => {
+    expect(isFactActive("2027-11-30T04:00:00.000Z", now)).toBe(true);
+    expect(isFactActive(null, now)).toBe(true);
+    expect(isFactActive("2026-11-29T04:00:00.000Z", now)).toBe(false);
+  });
+});

@@ -1,2 +1,44 @@
-# graphiti-UI
-graphitiのUI
+# Graphiti 共享记忆
+
+本机 Graphiti 运维与子图控制台。它只作为已经在跑的 Graphiti MCP 的客户端，默认连接 `http://127.0.0.1:8765/mcp/`（Graphiti v0.32.1 + relate-db 1.0.1）。不打开数据库文件，不启动第二个写入进程，不提供清空整张图或 Cypher 输入。
+
+规格见 [docs/PRD.md](docs/PRD.md)。许可证是 MIT。
+
+## 当前进度
+
+| 阶段 | 状态 | 说明 |
+| --- | --- | --- |
+| 1. 规格、脚手架、应用壳、回环绑定 | 已完成 | 中文 PRD、workspaces、回环校验、脱敏、应用壳。 |
+| 2. 运维控制台 | 已完成 | 状态探测、事实/节点/片段查询、add_memory、脱敏日志、启动守卫、样例模式。 |
+| 3. 子图可视化 | 已完成 | 2D/3D、三种边线型、类型筛选、侧栏、从查询结果跳转。真实图只是搜索加最近片段拼出的子图。 |
+| 4. Mac 打包准备 | 已完成 | `docs/PACKAGING.md` 和 `npm run pack:mac`。本环境是 Linux，没有生成 DMG。 |
+
+接手时从 `docs/PRD.md` 里第一个未完成阶段的进入标准做起。每完成一个阶段单独提交，并更新本表。
+
+## 约束摘要
+
+- 只绑定 `127.0.0.1`。`GRAPHITI_UI_HOST=0.0.0.0` 会拒绝启动。
+- 不调用 `clear_graph`，不做删除，不做 Cypher。
+- 日志与界面要脱敏，禁止提交 `.env` 和密钥。
+- 图谱页必须说明：这不是全图导出。
+
+## 开发
+
+需要 Node.js 22。
+
+```bash
+npm ci
+npm test
+npm run typecheck
+npm run dev
+```
+
+`npm run dev` 会启动 API `http://127.0.0.1:4177` 和界面 `http://127.0.0.1:5173`。两者都只绑回环地址。Vite 把 `/api` 代理到 4177。
+
+默认是实时模式：如果 `127.0.0.1:8765` 上没有 Graphiti，状态页会显示未连接，写入不可用。在状态页把模式改成「样例」并保存，可以在内存里试用查询和写入，不会接触 MCP。
+
+图谱页画的是子图：一次搜索，加上最近片段带出来的节点和边。页面上写明了这不是全图。失效边默认隐藏，打开「显示已失效边」后，虚线表示这次子图里看得到替代关系，点线表示失效但没有看到替代边。`expired_at` 单独出现不会把边画成失效。
+
+`npm run build && npm start` 会在 `127.0.0.1:4177` 同时提供界面和 API。开发时用 `npm run dev`，界面在 `http://127.0.0.1:5173`。
+
+Mac 安装包的步骤在 [docs/PACKAGING.md](docs/PACKAGING.md)。`npm run pack:mac` 只在 macOS 上打 DMG。这里是 Linux，仓库里没有 DMG。
