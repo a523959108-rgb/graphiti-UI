@@ -25,14 +25,18 @@ export function StatusPage({
   const listening = status?.listener.listening ?? false;
   const owns = status?.consoleOwnsProcess ?? false;
   const sample = status?.mode === "sample";
+  const savedCommand = settings?.startCommand.length ?? 0;
+  const draftCommand = draft?.startCommand.length ?? 0;
   const startReason = sample
     ? "样例模式只改内存，不会启动 Graphiti。"
-    : !draft || draft.startCommand.length === 0
-      ? "没有配置启动命令。默认不启动，避免第二个写入进程。"
+    : savedCommand === 0
+      ? draftCommand > 0
+        ? "启动命令还没保存。保存后，端口空闲时才会启动。"
+        : "没有配置启动命令。默认不启动，避免第二个写入进程。"
       : listening
         ? "端口上已有服务。本控制台不会再启动一个写入者。"
         : "端口空闲，可以按已保存的参数启动。";
-  const canStart = !sample && !listening && (draft?.startCommand.length ?? 0) > 0 && !busy;
+  const canStart = !sample && !listening && savedCommand > 0 && !busy;
   const canStop = owns && !busy;
 
   async function run(label: string, action: () => Promise<void>) {

@@ -6,6 +6,9 @@ interface ViewNode extends GraphNode {
   x?: number;
   y?: number;
   z?: number;
+  vx?: number;
+  vy?: number;
+  vz?: number;
   highlighted?: boolean;
 }
 
@@ -164,7 +167,22 @@ export function GraphCanvas({
   }, [mode, focusRef]);
 
   useEffect(() => {
-    apiRef.current?.graphData(snapshot({ nodes, links, selectedId }));
+    const api = apiRef.current;
+    if (!api) return;
+    const previous = new Map(api.graphData().nodes.map((node) => [node.id, node]));
+    api.graphData({
+      nodes: nodes.map((node) => {
+        const prior = previous.get(node.id);
+        return {
+          ...node,
+          highlighted: node.id === selectedId,
+          ...(prior?.x != null && prior.y != null
+            ? { x: prior.x, y: prior.y, z: prior.z, vx: prior.vx, vy: prior.vy, vz: prior.vz }
+            : {}),
+        };
+      }),
+      links: links.map((link) => ({ ...link })),
+    });
   }, [nodes, links, selectedId]);
 
   useEffect(() => {

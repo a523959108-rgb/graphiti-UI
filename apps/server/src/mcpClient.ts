@@ -1,4 +1,4 @@
-import { assertAllowedTool, assertLoopbackUrl, McpCallError, parseMcpBody, unwrapToolResult } from "@graphiti-ui/domain";
+import { assertAllowedTool, assertLoopbackUrl, McpCallError, parseMcpBody, redact, unwrapToolResult } from "@graphiti-ui/domain";
 import type { AllowedTool, JsonRpcResponse } from "@graphiti-ui/domain";
 
 export interface TransportResponse {
@@ -30,6 +30,7 @@ export function fetchTransport(fetchImpl: typeof fetch): McpTransport {
         headers,
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(timeoutMs),
+        redirect: "error",
       });
       return {
         status: response.status,
@@ -46,7 +47,7 @@ function parseResponse(response: TransportResponse): JsonRpcResponse | null {
   if (response.status >= 400) {
     try {
       const message = parseMcpBody(response.contentType, response.body);
-      if (message.error) throw new McpCallError(message.error.message || `MCP HTTP ${response.status}`);
+      if (message.error) throw new McpCallError(redact(message.error.message || `MCP HTTP ${response.status}`));
     } catch (error) {
       if (error instanceof McpCallError) throw error;
     }
@@ -73,9 +74,11 @@ export class McpClient {
   ) {}
 
   reset(): void {
-    this.sessionId = null;
-    this.initializedFor = null;
-    this.serverInfo = { name: null, version: null };
+    void this.enqueue(async () => {
+      this.sessionId = null;
+      this.initializedFor = null;
+      this.serverInfo = { name: null, version: null };
+    });
   }
 
   info(): ServerInfo {
@@ -133,7 +136,7 @@ export class McpClient {
     }
     const message = parseResponse(response);
     if (!message) throw new McpCallError("MCP 响应是空的");
-    if (message.error) throw new McpCallError(message.error.message || "MCP 调用失败");
+    if (message.error) throw new McpCallError(redact(message.error.message || "MCP 调用失败"));
     return message;
   }
 
@@ -159,7 +162,7 @@ export class McpClient {
         );
         this.sessionId = response.sessionId;
         const message = parseResponse(response);
-        if (message?.error) throw new McpCallError(message.error.message || "initialize 失败");
+        if (message?.error) throw new McpCallError(redact(message.error.message || "initialize 失败"));
         const info = message?.result?.serverInfo;
         this.serverInfo = { name: info?.name ?? null, version: info?.version ?? null };
         await this.transport.post(url, { jsonrpc: "2.0", method: "notifications/initialized" }, this.sessionId, timeoutMs);

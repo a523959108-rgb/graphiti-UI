@@ -122,6 +122,139 @@ function scriptedTransport(calls: string[]): McpTransport {
   };
 }
 
+function clientReturningError(calls: string[]): McpClient {
+  return new McpClient(
+    {
+      async post(_url, body, sessionId) {
+        const message = body as { id?: number; method?: string; params?: { name?: string; protocolVersion?: string } };
+        if (message.method === "initialize") {
+          calls.push("initialize");
+          return jsonResponse({
+            jsonrpc: "2.0",
+            id: message.id,
+            result: { protocolVersion: message.params?.protocolVersion, serverInfo: { name: "fake", version: "0.32.1" } },
+          });
+        }
+        if (message.method === "notifications/initialized") {
+          return { status: 202, contentType: "application/json", sessionId, body: "" };
+        }
+        if (message.method === "tools/call") {
+          calls.push(message.params?.name ?? "");
+          return jsonResponse({
+            jsonrpc: "2.0",
+            id: message.id,
+            result: { structuredContent: { error: "OPENAI_API_KEY=sk-test-secret" } },
+          });
+        }
+        return jsonResponse({ jsonrpc: "2.0", id: message.id, error: { message: "unexpected" } });
+      },
+    },
+    () => "http://127.0.0.1:8765/mcp/",
+  );
+}
+
+function clientWithBrokenProvenance(calls: string[]): McpClient {
+  return new McpClient(
+    {
+      async post(_url, body, sessionId) {
+        const message = body as { id?: number; method?: string; params?: { name?: string; protocolVersion?: string } };
+        if (message.method === "initialize") {
+          calls.push("initialize");
+          return jsonResponse({
+            jsonrpc: "2.0",
+            id: message.id,
+            result: { protocolVersion: message.params?.protocolVersion, serverInfo: { name: "fake", version: "0.32.1" } },
+          });
+        }
+        if (message.method === "notifications/initialized") {
+          return { status: 202, contentType: "application/json", sessionId, body: "" };
+        }
+        if (message.method === "tools/call") {
+          const name = message.params?.name ?? "";
+          calls.push(name);
+          if (name === "get_episode_entities") {
+            return jsonResponse({
+              jsonrpc: "2.0",
+              id: message.id,
+              result: { structuredContent: { error: "provenance unavailable" } },
+            });
+          }
+          if (name === "get_episodes") {
+            return jsonResponse({
+              jsonrpc: "2.0",
+              id: message.id,
+              result: {
+                structuredContent: {
+                  episodes: [
+                    {
+                      uuid: "ep-1",
+                      name: "片段",
+                      content: "内容",
+                      created_at: null,
+                      source: "text",
+                      source_description: "",
+                      group_id: "main",
+                    },
+                  ],
+                },
+              },
+            });
+          }
+          if (name === "search_nodes") {
+            return jsonResponse({
+              jsonrpc: "2.0",
+              id: message.id,
+              result: {
+                structuredContent: {
+                  nodes: [
+                    {
+                      uuid: "node-1",
+                      name: "控制台",
+                      labels: ["Entity"],
+                      created_at: null,
+                      summary: null,
+                      group_id: "main",
+                      attributes: {},
+                    },
+                  ],
+                },
+              },
+            });
+          }
+          if (name === "search_memory_facts") {
+            return jsonResponse({
+              jsonrpc: "2.0",
+              id: message.id,
+              result: {
+                structuredContent: {
+                  facts: [
+                    {
+                      uuid: "fact-1",
+                      name: "USES",
+                      fact: "控制台使用共享记忆。",
+                      source_node_uuid: "node-1",
+                      target_node_uuid: "node-2",
+                      group_id: "main",
+                      created_at: null,
+                      valid_at: null,
+                      invalid_at: null,
+                      expired_at: null,
+                      episodes: ["ep-1"],
+                      attributes: {},
+                    },
+                  ],
+                },
+              },
+            });
+          }
+        }
+        return jsonResponse({ jsonrpc: "2.0", id: message.id, error: { message: "unexpected" } });
+      },
+    },
+    () => "http://127.0.0.1:8765/mcp/",
+  );
+}
+
 function deps(partial: Partial<AppDeps> & { calls?: string[] } = {}): AppDeps {
   const calls = partial.calls ?? [];
   const settings = partial.settings ?? new SettingsStore(null);
@@ -276,6 +409,75 @@ describe("本控制台 API", () => {
     );
     expect(body.subgraph.nodes.length).toBeGreaterThan(0);
     expect(calls).toEqual([]);
+  });
+
+  it("拒绝 Cypher 工具名，并且不发出 MCP 请求", async () => {
+    for (const name of ["read_cypher", "query_cypher", "cypher"]) {
+      const calls: string[] = [];
+      const response = await createApp(deps({ calls })).request("/api/tools/call", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name, arguments: { query: "MATCH (n) RETURN n" } }),
+      });
+      expect(response.status).toBe(403);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it("工具以普通结果返回 error 时不算写入成功，响应里没有密钥", async () => {
+    const calls: string[] = [];
+    const response = await createApp(deps({ calls, mcp: clientReturningError(calls) })).request("/api/memory", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "今日备忘", body: "正文", source: "text", groupId: "main" }),
+    });
+    expect(response.status).toBe(502);
+    const body = (await response.json()) as { error?: string; message?: string };
+    expect(body.message ?? "").not.toContain("入队");
+    expect(JSON.stringify(body)).not.toContain("sk-test-secret");
+    expect(body.error).toContain("已隐藏");
+    expect(calls).toContain("add_memory");
+  });
+
+  it("事实搜索失败时返回错误，而不是空列表", async () => {
+    const calls: string[] = [];
+    const response = await createApp(deps({ calls, mcp: clientReturningError(calls) })).request("/api/query/facts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: "共享记忆", groupId: "main", limit: 10 }),
+    });
+    expect(response.status).toBe(502);
+    const body = (await response.json()) as { error?: string; facts?: unknown };
+    expect(body.facts).toBeUndefined();
+    expect(JSON.stringify(body)).not.toContain("sk-test-secret");
+  });
+
+  it("片段溯源失败时仍然返回搜索子图", async () => {
+    const calls: string[] = [];
+    const response = await createApp(deps({ calls, mcp: clientWithBrokenProvenance(calls) })).request("/api/graph", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: "共享记忆", groupId: "main" }),
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { notice: string; subgraph: { nodes: unknown[]; links: unknown[] } };
+    expect(body.notice).toContain("不是整张");
+    expect(body.notice).toContain("片段溯源没有取到");
+    expect(body.subgraph.nodes.length).toBeGreaterThan(0);
+    expect(calls).toContain("search_memory_facts");
+    expect(calls).not.toContain("clear_graph");
+  });
+
+  it("日志接口会再脱敏一次，并拒绝反射跨域来源", async () => {
+    const settings = new SettingsStore(null);
+    await settings.save({ logFilePath: "/var/log/mcp.log" });
+    const response = await createApp(
+      deps({ settings, readLogFile: async () => 'OPENAI_API_KEY="super-secret-value"' }),
+    ).request("/api/logs", { headers: { origin: "http://evil.example" } });
+    expect(response.headers.get("access-control-allow-origin")).toBeNull();
+    const body = (await response.json()) as { file: { text: string } };
+    expect(body.file.text).toBe('OPENAI_API_KEY="[已隐藏]"');
+    expect(body.file.text).not.toContain("super-secret-value");
   });
 
   it("样例模式下的状态检查不调用 MCP", async () => {

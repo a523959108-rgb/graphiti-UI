@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import type { Hono } from "hono";
 
@@ -34,12 +34,16 @@ export function resolveStaticFile(root: string, urlPath: string): StaticResoluti
   const requested = path.resolve(resolvedRoot, relative);
   if (!isInside(resolvedRoot, requested)) return { kind: "forbidden" };
   if (existsSync(requested) && statSync(requested).isFile()) {
-    return { kind: "file", file: requested, type: mime(requested) };
+    const file = openedFile(resolvedRoot, requested);
+    if (!file) return { kind: "forbidden" };
+    return { kind: "file", file, type: mime(file) };
   }
   if (path.extname(relative)) return { kind: "missing" };
   const index = path.join(resolvedRoot, "index.html");
   if (!isInside(resolvedRoot, index) || !existsSync(index)) return { kind: "missing" };
-  return { kind: "file", file: index, type: mime(index) };
+  const file = openedFile(resolvedRoot, index);
+  if (!file) return { kind: "forbidden" };
+  return { kind: "file", file, type: mime(file) };
 }
 
 export function mountStatic(app: Hono, root: string): void {
@@ -60,4 +64,15 @@ function mime(file: string): string {
 function isInside(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+function openedFile(root: string, candidate: string): string | null {
+  try {
+    const realRoot = realpathSync(root);
+    const realFile = realpathSync(candidate);
+    if (!isInside(realRoot, realFile)) return null;
+    return realFile;
+  } catch {
+    return null;
+  }
 }

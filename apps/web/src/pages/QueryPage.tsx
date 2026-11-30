@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { MemoryEpisode, MemoryFact, MemoryNode, Settings } from "@graphiti-ui/domain";
 import { isFactActive } from "@graphiti-ui/domain";
 import { api } from "../api";
@@ -11,7 +11,7 @@ export function QueryPage({
   onOpenGraph,
 }: {
   settings: Settings | null;
-  onOpenGraph: (query: string, highlight: string | null) => void;
+  onOpenGraph: (query: string, highlight: string | null, groupId?: string) => void;
 }) {
   const [tab, setTab] = useState<Tab>("facts");
   const [query, setQuery] = useState("");
@@ -22,6 +22,12 @@ export function QueryPage({
   const [facts, setFacts] = useState<MemoryFact[] | null>(null);
   const [nodes, setNodes] = useState<MemoryNode[] | null>(null);
   const [episodes, setEpisodes] = useState<MemoryEpisode[] | null>(null);
+
+  useEffect(() => {
+    const next = settings?.groupId;
+    if (!next) return;
+    setGroupId((current) => (current === "main" ? next : current));
+  }, [settings?.groupId]);
 
   async function search() {
     setError(null);
@@ -80,7 +86,10 @@ export function QueryPage({
             role="tab"
             aria-selected={tab === id}
             className={tab === id ? "tab is-active" : "tab"}
-            onClick={() => setTab(id)}
+            onClick={() => {
+              setTab(id);
+              setLimit((current) => Math.min(current, id === "nodes" ? 50 : id === "episodes" ? 30 : 80));
+            }}
           >
             {label}
           </button>
@@ -106,7 +115,7 @@ export function QueryPage({
           aria-label="条数"
           type="number"
           min={1}
-          max={tab === "nodes" ? 50 : 80}
+          max={tab === "nodes" ? 50 : tab === "episodes" ? 30 : 80}
           value={limit}
           onChange={(event) => setLimit(Number(event.target.value))}
         />
@@ -119,7 +128,7 @@ export function QueryPage({
         <p className="hint">
           找到 {count} 条。
           {tab !== "episodes" && query.trim() ? (
-            <button type="button" className="text-button" onClick={() => onOpenGraph(query.trim(), null)}>
+            <button type="button" className="text-button" onClick={() => onOpenGraph(query.trim(), null, groupId)}>
               在图谱中查看这次搜索
             </button>
           ) : null}
@@ -135,7 +144,7 @@ export function QueryPage({
                   {formatBeijing(fact.valid_at)}
                 </p>
                 <p className="mono">{fact.uuid}</p>
-                <button type="button" className="btn btn-ghost" onClick={() => onOpenGraph(fact.fact, fact.uuid)}>
+                <button type="button" className="btn btn-ghost" onClick={() => onOpenGraph(fact.fact, fact.uuid, groupId)}>
                   在图谱中查看
                 </button>
               </article>
@@ -150,7 +159,7 @@ export function QueryPage({
                 </p>
                 {node.summary ? <p>{node.summary}</p> : null}
                 <p className="mono">{node.uuid}</p>
-                <button type="button" className="btn btn-ghost" onClick={() => onOpenGraph(node.name, node.uuid)}>
+                <button type="button" className="btn btn-ghost" onClick={() => onOpenGraph(node.name, node.uuid, groupId)}>
                   在图谱中查看
                 </button>
               </article>
@@ -165,7 +174,7 @@ export function QueryPage({
                 </p>
                 <p>{episode.content}</p>
                 <p className="mono">{episode.uuid}</p>
-                <button type="button" className="btn btn-ghost" onClick={() => onOpenGraph(episode.name, episode.uuid)}>
+                <button type="button" className="btn btn-ghost" onClick={() => onOpenGraph(episode.name, episode.uuid, groupId)}>
                   在图谱中查看
                 </button>
               </article>

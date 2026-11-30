@@ -10,12 +10,13 @@ import { readLogTail } from "./logFile.js";
 import { SettingsStore } from "./settingsStore.js";
 import { assertLoopbackUrl } from "@graphiti-ui/domain";
 
-async function fetchHealth(url: string): Promise<{ ok: boolean; detail: string }> {
-  assertLoopbackUrl(url);
+export async function fetchHealth(url: string): Promise<{ ok: boolean; detail: string }> {
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(3000) });
-    const text = (await response.text()).slice(0, 300);
-    return { ok: response.ok, detail: redact(text) || `HTTP ${response.status}` };
+    assertLoopbackUrl(url);
+    const response = await fetch(url, { signal: AbortSignal.timeout(3000), redirect: "error" });
+    const raw = (await response.text()).slice(0, 64 * 1024);
+    const detail = redact(raw).slice(0, 300);
+    return { ok: response.ok, detail: detail || `HTTP ${response.status}` };
   } catch (error) {
     return { ok: false, detail: redact(error instanceof Error ? error.message : "请求失败") };
   }

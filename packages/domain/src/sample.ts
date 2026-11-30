@@ -27,7 +27,7 @@ function node(
   };
 }
 
-export function createSampleSeed(now = new Date("2026-11-30T04:00:00.000Z")): {
+export function createSampleSeed(now = new Date()): {
   nodes: MemoryNode[];
   facts: MemoryFact[];
   episodes: MemoryEpisode[];

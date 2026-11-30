@@ -148,6 +148,7 @@ export function assembleSubgraph(input: {
   const byId = new Map(nodes.map((node) => [node.uuid, node]));
   const graphNodes: GraphNode[] = keptNamed.map((node) => toNode(node, false));
   const links: GraphLink[] = [];
+  const placedFacts: MemoryFact[] = [];
 
   for (const fact of keptFacts) {
     const endpoints = [fact.source_node_uuid, fact.target_node_uuid];
@@ -177,13 +178,14 @@ export function assembleSubgraph(input: {
       namedIds.add(endpoint);
     }
     if (dropped) continue;
+    placedFacts.push(fact);
     links.push({
       id: fact.uuid,
       source: fact.source_node_uuid,
       target: fact.target_node_uuid,
-      name: fact.name,
+      name: redact(fact.name),
       fact: redact(fact.fact),
-      state: classifyEdge(fact, facts, now),
+      state: "active",
       validAt: fact.valid_at,
       invalidAt: fact.invalid_at,
       expiredAt: fact.expired_at,
@@ -191,6 +193,14 @@ export function assembleSubgraph(input: {
       episodes: fact.episodes,
       groupId: fact.group_id,
     });
+  }
+
+  // 替代边必须还在这次画出来的子图里。被截掉的边不能把留下的边标成「已被取代」。
+  for (let index = 0; index < links.length; index += 1) {
+    const fact = placedFacts[index];
+    const link = links[index];
+    if (!fact || !link) continue;
+    link.state = classifyEdge(fact, placedFacts, now);
   }
 
   return {
@@ -207,7 +217,9 @@ export function assembleSubgraph(input: {
 }
 
 export function mergeSubgraphs(current: Subgraph, incoming: Subgraph, now = new Date()): Subgraph {
-  const nodes: MemoryNode[] = [...current.nodes, ...incoming.nodes].map(graphNodeToMemory);
+  const nodes: MemoryNode[] = [...current.nodes, ...incoming.nodes]
+    .filter((node) => !node.placeholder)
+    .map(graphNodeToMemory);
   const facts: MemoryFact[] = [...current.links, ...incoming.links].map(graphLinkToMemory);
   const episodes = dedupeEpisodes([current.episodes, incoming.episodes]);
   return assembleSubgraph({ nodes, facts, episodes, now });

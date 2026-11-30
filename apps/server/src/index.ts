@@ -12,4 +12,5 @@ const { app } = await createRuntime();
 const server = await listenLoopback(app, host, port);
 const address = server.address();
 const boundPort = address && typeof address === "object" ? address.port : port;
-console.log(`GRAPHITI_UI_URL=http://${host}:${boundPort}`);
+const label = host.includes(":") ? `[${host}]` : host;
+console.log(`GRAPHITI_UI_URL=http://${label}:${boundPort}`);

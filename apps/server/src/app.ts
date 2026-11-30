@@ -183,12 +183,12 @@ export function createApp(deps: AppDeps): Hono {
     let error: string | null = null;
     if (filePath) {
       try {
-        text = await deps.readLogFile(filePath);
+        text = redact(await deps.readLogFile(filePath));
       } catch (caught) {
         error = redact(caught instanceof Error ? caught.message : "读日志失败");
       }
     }
-    return c.json({ entries: deps.logs.list(), file: { path: filePath, text, error } });
+    return c.json({ entries: deps.logs.list(), file: { path: redact(filePath), text, error } });
   });
 
   app.post("/api/service/start", async (c) => {
