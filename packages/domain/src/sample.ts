@@ -20,6 +20,19 @@ export const SAMPLE_LAB_FACT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb9";
 export const SAMPLE_MULTI_FACT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb10";
 export const SAMPLE_OLD_FACT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb11";
 
+/** 供截至日期演示。生效、失效都是北京时间整点，expired_at 故意落在生效之前。 */
+export const SAMPLE_DATE_WINDOW = {
+  uuid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb12",
+  nodeUuid: "88888888-8888-4888-8888-888888888888",
+  episodeUuid: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa20",
+  validAt: "2026-02-28T16:00:00.000Z",
+  invalidAt: "2026-06-30T16:00:00.000Z",
+  expiredAt: "2026-02-01T02:00:00.000Z",
+  before: "2026-02-28",
+  during: "2026-04-15",
+  after: "2026-07-01",
+} as const;
+
 function node(
   uuid: string,
   name: string,
@@ -54,6 +67,7 @@ export function createSampleSeed(now = new Date()): {
     node(RETIRED, "清空全图", ["Requirement"], "被明确排除的操作。"),
     node(SAMPLE_LAB_NODE, "实验室节点", ["Entity"], "非默认分组里的节点。", SAMPLE_LAB_GROUP),
     node(SAMPLE_LAB_PEER, "实验室对端", ["Object"], "和实验室节点组成一条失效边。", SAMPLE_LAB_GROUP),
+    node(SAMPLE_DATE_WINDOW.nodeUuid, "样例日期窗", ["Event"], "一条有明确生效日和失效日的事实，用来演示截至日期。"),
   ];
   const facts: MemoryFact[] = [
     {
@@ -197,6 +211,20 @@ export function createSampleSeed(now = new Date()): {
       attributes: {},
     },
     {
+      uuid: SAMPLE_DATE_WINDOW.uuid,
+      name: "DATE_WINDOW",
+      fact: "样例日期窗：北京时间 2026-03-01 00:00 起生效，2026-07-01 00:00 起不再有效。",
+      source_node_uuid: CONSOLE,
+      target_node_uuid: SAMPLE_DATE_WINDOW.nodeUuid,
+      group_id: "main",
+      created_at: "2026-02-01T02:00:00.000Z",
+      valid_at: SAMPLE_DATE_WINDOW.validAt,
+      invalid_at: SAMPLE_DATE_WINDOW.invalidAt,
+      expired_at: SAMPLE_DATE_WINDOW.expiredAt,
+      episodes: [SAMPLE_DATE_WINDOW.episodeUuid],
+      attributes: {},
+    },
+    {
       uuid: SAMPLE_MULTI_FACT,
       name: "CITES",
       fact: "这条事实有多个来源，其中一条不在可读窗口里。",
@@ -232,6 +260,15 @@ export function createSampleSeed(now = new Date()): {
       created_at: "2026-11-30T02:08:00.000Z",
       source: "text",
       source_description: "graphiti-console",
+      group_id: "main",
+    },
+    {
+      uuid: SAMPLE_DATE_WINDOW.episodeUuid,
+      name: "样例日期窗",
+      content: "样例日期窗从北京时间 2026-03-01 00:00 起生效，到 2026-07-01 00:00 失效。expired_at 不表示这条事实失效。",
+      created_at: "2026-03-01T00:00:00.000Z",
+      source: "text",
+      source_description: "样例日期窗",
       group_id: "main",
     },
     ...olderEpisodes,

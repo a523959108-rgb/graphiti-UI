@@ -10,9 +10,50 @@ export { buildAddMemoryArgs, buildEpisodeQuery, buildFactQuery, buildNodeQuery, 
 export { extractModelHints, isFactActive, temporalPhase, TEMPORAL_LABEL } from "./temporal.js";
 export type { TemporalPhase } from "./temporal.js";
 export {
+  AS_OF_LABEL,
+  AS_OF_RULE,
+  AS_OF_TIME_ZONE,
+  asOfCutoff,
+  countFactPhases,
+  countLinkPhases,
+  filterFactsAsOf,
+  filterSubgraphAsOf,
+  formatBeijingText,
+  normalizePhases,
+  phaseOfFact,
+  phaseOfLink,
+  shanghaiDate,
+} from "./asOf.js";
+export { buildEvidenceText, evidenceFromFact, evidenceFromLink } from "./evidence.js";
+export type { EvidenceEpisode, EvidenceFact } from "./evidence.js";
+export {
+  DEFAULT_SAVED_FILTERS,
+  SAVED_QUERY_LIMIT,
+  SAVED_QUERY_STORAGE_KEY,
+  applySavedView,
+  createSavedQuery,
+  forgetSavedQuery,
+  loadSavedQueries,
+  parseSavedQueries,
+  rememberSavedQuery,
+  replaySavedQuery,
+  saveSavedQueries,
+  serializeSavedQueries,
+} from "./savedQuery.js";
+export type {
+  SavedQuery,
+  SavedQueryDraft,
+  SavedQueryFilters,
+  SavedQueryReplay,
+  SavedQueryRequest,
+  SavedQueryStore,
+  SavedQueryTarget,
+} from "./savedQuery.js";
+export {
   SampleMemory,
   createSampleSeed,
   SAMPLE_ARCHIVED_EPISODE,
+  SAMPLE_DATE_WINDOW,
   SAMPLE_LAB_FACT,
   SAMPLE_LAB_GROUP,
   SAMPLE_LAB_NODE,
