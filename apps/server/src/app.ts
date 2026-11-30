@@ -18,6 +18,7 @@ import {
 } from "@graphiti-ui/domain";
 import type { SampleMemory } from "@graphiti-ui/domain";
 import { collectStatus } from "./collectStatus.js";
+import { loadSubgraph } from "./graphRequest.js";
 import type { LogBuffer } from "./logBuffer.js";
 import type { McpClient } from "./mcpClient.js";
 import type { ProcessControl } from "./processControl.js";
@@ -129,6 +130,26 @@ export function createApp(deps: AppDeps): Hono {
         : episodesFrom(await deps.mcp.callTool("get_episodes", args));
     deps.logs.push("查询片段", true, `${episodes.length} 条`);
     return c.json({ mode: deps.settings.current.mode, episodes: stripSensitive(episodes) });
+  });
+
+  app.post("/api/graph", async (c) => {
+    const body = await readObject(c);
+    const groupId = normalizeGroupId(textField(body, "groupId") || deps.settings.current.groupId);
+    const query = textField(body, "query");
+    const centerNodeUuid = textField(body, "centerNodeUuid");
+    const limit = Number(body.limit ?? 30);
+    const loaded = await loadSubgraph({
+      mode: deps.settings.current.mode,
+      query,
+      groupId,
+      centerNodeUuid,
+      limit,
+      sample: deps.sample,
+      callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
+      now: deps.now(),
+    });
+    deps.logs.push("图谱", true, query.trim() ? `「${query.trim()}」${loaded.subgraph.nodes.length} 个节点` : "最近片段");
+    return c.json({ mode: deps.settings.current.mode, ...loaded });
   });
 
   app.post("/api/memory", async (c) => {

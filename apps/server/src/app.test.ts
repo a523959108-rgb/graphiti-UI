@@ -256,6 +256,28 @@ describe("本控制台 API", () => {
     expect(calls).toEqual([]);
   });
 
+  it("样例图谱包含三种边，并说明这不是全图", async () => {
+    const calls: string[] = [];
+    const settings = new SettingsStore(null);
+    await settings.save({ mode: "sample" });
+    const response = await createApp(deps({ calls, settings })).request("/api/graph", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: "", groupId: "main" }),
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      notice: string;
+      subgraph: { links: Array<{ state: string }>; nodes: unknown[] };
+    };
+    expect(body.notice).toContain("不是整张");
+    expect(new Set(body.subgraph.links.map((link) => link.state))).toEqual(
+      new Set(["active", "superseded", "retracted"]),
+    );
+    expect(body.subgraph.nodes.length).toBeGreaterThan(0);
+    expect(calls).toEqual([]);
+  });
+
   it("样例模式下的状态检查不调用 MCP", async () => {
     const calls: string[] = [];
     const settings = new SettingsStore(null);

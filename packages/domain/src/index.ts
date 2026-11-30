@@ -9,6 +9,8 @@ export type { JsonRpcResponse, McpToolResult } from "./mcpParse.js";
 export { buildAddMemoryArgs, buildEpisodeQuery, buildFactQuery, buildNodeQuery, normalizeGroupId } from "./args.js";
 export { extractModelHints, isFactActive } from "./temporal.js";
 export { SampleMemory, createSampleSeed } from "./sample.js";
+export { assembleSubgraph, classifyEdge, mergeSubgraphs } from "./subgraph.js";
+export type { EdgeVisualState, GraphLink, GraphNode, Subgraph } from "./subgraph.js";
 export { DEFAULT_SETTINGS } from "./types.js";
 export type {
   ConsoleMode,
