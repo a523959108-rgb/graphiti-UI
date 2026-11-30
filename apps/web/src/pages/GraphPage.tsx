@@ -4,6 +4,7 @@ import {
   asOfCutoff,
   filterSubgraphAsOf,
   mergeSubgraphs,
+  reviewFactFromLink,
   type GraphFocus,
   type GraphLink,
   type GraphNode,
@@ -20,6 +21,7 @@ import { colorFor, primaryLabel } from "../graph/colors";
 import type { GraphIntent } from "../intent";
 import { AsOfDateControl, CopyEvidenceButton, EMPTY_AS_OF, type AsOfSelection } from "../p2";
 import { CorrectionForm, CorrectionLaunchButton } from "../receipts";
+import type { ReviewHandoff } from "../review/handoff";
 import { classifyDrawnLink, getTemporalState, TEMPORAL_STATE_LABEL } from "../temporal";
 
 type Selection = { kind: "node" | "link" | "episode"; id: string };
@@ -58,7 +60,15 @@ function extractExtraNotice(raw: string): string {
     .trim();
 }
 
-export function GraphPage({ settings, intent }: { settings: Settings | null; intent: GraphIntent | null }) {
+export function GraphPage({
+  settings,
+  intent,
+  onOpenReview,
+}: {
+  settings: Settings | null;
+  intent: GraphIntent | null;
+  onOpenReview: (handoff: ReviewHandoff) => void;
+}) {
   const [query, setQuery] = useState(intent?.query ?? "");
   const [groupId, setGroupId] = useState(intent?.groupId ?? settings?.groupId ?? "main");
   const [subgraph, setSubgraph] = useState<Subgraph | null>(null);
@@ -513,6 +523,21 @@ export function GraphPage({ settings, intent }: { settings: Settings | null; int
               onClick={() => setGraphTool((cur) => (cur === "evidence" ? "none" : "evidence"))}
             >
               复制证据
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={!subgraph}
+              title="把当前画出来的边交给待核对，不再发一次查询"
+              onClick={() => {
+                const names = new Map(visible.nodes.map((node) => [node.id, node.name]));
+                onOpenReview({
+                  origin: "graph",
+                  facts: visible.links.map((link) => reviewFactFromLink(link, names)),
+                });
+              }}
+            >
+              待核对已画出的边
             </button>
           </div>
 

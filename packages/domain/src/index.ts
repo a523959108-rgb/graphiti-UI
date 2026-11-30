@@ -66,6 +66,23 @@ export {
   SAMPLE_RETRIEVAL_EPISODE,
   SAMPLE_RETRIEVAL_QUERY,
   SAMPLE_RETRIEVAL_RANK,
+  SAMPLE_REVIEW_CHEN,
+  SAMPLE_REVIEW_CODE,
+  SAMPLE_REVIEW_CONFLICT,
+  SAMPLE_REVIEW_DUPLICATE,
+  SAMPLE_REVIEW_DUPLICATE_RELATION,
+  SAMPLE_REVIEW_EPISODE_LEAD,
+  SAMPLE_REVIEW_EPISODE_PEER,
+  SAMPLE_REVIEW_LEAD_EXPIRED_AT,
+  SAMPLE_REVIEW_LEAD_VALID_AT,
+  SAMPLE_REVIEW_LIN,
+  SAMPLE_REVIEW_PEER_VALID_AT,
+  SAMPLE_REVIEW_PROJECT,
+  SAMPLE_REVIEW_QING,
+  SAMPLE_REVIEW_QUERY,
+  SAMPLE_REVIEW_RELATION,
+  SAMPLE_REVIEW_SEPARATE,
+  SAMPLE_REVIEW_ZHOU,
 } from "./sample.js";
 export { assembleSubgraph, classifyEdge, mergeSubgraphs, EDGE_STATE_LABEL } from "./subgraph.js";
 export type { EdgeVisualState, GraphLink, GraphNode, Subgraph } from "./subgraph.js";
@@ -137,6 +154,24 @@ export type {
 export { ACTIVITY_SAMPLE_IDS, createActivitySample } from "./activitySample.js";
 export { RetrievalBook, parseRetrievalCases, presentRetrievalCase, RETRIEVAL_OUTCOME_LABEL } from "./retrieval.js";
 export type { ExpectFactInput, RetrievalCase, RetrievalExpectation, RetrievalOutcome } from "./retrieval.js";
+export {
+  MEMORY_REVIEW_CONFLICT_RULE,
+  MEMORY_REVIEW_DUPLICATE_RULE,
+  MEMORY_REVIEW_SCOPE,
+  MemoryReviewBook,
+  REVIEW_TEXT_DICE_MIN,
+  findMemoryReviewGroups,
+  memoryReviewKey,
+  parseMemoryReviews,
+  presentMemoryReview,
+  reviewFactFromLink,
+  reviewFactFromMemory,
+  reviewTextDice,
+  reviewTextsAreNear,
+  splitReviewedGroups,
+  validityWindowsOverlap,
+} from "./memoryReview.js";
+export type { MemoryReview, ReviewFact, ReviewGroup } from "./memoryReview.js";
 export { DEFAULT_SETTINGS } from "./types.js";
 export type {
   ConsoleMode,

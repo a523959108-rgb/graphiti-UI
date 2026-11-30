@@ -4,6 +4,7 @@ import {
   asOfCutoff,
   filterFactsAsOf,
   phaseOfFact,
+  reviewFactFromMemory,
   type MemoryEpisode,
   type MemoryFact,
   type MemoryNode,
@@ -22,6 +23,7 @@ import {
   type AsOfSelection,
 } from "../p2";
 import { CorrectionForm, CorrectionLaunchButton } from "../receipts";
+import type { ReviewHandoff } from "../review/handoff";
 import { getTemporalState, TEMPORAL_STATE_LABEL } from "../temporal";
 
 interface LastSearchMeta {
@@ -34,9 +36,11 @@ interface LastSearchMeta {
 export function QueryPage({
   settings,
   onOpenGraph,
+  onOpenReview,
 }: {
   settings: Settings | null;
   onOpenGraph: (intent: Omit<GraphIntent, "nonce">) => void;
+  onOpenReview: (handoff: ReviewHandoff) => void;
 }) {
   const [tab, setTab] = useState<QueryTab>("facts");
   const [query, setQuery] = useState("");
@@ -349,6 +353,16 @@ export function QueryPage({
               }
             >
               在图谱中查看这次搜索
+            </button>
+          ) : null}
+          {tab === "facts" && facts && facts.length > 0 ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              title="把这次事实查询结果交给待核对，不再发一次查询"
+              onClick={() => onOpenReview({ origin: "query", facts: facts.map((fact) => reviewFactFromMemory(fact)) })}
+            >
+              待核对这些事实
             </button>
           ) : null}
         </div>

@@ -33,6 +33,36 @@ export const SAMPLE_RETRIEVAL_RANK = [
   "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb24",
 ] as const;
 
+/** 待核对专用。查询词只命中这一簇，不改变原有样例事实的相对顺序。 */
+export const SAMPLE_REVIEW_QUERY = "待核对样例";
+export const SAMPLE_REVIEW_RELATION = "当前负责人";
+export const SAMPLE_REVIEW_DUPLICATE_RELATION = "项目代号";
+export const SAMPLE_REVIEW_EPISODE_LEAD = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa40";
+export const SAMPLE_REVIEW_EPISODE_PEER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa41";
+export const SAMPLE_REVIEW_PROJECT = "99999999-9999-4999-8999-999999999901";
+export const SAMPLE_REVIEW_LIN = "99999999-9999-4999-8999-999999999911";
+export const SAMPLE_REVIEW_ZHOU = "99999999-9999-4999-8999-999999999912";
+export const SAMPLE_REVIEW_CHEN = "99999999-9999-4999-8999-999999999913";
+export const SAMPLE_REVIEW_QING = "99999999-9999-4999-8999-999999999914";
+export const SAMPLE_REVIEW_CODE = "99999999-9999-4999-8999-999999999921";
+export const SAMPLE_REVIEW_CONFLICT = [
+  "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb31",
+  "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb32",
+] as const;
+export const SAMPLE_REVIEW_SEPARATE = [
+  "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb33",
+  "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb34",
+] as const;
+export const SAMPLE_REVIEW_DUPLICATE = [
+  "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb35",
+  "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb36",
+] as const;
+/** 北京时间 2026-01-01 00:00。expired_at 更早，不能单独把这条边当成已失效。 */
+export const SAMPLE_REVIEW_LEAD_VALID_AT = "2025-12-31T16:00:00.000Z";
+export const SAMPLE_REVIEW_LEAD_EXPIRED_AT = "2025-06-01T02:00:00.000Z";
+/** 北京时间 2026-06-01 00:00。和上一条重叠；若把上一条的 invalid_at 设成这个时刻，两段就不再重叠。 */
+export const SAMPLE_REVIEW_PEER_VALID_AT = "2026-05-31T16:00:00.000Z";
+
 /** 供截至日期演示。生效、失效都是北京时间整点，expired_at 故意落在生效之前。 */
 export const SAMPLE_DATE_WINDOW = {
   uuid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb12",
@@ -64,6 +94,109 @@ function node(
   };
 }
 
+function reviewSampleNodes(): MemoryNode[] {
+  return [
+    node(SAMPLE_REVIEW_PROJECT, "样例项目", ["Entity"], "待核对样例里的项目，不是真实记忆。"),
+    node(SAMPLE_REVIEW_LIN, "林夏", ["Person"], "待核对样例里重叠任期内的一位负责人。"),
+    node(SAMPLE_REVIEW_ZHOU, "周衡", ["Person"], "待核对样例里重叠任期内的另一位负责人。"),
+    node(SAMPLE_REVIEW_CHEN, "陈宁", ["Person"], "待核对样例里一段已经结束、且不与他人重叠的负责人。"),
+    node(SAMPLE_REVIEW_QING, "赵青", ["Person"], "紧接陈宁之后的负责人，两段有效期相接但不重叠。"),
+    node(SAMPLE_REVIEW_CODE, "北窗", ["Object"], "样例项目的内部代号，被记了两次。"),
+  ];
+}
+
+function reviewFact(
+  uuid: string,
+  name: string,
+  fact: string,
+  target: string,
+  validAt: string,
+  invalidAt: string | null,
+  expiredAt: string | null,
+  episode: string,
+): MemoryFact {
+  return {
+    uuid,
+    name,
+    fact,
+    source_node_uuid: SAMPLE_REVIEW_PROJECT,
+    target_node_uuid: target,
+    group_id: "main",
+    created_at: validAt,
+    valid_at: validAt,
+    invalid_at: invalidAt,
+    expired_at: expiredAt,
+    episodes: [episode],
+    attributes: {},
+  };
+}
+
+function reviewSampleFacts(): MemoryFact[] {
+  const duplicateText = "待核对样例：样例项目的内部代号是北窗。";
+  return [
+    reviewFact(
+      SAMPLE_REVIEW_CONFLICT[0],
+      SAMPLE_REVIEW_RELATION,
+      "待核对样例：样例项目的当前负责人是林夏。",
+      SAMPLE_REVIEW_LIN,
+      SAMPLE_REVIEW_LEAD_VALID_AT,
+      null,
+      SAMPLE_REVIEW_LEAD_EXPIRED_AT,
+      SAMPLE_REVIEW_EPISODE_LEAD,
+    ),
+    reviewFact(
+      SAMPLE_REVIEW_CONFLICT[1],
+      SAMPLE_REVIEW_RELATION,
+      "待核对样例：样例项目的当前负责人是周衡。",
+      SAMPLE_REVIEW_ZHOU,
+      SAMPLE_REVIEW_PEER_VALID_AT,
+      null,
+      null,
+      SAMPLE_REVIEW_EPISODE_PEER,
+    ),
+    reviewFact(
+      SAMPLE_REVIEW_SEPARATE[0],
+      SAMPLE_REVIEW_RELATION,
+      "待核对样例：陈宁只在 2025 年上半年担任样例项目负责人，6 月 1 日北京时间起这段结束。",
+      SAMPLE_REVIEW_CHEN,
+      "2024-12-31T16:00:00.000Z",
+      "2025-05-31T16:00:00.000Z",
+      null,
+      SAMPLE_REVIEW_EPISODE_LEAD,
+    ),
+    reviewFact(
+      SAMPLE_REVIEW_SEPARATE[1],
+      SAMPLE_REVIEW_RELATION,
+      "待核对样例：赵青从 2025 年 6 月 1 日北京时间起接手，12 月 1 日结束，和林夏、周衡的任期不重叠。",
+      SAMPLE_REVIEW_QING,
+      "2025-05-31T16:00:00.000Z",
+      "2025-11-30T16:00:00.000Z",
+      null,
+      SAMPLE_REVIEW_EPISODE_PEER,
+    ),
+    reviewFact(
+      SAMPLE_REVIEW_DUPLICATE[0],
+      SAMPLE_REVIEW_DUPLICATE_RELATION,
+      duplicateText,
+      SAMPLE_REVIEW_CODE,
+      "2026-01-31T16:00:00.000Z",
+      null,
+      null,
+      SAMPLE_REVIEW_EPISODE_LEAD,
+    ),
+    reviewFact(
+      SAMPLE_REVIEW_DUPLICATE[1],
+      SAMPLE_REVIEW_DUPLICATE_RELATION,
+      duplicateText,
+      SAMPLE_REVIEW_CODE,
+      "2026-01-31T16:00:00.000Z",
+      null,
+      null,
+      SAMPLE_REVIEW_EPISODE_PEER,
+    ),
+  ];
+}
+
 export function createSampleSeed(now = new Date()): {
   nodes: MemoryNode[];
   facts: MemoryFact[];
@@ -81,6 +214,7 @@ export function createSampleSeed(now = new Date()): {
     node(SAMPLE_LAB_NODE, "实验室节点", ["Entity"], "非默认分组里的节点。", SAMPLE_LAB_GROUP),
     node(SAMPLE_LAB_PEER, "实验室对端", ["Object"], "和实验室节点组成一条失效边。", SAMPLE_LAB_GROUP),
     node(SAMPLE_DATE_WINDOW.nodeUuid, "样例日期窗", ["Event"], "一条有明确生效日和失效日的事实，用来演示截至日期。"),
+    ...reviewSampleNodes(),
   ];
   const facts: MemoryFact[] = [
     {
@@ -279,6 +413,7 @@ export function createSampleSeed(now = new Date()): {
       episodes: [SAMPLE_RETRIEVAL_EPISODE],
       attributes: {},
     })),
+    ...reviewSampleFacts(),
   ];
   const olderEpisodes: MemoryEpisode[] = Array.from({ length: 9 }, (_, index) => {
     const day = 29 - index;
@@ -319,6 +454,24 @@ export function createSampleSeed(now = new Date()): {
       created_at: "2026-10-01T02:00:00.000Z",
       source: "text",
       source_description: "graphiti-console",
+      group_id: "main",
+    },
+    {
+      uuid: SAMPLE_REVIEW_EPISODE_LEAD,
+      name: "待核对样例·来源甲",
+      content: "待核对样例。样例项目的当前负责人记成林夏，内部代号记成北窗。这是虚构说明，不会写入 Graphiti。",
+      created_at: "2026-11-30T02:09:00.000Z",
+      source: "text",
+      source_description: "待核对样例·来源甲",
+      group_id: "main",
+    },
+    {
+      uuid: SAMPLE_REVIEW_EPISODE_PEER,
+      name: "待核对样例·来源乙",
+      content: "待核对样例。另一条来源把样例项目的当前负责人记成周衡，并把内部代号又写了一遍。这是虚构说明。",
+      created_at: "2026-11-30T02:07:00.000Z",
+      source: "text",
+      source_description: "待核对样例·来源乙",
       group_id: "main",
     },
     ...olderEpisodes,
