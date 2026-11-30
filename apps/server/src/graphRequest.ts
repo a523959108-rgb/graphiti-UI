@@ -3,6 +3,7 @@ import {
   buildEpisodeQuery,
   buildFactQuery,
   buildNodeQuery,
+  redact,
   type MemoryEpisode,
   type MemoryFact,
   type MemoryNode,
@@ -26,18 +27,24 @@ export async function loadSubgraph(input: {
     input.mode === "sample"
       ? input.sample.episodesFor(input.groupId, 8)
       : episodesFrom(await input.callTool("get_episodes", buildEpisodeQuery({ groupId: input.groupId, limit: 8 })));
-  const provenance =
-    input.mode === "sample"
-      ? input.sample.provenance(episodes.map((episode) => episode.uuid))
-      : episodes.length === 0
-        ? { nodes: [], edges: [] }
-        : provenanceFrom(
-            await input.callTool(
-              "get_episode_entities",
-              { episode_uuids: episodes.map((episode) => episode.uuid).slice(0, 8), group_id: input.groupId },
-              30_000,
-            ),
-          );
+  let provenance: { nodes: MemoryNode[]; edges: MemoryFact[] } = { nodes: [], edges: [] };
+  let provenanceNote = "";
+  if (input.mode === "sample") {
+    provenance = input.sample.provenance(episodes.map((episode) => episode.uuid));
+  } else if (episodes.length > 0) {
+    try {
+      provenance = provenanceFrom(
+        await input.callTool(
+          "get_episode_entities",
+          { episode_uuids: episodes.map((episode) => episode.uuid).slice(0, 8), group_id: input.groupId },
+          30_000,
+        ),
+      );
+    } catch (error) {
+      const detail = redact(error instanceof Error ? error.message : "失败");
+      provenanceNote = `片段溯源没有取到（${detail}），端点名称可能是占位。`;
+    }
+  }
   const nodes = query
     ? input.mode === "sample"
       ? input.sample.searchNodes(query, input.groupId, input.limit)
@@ -79,7 +86,7 @@ export async function loadSubgraph(input: {
   const scope = query ? "这是搜索结果和最近片段拼出来的子图" : "这是最近片段带出来的邻域";
   const notice = `${scope}，不是整张 Relate 图。没有只读 Cypher，也不能为了画全图再开一个数据库进程。${
     subgraph.truncated ? "结果已截断。" : ""
-  }`;
+  }${provenanceNote}`;
   return { subgraph, notice };
 }
 

@@ -13,8 +13,17 @@ describe("redact", () => {
 
   it("不误伤普通句子里的等号", () => {
     expect(redact("note=hello")).toBe("note=hello");
+    expect(redact('note="hello"')).toBe('note="hello"');
     expect(redact("状态=运行中")).toBe("状态=运行中");
     expect(redact("model=gpt-5.6-luna")).toBe("model=gpt-5.6-luna");
+  });
+
+  it("隐藏引号里的赋值，并且不把占位符再包一层", () => {
+    expect(redact('OPENAI_API_KEY="super-secret-value"')).toBe('OPENAI_API_KEY="[已隐藏]"');
+    expect(redact("token: 'abcdefghijk'")).toBe("token: '[已隐藏]'");
+    expect(redact("password='hello world'")).toBe("password='[已隐藏]'");
+    expect(redact('OPENAI_API_KEY="[已隐藏]"')).toBe('OPENAI_API_KEY="[已隐藏]"');
+    expect(redact("export SECRET=hunter2")).toBe("export SECRET=[已隐藏]");
   });
 
   it("隐藏 PEM 和 JSON 密钥字段", () => {

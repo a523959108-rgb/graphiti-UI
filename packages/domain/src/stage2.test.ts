@@ -10,7 +10,7 @@ import { isFactActive } from "./temporal.js";
 
 describe("工具白名单", () => {
   it("拒绝清空和删除", () => {
-    for (const name of ["clear_graph", "delete_episode", "delete_entity_edge"]) {
+    for (const name of ["clear_graph", "delete_episode", "delete_entity_edge", "read_cypher", "query_cypher"]) {
       expect(() => assertAllowedTool(name)).toThrow(ToolDeniedError);
     }
     expect(assertAllowedTool("add_memory")).toBe("add_memory");
@@ -30,6 +30,12 @@ describe("设置", () => {
     expect(settings.groupId).toBe("main");
     expect(settings.mode).toBe("live");
   });
+
+  it("拒绝把密钥写进启动命令或分组", () => {
+    expect(() => parseSettings({ startCommand: ["env", "OPENAI_API_KEY=sk-test-secret"] })).toThrow(/密钥/);
+    expect(() => parseSettings({ groupId: "sk-test-secret" })).toThrow(/密钥/);
+    expect(() => parseSettings({ mcpUrl: "http://127.0.0.1:8765/mcp/?api_key=supersecret" })).toThrow(/密钥/);
+  });
 });
 
 describe("MCP 解析", () => {
@@ -41,6 +47,27 @@ describe("MCP 解析", () => {
     ].join("\n");
     const message = parseSseMessage(body);
     expect(unwrapToolResult(message)).toEqual({ message: "ok", facts: [] });
+  });
+
+  it("把工具结果里的 error 字段当成失败，并脱敏", () => {
+    expect(() =>
+      unwrapToolResult({
+        result: { structuredContent: { error: "OPENAI_API_KEY=sk-test-secret" } },
+      }),
+    ).toThrow(/已隐藏/);
+    let thrown: unknown;
+    try {
+      unwrapToolResult({
+        result: {
+          content: [{ type: "text", text: JSON.stringify({ error: 'token: "abcdefghijk"' }) }],
+        },
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toContain("已隐藏");
+    expect((thrown as Error).message).not.toContain("abcdefghijk");
   });
 
   it("丢掉事实里的嵌入", () => {
@@ -90,6 +117,11 @@ describe("事实是否成立", () => {
   it("未来的 invalid_at 仍然有效，即使调用方另外持有 expired_at", () => {
     expect(isFactActive("2027-11-30T04:00:00.000Z", now)).toBe(true);
     expect(isFactActive(null, now)).toBe(true);
+    expect(isFactActive("", now)).toBe(true);
+    expect(isFactActive("   ", now)).toBe(true);
+    expect(isFactActive("not-a-date", now)).toBe(true);
     expect(isFactActive("2026-11-29T04:00:00.000Z", now)).toBe(false);
+    expect(isFactActive(now.toISOString(), now)).toBe(false);
+    expect(isFactActive(new Date(now.getTime() + 1).toISOString(), now)).toBe(true);
   });
 });

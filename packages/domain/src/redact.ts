@@ -3,8 +3,12 @@ const AUTH_SCHEME = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 const SK_TOKEN = /\b(?:sk|rk)-[A-Za-z0-9_-]{6,}\b/g;
 const JSON_SECRET =
   /("(?:[^"\\]|\\.)*(?:api[_-]?key|apikey|secret|token|password|credential|authorization)(?:[^"\\]|\\.)*")(\s*:\s*)"(?:[^"\\]|\\.)*"/gi;
-const ASSIGNMENT =
-  /\b([A-Za-z_][A-Za-z0-9_.-]*)(\s*[=:]\s*)([^\s,;'"\\]+)/g;
+const SENSITIVE_NAME =
+  "(?:api[_-]?key|apikey|secret|token|password|credential|authorization)";
+const ASSIGNMENT = new RegExp(
+  `\\b((?:[A-Za-z_][A-Za-z0-9_.-]*)?${SENSITIVE_NAME}[A-Za-z0-9_.-]*)(\\s*[=:]\\s*)(?:"((?:[^"\\\\]|\\\\.)*)"|'((?:[^'\\\\]|\\\\.)*)'|([^\\s,;'"\\\\]+))`,
+  "gi",
+);
 
 const SENSITIVE_KEY =
   /(api[_-]?key|apikey|secret|token|password|credential|authorization)/i;
@@ -13,11 +17,24 @@ const SENSITIVE_FIELD =
   /(embedding|api[_-]?key|apikey|secret|token|password|credential|authorization)/i;
 
 function redactAssignments(input: string): string {
-  return input.replace(ASSIGNMENT, (full, key: string, sep: string, value: string) => {
-    if (!SENSITIVE_KEY.test(key)) return full;
-    if (value === "[已隐藏]" || /^(bearer|basic)$/i.test(value)) return full;
-    return `${key}${sep}[已隐藏]`;
-  });
+  return input.replace(
+    ASSIGNMENT,
+    (
+      full,
+      key: string,
+      sep: string,
+      doubleQuoted: string | undefined,
+      singleQuoted: string | undefined,
+      bare: string | undefined,
+    ) => {
+      if (!SENSITIVE_KEY.test(key)) return full;
+      const value = doubleQuoted ?? singleQuoted ?? bare ?? "";
+      if (value === "[已隐藏]" || /^(bearer|basic)$/i.test(value)) return full;
+      if (doubleQuoted !== undefined) return `${key}${sep}"[已隐藏]"`;
+      if (singleQuoted !== undefined) return `${key}${sep}'[已隐藏]'`;
+      return `${key}${sep}[已隐藏]`;
+    },
+  );
 }
 
 /** 抹掉密钥、令牌和 PEM。普通句子里的等号保持原样。 */

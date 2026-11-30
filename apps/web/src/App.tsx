@@ -22,7 +22,12 @@ export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<StatusReport | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [graphIntent, setGraphIntent] = useState<{ query: string; highlight: string | null; nonce: number } | null>(null);
+  const [graphIntent, setGraphIntent] = useState<{
+    query: string;
+    highlight: string | null;
+    groupId: string | null;
+    nonce: number;
+  } | null>(null);
 
   const refreshStatus = useCallback(async () => {
     const [nextSettings, nextStatus] = await Promise.all([
@@ -40,8 +45,8 @@ export function App() {
     });
   }, [refreshStatus]);
 
-  function openGraph(query: string, highlight: string | null) {
-    setGraphIntent({ query, highlight, nonce: Date.now() });
+  function openGraph(query: string, highlight: string | null, groupId?: string) {
+    setGraphIntent({ query, highlight, groupId: groupId ?? null, nonce: Date.now() });
     setPage("graph");
   }
 
@@ -93,7 +98,9 @@ export function App() {
             />
           ) : null}
           {page === "query" ? <QueryPage settings={settings} onOpenGraph={openGraph} /> : null}
-          {page === "write" ? <WritePage settings={settings} onOpenGraph={openGraph} /> : null}
+          {page === "write" ? (
+            <WritePage settings={settings} liveConnected={Boolean(liveUp)} onOpenGraph={openGraph} />
+          ) : null}
           {page === "logs" ? <LogsPage /> : null}
           {page === "graph" ? <GraphPage settings={settings} intent={graphIntent} /> : null}
         </main>

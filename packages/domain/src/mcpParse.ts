@@ -74,20 +74,33 @@ export function unwrapToolResult(message: JsonRpcResponse): unknown {
     const text = result.content?.map((item) => item.text ?? "").join("\n") || "工具返回错误";
     throw new McpCallError(redact(text));
   }
+  let payload: unknown;
   if (result.structuredContent && typeof result.structuredContent === "object") {
-    return stripSensitive(result.structuredContent);
-  }
-  const text = result.content?.find((item) => item.type === "text" && item.text)?.text;
-  if (typeof text === "string") {
-    const trimmed = text.trim();
-    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-      try {
-        return stripSensitive(JSON.parse(trimmed) as unknown);
-      } catch {
+    payload = stripSensitive(result.structuredContent);
+  } else {
+    const text = result.content?.find((item) => item.type === "text" && item.text)?.text;
+    if (typeof text === "string") {
+      const trimmed = text.trim();
+      if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+        try {
+          payload = stripSensitive(JSON.parse(trimmed) as unknown);
+        } catch {
+          return { text: redact(text) };
+        }
+      } else {
         return { text: redact(text) };
       }
+    } else {
+      payload = stripSensitive(result);
     }
-    return { text: redact(text) };
   }
-  return stripSensitive(result);
+  return rejectToolError(payload);
+}
+
+/** Graphiti 失败时常常仍以普通结果返回 `{error}`，不能当成成功。 */
+function rejectToolError(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const error = (value as { error?: unknown }).error;
+  if (typeof error !== "string" || !error.trim()) return value;
+  throw new McpCallError(redact(error));
 }

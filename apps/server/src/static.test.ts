@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -45,7 +45,40 @@ describe("静态界面", () => {
     const health = await app.request("/api/health");
     expect(health.status).toBe(200);
   });
+
+  it("拒绝通过符号链接读到根目录外面", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "graphiti-ui-"));
+    const outside = mkdtempSync(path.join(tmpdir(), "graphiti-ui-outside-"));
+    writeFileSync(path.join(outside, "secret.txt"), "OPENAI_API_KEY=sk-test-secret");
+    symlinkSync(path.join(outside, "secret.txt"), path.join(root, "secret.txt"));
+    expect(resolveStaticFile(root, "/secret.txt").kind).toBe("forbidden");
+  });
 });
+
+describe("界面约束", () => {
+  it("页面源码没有 Cypher 输入，也没有清空全图的调用", () => {
+    const root = path.resolve(import.meta.dirname, "../../web/src");
+    const source = readTree(root);
+    expect(source).toContain("没有只读 Cypher");
+    expect(source).not.toMatch(/<(input|textarea)[^>]*cypher/i);
+    expect(source).not.toMatch(/["'`](?:read_|write_|query_)?cypher["'`]/i);
+    expect(source).not.toMatch(/["'`]clear_graph["'`]/);
+    expect(source).not.toMatch(/<button[^>]*>[^<]*清空/);
+    const desktop = readFileSync(path.resolve(import.meta.dirname, "../../desktop/main.cjs"), "utf8");
+    expect(desktop).toContain('const host = "127.0.0.1"');
+    expect(desktop).not.toContain("0.0.0.0");
+  });
+});
+
+function readTree(dir: string): string {
+  return readdirSync(dir)
+    .flatMap((name) => {
+      const file = path.join(dir, name);
+      if (statSync(file).isDirectory()) return [readTree(file)];
+      return [readFileSync(file, "utf8")];
+    })
+    .join("\n");
+}
 
 describe("pack:mac", () => {
   it("在非 macOS 上失败且不声称生成了 DMG", () => {

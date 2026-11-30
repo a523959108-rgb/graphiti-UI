@@ -85,7 +85,7 @@ export async function collectStatus(deps: StatusDeps): Promise<StatusReport> {
     if (tools.includes("get_status")) {
       try {
         const result = (await deps.mcp.callTool("get_status", {}, 8_000)) as { message?: string; status?: string };
-        const message = typeof result?.message === "string" ? result.message : "已返回";
+        const message = redact(typeof result?.message === "string" ? result.message : "已返回");
         databaseMessage = message;
         health.push(row("status", "get_status", result?.status === "error" ? "fail" : "ok", message));
       } catch (error) {
@@ -121,7 +121,11 @@ export async function collectStatus(deps: StatusDeps): Promise<StatusReport> {
     mcpUrl: settings.mcpUrl,
     groupId: settings.groupId,
     consoleOwnsProcess: owned != null && owned === listener.pid,
-    listener,
+    listener: {
+      listening: listener.listening,
+      pid: listener.pid,
+      command: listener.command ? redact(listener.command) : null,
+    },
     health,
     tools,
     serverName: settings.mode === "sample" ? null : deps.mcp.info().name,

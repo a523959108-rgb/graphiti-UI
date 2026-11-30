@@ -12,6 +12,8 @@ describe("assertLoopbackUrl", () => {
   it("拒绝局域网、用户信息和非 http", () => {
     expect(() => assertLoopbackUrl("http://10.0.0.8:8765/mcp/")).toThrow(LoopbackError);
     expect(() => assertLoopbackUrl("http://0.0.0.0:8765/mcp/")).toThrow(LoopbackError);
+    expect(() => assertLoopbackUrl("http://127.0.0.1.nip.io:8765/mcp/")).toThrow(LoopbackError);
+    expect(() => assertLoopbackUrl("http://[::ffff:127.0.0.1]:8765/mcp/")).toThrow(LoopbackError);
     expect(() => assertLoopbackUrl("http://user:pass@127.0.0.1:8765/mcp/")).toThrow(/用户名/);
     expect(() => assertLoopbackUrl("file:///tmp/graph")).toThrow(LoopbackError);
     expect(() => assertLoopbackUrl("not a url")).toThrow(LoopbackError);
@@ -24,5 +26,7 @@ describe("assertBindHost", () => {
     expect(() => assertBindHost("::1")).not.toThrow();
     expect(() => assertBindHost("0.0.0.0")).toThrow(/回环/);
     expect(() => assertBindHost("localhost")).toThrow(/回环/);
+    expect(() => assertBindHost("::ffff:127.0.0.1")).toThrow(/回环/);
+    expect(() => assertBindHost("10.0.0.8")).toThrow(/回环/);
   });
 });

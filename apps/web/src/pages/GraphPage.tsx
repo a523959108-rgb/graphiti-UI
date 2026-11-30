@@ -8,14 +8,18 @@ import { colorFor, primaryLabel, STATE_LABEL } from "../graph/colors";
 interface GraphIntent {
   query: string;
   highlight: string | null;
+  groupId: string | null;
   nonce: number;
 }
+
+const FULL_NOTICE =
+  "这是搜索结果和最近片段拼出来的子图，不是整张 Relate 图。没有只读 Cypher，也不能为了画全图再开一个数据库进程。";
 
 export function GraphPage({ settings, intent }: { settings: Settings | null; intent: GraphIntent | null }) {
   const [query, setQuery] = useState(intent?.query ?? "");
   const [groupId, setGroupId] = useState(settings?.groupId ?? "main");
   const [subgraph, setSubgraph] = useState<Subgraph | null>(null);
-  const [notice, setNotice] = useState("这是搜索结果和最近片段拼出来的子图，不是整张 Relate 图。");
+  const [notice, setNotice] = useState(FULL_NOTICE);
   const [view, setView] = useState<"2d" | "3d">("2d");
   const [showInactive, setShowInactive] = useState(false);
   const [disabled, setDisabled] = useState<string[]>([]);
@@ -25,24 +29,29 @@ export function GraphPage({ settings, intent }: { settings: Settings | null; int
   const [busy, setBusy] = useState(false);
   const focusRef = useRef<(id: string) => void>(() => undefined);
   const groupRef = useRef(groupId);
+  const requestId = useRef(0);
+  const highlightTimer = useRef(0);
   groupRef.current = groupId;
 
-  async function fetchGraph(nextQuery: string, centerNodeUuid = "") {
+  async function fetchGraph(nextQuery: string, centerNodeUuid = "", nextGroup = groupRef.current) {
     return api<{ subgraph: Subgraph; notice: string }>("/api/graph", {
       method: "POST",
-      body: JSON.stringify({ query: nextQuery, groupId: groupRef.current, centerNodeUuid, limit: 30 }),
+      body: JSON.stringify({ query: nextQuery, groupId: nextGroup, centerNodeUuid, limit: 30 }),
     });
   }
 
   useEffect(() => {
+    const id = ++requestId.current;
     const nextQuery = intent?.query ?? "";
+    const nextGroup = intent?.groupId || settings?.groupId || groupRef.current;
     setQuery(nextQuery);
-    let cancelled = false;
+    groupRef.current = nextGroup;
+    setGroupId(nextGroup);
     setBusy(true);
     setError(null);
-    fetchGraph(nextQuery)
+    fetchGraph(nextQuery, "", nextGroup)
       .then((body) => {
-        if (cancelled) return;
+        if (requestId.current !== id) return;
         setSubgraph(body.subgraph);
         setNotice(body.notice);
         const highlight = intent?.highlight ?? null;
@@ -51,20 +60,26 @@ export function GraphPage({ settings, intent }: { settings: Settings | null; int
         } else if (highlight && body.subgraph.nodes.some((node) => node.id === highlight)) {
           setSelected({ kind: "node", id: highlight });
         }
-        if (highlight) window.setTimeout(() => focusRef.current(highlight), 700);
+        if (highlight) {
+          highlightTimer.current = window.setTimeout(() => {
+            if (requestId.current === id) focusRef.current(highlight);
+          }, 700);
+        }
       })
       .catch((caught: unknown) => {
-        if (!cancelled) setError(caught instanceof Error ? caught.message : "图谱加载失败");
+        if (requestId.current !== id) return;
+        setError(caught instanceof Error ? caught.message : "图谱加载失败");
       })
       .finally(() => {
-        if (!cancelled) setBusy(false);
+        if (requestId.current === id) setBusy(false);
       });
     return () => {
-      cancelled = true;
+      window.clearTimeout(highlightTimer.current);
+      requestId.current += 1;
     };
-    // nonce 是跳转次数。查询词本身存在 intent 里。
+    // nonce 是跳转次数。查询词和分组存在 intent 里。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [intent?.nonce]);
+  }, [intent?.nonce, settings?.groupId]);
 
   const labels = useMemo(() => {
     const found = new Set((subgraph?.nodes ?? []).map((node) => primaryLabel(node.labels)));
@@ -86,30 +101,36 @@ export function GraphPage({ settings, intent }: { settings: Settings | null; int
   const selectedLink = subgraph?.links.find((link) => selected?.kind === "link" && link.id === selected.id) ?? null;
 
   async function reload(nextQuery: string) {
+    const id = ++requestId.current;
     setBusy(true);
     setError(null);
     try {
-      const body = await fetchGraph(nextQuery);
+      const body = await fetchGraph(nextQuery, "", groupRef.current);
+      if (requestId.current !== id) return;
       setSubgraph(body.subgraph);
       setNotice(body.notice);
     } catch (caught) {
+      if (requestId.current !== id) return;
       setError(caught instanceof Error ? caught.message : "图谱加载失败");
     } finally {
-      setBusy(false);
+      if (requestId.current === id) setBusy(false);
     }
   }
 
   async function expand(node: GraphNode) {
+    const id = ++requestId.current;
     setBusy(true);
     setError(null);
     try {
-      const body = await fetchGraph(node.name, node.id);
+      const body = await fetchGraph(node.name, node.id, groupRef.current);
+      if (requestId.current !== id) return;
       setSubgraph((current) => (current ? mergeSubgraphs(current, body.subgraph) : body.subgraph));
       setNotice(`${body.notice} 已把以「${node.name}」为中心的检索并进当前子图。`);
     } catch (caught) {
+      if (requestId.current !== id) return;
       setError(caught instanceof Error ? caught.message : "检索失败");
     } finally {
-      setBusy(false);
+      if (requestId.current === id) setBusy(false);
     }
   }
 

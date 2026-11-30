@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assembleSubgraph, classifyEdge } from "./subgraph.js";
+import { assembleSubgraph, classifyEdge, mergeSubgraphs } from "./subgraph.js";
 import { createSampleSeed } from "./sample.js";
 import type { MemoryFact } from "./types.js";
 
@@ -70,6 +70,65 @@ describe("classifyEdge", () => {
     });
     expect(classifyEdge(edge, [edge], now)).toBe("retracted");
   });
+
+  it("invalid_at 正好等于现在时不再有效", () => {
+    const edge = fact({
+      uuid: "boundary",
+      source_node_uuid: "a",
+      target_node_uuid: "b",
+      invalid_at: now.toISOString(),
+      expired_at: null,
+    });
+    expect(classifyEdge(edge, [edge], now)).toBe("retracted");
+    const still = fact({
+      uuid: "next-ms",
+      source_node_uuid: "a",
+      target_node_uuid: "b",
+      invalid_at: new Date(now.getTime() + 1).toISOString(),
+      expired_at: now.toISOString(),
+    });
+    expect(classifyEdge(still, [still], now)).toBe("active");
+  });
+
+  it("valid_at 与 invalid_at 相同就算已被取代，端点不同则不算", () => {
+    const oldEdge = fact({
+      uuid: "old",
+      source_node_uuid: "a",
+      target_node_uuid: "b",
+      invalid_at: "2026-11-20T00:00:00.000Z",
+    });
+    const sameInstant = fact({
+      uuid: "new",
+      source_node_uuid: "b",
+      target_node_uuid: "a",
+      valid_at: "2026-11-20T00:00:00.000Z",
+    });
+    const otherEndpoints = fact({
+      uuid: "other",
+      source_node_uuid: "a",
+      target_node_uuid: "c",
+      valid_at: "2026-11-21T00:00:00.000Z",
+    });
+    expect(classifyEdge(oldEdge, [oldEdge, sameInstant], now)).toBe("superseded");
+    expect(classifyEdge(oldEdge, [oldEdge, otherEndpoints], now)).toBe("retracted");
+  });
+
+  it("没有 valid_at 时用 created_at 判断是不是替代边", () => {
+    const oldEdge = fact({
+      uuid: "old",
+      source_node_uuid: "a",
+      target_node_uuid: "b",
+      invalid_at: "2026-11-20T00:00:00.000Z",
+    });
+    const newer = fact({
+      uuid: "new",
+      source_node_uuid: "a",
+      target_node_uuid: "b",
+      valid_at: null,
+      created_at: "2026-11-20T00:00:00.000Z",
+    });
+    expect(classifyEdge(oldEdge, [oldEdge, newer], now)).toBe("superseded");
+  });
 });
 
 describe("assembleSubgraph", () => {
@@ -131,4 +190,78 @@ describe("assembleSubgraph", () => {
     expect(graph.links.length).toBeLessThanOrEqual(1);
     expect(graph.nodes.length).toBeLessThanOrEqual(2);
   });
+
+  it("被截掉的替代边不会把留下的边标成已被取代", () => {
+    const oldEdge = fact({
+      uuid: "old",
+      source_node_uuid: "a",
+      target_node_uuid: "b",
+      invalid_at: "2026-11-20T00:00:00.000Z",
+    });
+    const newer = fact({
+      uuid: "new",
+      source_node_uuid: "a",
+      target_node_uuid: "b",
+      valid_at: "2026-11-20T00:00:00.000Z",
+      invalid_at: null,
+    });
+    const graph = assembleSubgraph({
+      nodes: [named("a", "A"), named("b", "B")],
+      facts: [oldEdge, newer],
+      now,
+      limits: { maxEdges: 1, maxNodes: 10 },
+    });
+    expect(graph.links.map((link) => link.id)).toEqual(["old"]);
+    expect(graph.links[0]?.state).toBe("retracted");
+    expect(graph.truncated).toBe(true);
+  });
+
+  it("边上的名称和事实里的密钥会被抹掉", () => {
+    const graph = assembleSubgraph({
+      facts: [
+        fact({
+          uuid: "secret-edge",
+          source_node_uuid: "a",
+          target_node_uuid: "b",
+          name: "api_key=supersecret",
+          fact: "token: abcdefghijk",
+        }),
+      ],
+      now,
+    });
+    expect(graph.links[0]?.name).toBe("api_key=[已隐藏]");
+    expect(graph.links[0]?.fact).toBe("token: [已隐藏]");
+    expect(JSON.stringify(graph)).not.toContain("supersecret");
+    expect(JSON.stringify(graph)).not.toContain("abcdefghijk");
+  });
+
+  it("合并之后，缺名称的端点仍然是占位节点", () => {
+    const first = assembleSubgraph({
+      nodes: [named("known", "已知")],
+      facts: [fact({ uuid: "e1", source_node_uuid: "known", target_node_uuid: "missing-endpoint" })],
+      now,
+    });
+    const merged = mergeSubgraphs(first, { nodes: [], links: [], episodes: [], truncated: false }, now);
+    expect(merged.nodes.find((node) => node.id === "missing-endpoint")?.placeholder).toBe(true);
+  });
+
+  it("样例边的失效时间跟着给定的现在走", () => {
+    const anchor = new Date("2032-05-01T00:00:00.000Z");
+    const seed = createSampleSeed(anchor);
+    const later = new Date(anchor.getTime() + 24 * 60 * 60 * 1000);
+    const graph = assembleSubgraph({ ...seed, now: later });
+    expect(new Set(graph.links.map((link) => link.state))).toEqual(new Set(["active", "superseded", "retracted"]));
+  });
 });
+
+function named(uuid: string, name: string) {
+  return {
+    uuid,
+    name,
+    labels: ["Entity"],
+    created_at: null,
+    summary: null,
+    group_id: "main",
+    attributes: {},
+  };
+}
