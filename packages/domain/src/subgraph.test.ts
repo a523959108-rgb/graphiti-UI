@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { assembleSubgraph, classifyEdge, mergeSubgraphs } from "./subgraph.js";
-import { createSampleSeed } from "./sample.js";
+import {
+  createSampleSeed,
+  SAMPLE_ARCHIVED_EPISODE,
+  SAMPLE_LAB_FACT,
+  SAMPLE_MULTI_FACT,
+  SAMPLE_OLD_EPISODE,
+  SAMPLE_RECENT_EPISODE,
+} from "./sample.js";
 import type { MemoryFact } from "./types.js";
 
 const now = new Date("2026-11-30T04:00:00.000Z");
@@ -43,22 +50,32 @@ describe("classifyEdge", () => {
     expect(classifyEdge(edge, [edge], now)).toBe("active");
   });
 
-  it("同端点有更新的边时记为已被取代", () => {
+  it("同分组、同方向、同关系类型才提示可能被取代", () => {
     const oldEdge = fact({
       uuid: "old",
+      name: "HOLDS",
       source_node_uuid: "a",
       target_node_uuid: "b",
+      group_id: "lab",
       valid_at: "2026-11-01T00:00:00.000Z",
       invalid_at: "2026-11-20T00:00:00.000Z",
     });
     const newer = fact({
       uuid: "new",
-      source_node_uuid: "b",
-      target_node_uuid: "a",
+      name: "HOLDS",
+      source_node_uuid: "a",
+      target_node_uuid: "b",
+      group_id: "lab",
       valid_at: "2026-11-20T00:00:00.000Z",
       invalid_at: null,
     });
+    const reversed = fact({ ...newer, uuid: "reversed", source_node_uuid: "b", target_node_uuid: "a" });
+    const otherName = fact({ ...newer, uuid: "other-name", name: "USES" });
+    const otherGroup = fact({ ...newer, uuid: "other-group", group_id: "main" });
     expect(classifyEdge(oldEdge, [oldEdge, newer], now)).toBe("superseded");
+    expect(classifyEdge(oldEdge, [oldEdge, reversed], now)).toBe("retracted");
+    expect(classifyEdge(oldEdge, [oldEdge, otherName], now)).toBe("retracted");
+    expect(classifyEdge(oldEdge, [oldEdge, otherGroup], now)).toBe("retracted");
   });
 
   it("失效且没有替代边时记为已撤回", () => {
@@ -90,7 +107,7 @@ describe("classifyEdge", () => {
     expect(classifyEdge(still, [still], now)).toBe("active");
   });
 
-  it("valid_at 与 invalid_at 相同就算已被取代，端点不同则不算", () => {
+  it("valid_at 与 invalid_at 相同即可提示可能被取代，方向或端点不同则不算", () => {
     const oldEdge = fact({
       uuid: "old",
       source_node_uuid: "a",
@@ -99,6 +116,12 @@ describe("classifyEdge", () => {
     });
     const sameInstant = fact({
       uuid: "new",
+      source_node_uuid: "a",
+      target_node_uuid: "b",
+      valid_at: "2026-11-20T00:00:00.000Z",
+    });
+    const reversed = fact({
+      uuid: "reversed",
       source_node_uuid: "b",
       target_node_uuid: "a",
       valid_at: "2026-11-20T00:00:00.000Z",
@@ -110,6 +133,7 @@ describe("classifyEdge", () => {
       valid_at: "2026-11-21T00:00:00.000Z",
     });
     expect(classifyEdge(oldEdge, [oldEdge, sameInstant], now)).toBe("superseded");
+    expect(classifyEdge(oldEdge, [oldEdge, reversed], now)).toBe("retracted");
     expect(classifyEdge(oldEdge, [oldEdge, otherEndpoints], now)).toBe("retracted");
   });
 
@@ -139,6 +163,12 @@ describe("assembleSubgraph", () => {
     expect(states).toEqual(new Set(["active", "superseded", "retracted"]));
     expect(JSON.stringify(graph)).not.toContain("fact_embedding");
     expect(JSON.stringify(graph)).not.toContain("name_embedding");
+    const multi = graph.links.find((link) => link.id === SAMPLE_MULTI_FACT);
+    expect(multi?.episodes).toEqual([SAMPLE_RECENT_EPISODE, SAMPLE_OLD_EPISODE, SAMPLE_ARCHIVED_EPISODE]);
+    expect(multi?.temporal).toBe("current");
+    const lab = graph.links.find((link) => link.id === SAMPLE_LAB_FACT);
+    expect(lab?.temporal).toBe("expired");
+    expect(lab?.state).not.toBe("active");
   });
 
   it("缺少端点名称时使用占位节点，并按 uuid 去重", () => {
@@ -191,7 +221,7 @@ describe("assembleSubgraph", () => {
     expect(graph.nodes.length).toBeLessThanOrEqual(2);
   });
 
-  it("被截掉的替代边不会把留下的边标成已被取代", () => {
+  it("被截掉的替代边不会把留下的边标成可能被取代", () => {
     const oldEdge = fact({
       uuid: "old",
       source_node_uuid: "a",

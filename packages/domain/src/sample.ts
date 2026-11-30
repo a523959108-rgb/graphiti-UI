@@ -10,11 +10,22 @@ const RETIRED = "66666666-6666-4666-8666-666666666666";
 
 const EPISODE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
 
+export const SAMPLE_RECENT_EPISODE = EPISODE;
+export const SAMPLE_OLD_EPISODE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10";
+export const SAMPLE_ARCHIVED_EPISODE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa99";
+export const SAMPLE_LAB_GROUP = "lab";
+export const SAMPLE_LAB_NODE = "77777777-7777-4777-8777-777777777771";
+export const SAMPLE_LAB_PEER = "77777777-7777-4777-8777-777777777772";
+export const SAMPLE_LAB_FACT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb9";
+export const SAMPLE_MULTI_FACT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb10";
+export const SAMPLE_OLD_FACT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb11";
+
 function node(
   uuid: string,
   name: string,
   labels: string[],
   summary: string,
+  groupId = "main",
 ): MemoryNode {
   return {
     uuid,
@@ -22,7 +33,7 @@ function node(
     labels,
     created_at: "2026-11-30T02:00:00.000Z",
     summary,
-    group_id: "main",
+    group_id: groupId,
     attributes: {},
   };
 }
@@ -41,6 +52,8 @@ export function createSampleSeed(now = new Date()): {
     node(AGENTS, "本机 Agent", ["Entity"], "和本控制台共用同一分组的本地代理。"),
     node(GROUP, "分组 main", ["Topic"], "默认分组。"),
     node(RETIRED, "清空全图", ["Requirement"], "被明确排除的操作。"),
+    node(SAMPLE_LAB_NODE, "实验室节点", ["Entity"], "非默认分组里的节点。", SAMPLE_LAB_GROUP),
+    node(SAMPLE_LAB_PEER, "实验室对端", ["Object"], "和实验室节点组成一条失效边。", SAMPLE_LAB_GROUP),
   ];
   const facts: MemoryFact[] = [
     {
@@ -127,7 +140,90 @@ export function createSampleSeed(now = new Date()): {
       episodes: [EPISODE],
       attributes: { fact_embedding: [0.2, 0.3], note: "样例不应带出嵌入" },
     },
+    {
+      uuid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb7",
+      name: "HOLDS",
+      fact: "本机控制台曾经把说明记在分组 main 上。",
+      source_node_uuid: CONSOLE,
+      target_node_uuid: GROUP,
+      group_id: "main",
+      created_at: "2026-11-29T03:00:00.000Z",
+      valid_at: "2026-11-29T03:00:00.000Z",
+      invalid_at: "2026-11-30T03:00:00.000Z",
+      expired_at: null,
+      episodes: [EPISODE],
+      attributes: {},
+    },
+    {
+      uuid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb8",
+      name: "HOLDS",
+      fact: "本机控制台现在把说明记在分组 main 上。",
+      source_node_uuid: CONSOLE,
+      target_node_uuid: GROUP,
+      group_id: "main",
+      created_at: "2026-11-30T03:00:00.000Z",
+      valid_at: "2026-11-30T03:00:00.000Z",
+      invalid_at: null,
+      expired_at: null,
+      episodes: [EPISODE],
+      attributes: {},
+    },
+    {
+      uuid: SAMPLE_LAB_FACT,
+      name: "RETIRED_IN_LAB",
+      fact: "实验室分组里一条已经失效的关系。",
+      source_node_uuid: SAMPLE_LAB_NODE,
+      target_node_uuid: SAMPLE_LAB_PEER,
+      group_id: SAMPLE_LAB_GROUP,
+      created_at: "2026-11-20T02:00:00.000Z",
+      valid_at: "2026-11-20T02:00:00.000Z",
+      invalid_at: yesterday,
+      expired_at: null,
+      episodes: [],
+      attributes: {},
+    },
+    {
+      uuid: SAMPLE_OLD_FACT,
+      name: "RECALLS",
+      fact: "早于最近八条的片段仍关联着这条边。",
+      source_node_uuid: CONSOLE,
+      target_node_uuid: AGENTS,
+      group_id: "main",
+      created_at: "2026-11-21T02:00:00.000Z",
+      valid_at: "2026-11-21T02:00:00.000Z",
+      invalid_at: null,
+      expired_at: null,
+      episodes: [SAMPLE_OLD_EPISODE],
+      attributes: {},
+    },
+    {
+      uuid: SAMPLE_MULTI_FACT,
+      name: "CITES",
+      fact: "这条事实有多个来源，其中一条不在可读窗口里。",
+      source_node_uuid: CONSOLE,
+      target_node_uuid: SERVICE,
+      group_id: "main",
+      created_at: "2026-11-30T02:10:00.000Z",
+      valid_at: "2026-11-30T02:10:00.000Z",
+      invalid_at: null,
+      expired_at: null,
+      episodes: [EPISODE, SAMPLE_OLD_EPISODE, SAMPLE_ARCHIVED_EPISODE],
+      attributes: {},
+    },
   ];
+  const olderEpisodes: MemoryEpisode[] = Array.from({ length: 9 }, (_, index) => {
+    const day = 29 - index;
+    const uuid = index === 8 ? SAMPLE_OLD_EPISODE : `aaaaaaaa-aaaa-4aaa-8aaa-${String(index + 2).padStart(12, "a")}`;
+    return {
+      uuid,
+      name: index === 8 ? "更早的片段" : `较早片段 ${index + 1}`,
+      content: index === 8 ? "这是早于最近八条的片段正文。" : `较早的样例片段 ${index + 1}`,
+      created_at: `2026-11-${String(day).padStart(2, "0")}T02:00:00.000Z`,
+      source: "text",
+      source_description: index === 8 ? "超出最近八条" : "样例",
+      group_id: "main",
+    };
+  });
   const episodes: MemoryEpisode[] = [
     {
       uuid: EPISODE,
@@ -138,8 +234,18 @@ export function createSampleSeed(now = new Date()): {
       source_description: "graphiti-console",
       group_id: "main",
     },
+    ...olderEpisodes,
   ];
   return { nodes, facts, episodes };
+}
+
+function episodeTime(episode: MemoryEpisode): number {
+  const time = Date.parse(episode.created_at ?? "");
+  return Number.isNaN(time) ? 0 : time;
+}
+
+function normalizeStoredGroup(groupId: string): string {
+  return groupId.trim();
 }
 
 function hit(query: string, parts: Array<string | null | undefined>): boolean {
@@ -177,7 +283,23 @@ export class SampleMemory {
     const args = buildEpisodeQuery({ groupId, limit });
     return this.episodes
       .filter((episode) => episode.group_id === args.group_ids)
+      .slice()
+      .sort((left, right) => episodeTime(right) - episodeTime(left))
       .slice(0, Number(args.max_episodes));
+  }
+
+  factByUuid(uuid: string, groupId: string): MemoryFact | null {
+    const group = normalizeStoredGroup(groupId);
+    return this.facts.find((fact) => fact.uuid === uuid && fact.group_id === group) ?? null;
+  }
+
+  nodeByUuid(uuid: string, groupId: string): MemoryNode | null {
+    const group = normalizeStoredGroup(groupId);
+    return this.nodes.find((node) => node.uuid === uuid && node.group_id === group) ?? null;
+  }
+
+  episodeByUuid(uuid: string, groupId: string): MemoryEpisode | null {
+    return this.episodesFor(groupId, 30).find((episode) => episode.uuid === uuid) ?? null;
   }
 
   provenance(episodeUuids: string[]): { nodes: MemoryNode[]; edges: MemoryFact[] } {
@@ -231,7 +353,7 @@ export class SampleMemory {
       target_node_uuid: SERVICE,
       group_id: episode.group_id,
       created_at: episode.created_at,
-      valid_at: episode.created_at,
+      valid_at: typeof args.reference_time === "string" ? args.reference_time : episode.created_at,
       invalid_at: null,
       expired_at: null,
       episodes: [episode.uuid],

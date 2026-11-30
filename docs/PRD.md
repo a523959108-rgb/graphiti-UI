@@ -145,6 +145,37 @@ apps/desktop                Electron 主进程与 electron-builder 配置
 
 `add_memory` 成功只表示已进入该进程的队列。抽取、消解、嵌入都在后台。同一 `group_id` 在服务端串行处理。界面文案必须是「已入队」，不能是「已写入图谱并可搜索」。
 
+`POST /api/memory` 的可选字段 `referenceTime` 必须是 ISO-8601。服务端把它原样放进 MCP 的 `reference_time`。空字符串表示不传。无法解析的时间返回 400，并且不会调用 MCP。样例模式下，这个时间成为新事实的 `valid_at`，因此可以立刻看出尚未生效、当前有效或已失效。
+
+### 6.7 精确跳转与来源追溯
+
+页面不直接调 MCP。精确跳转走 `POST /api/graph`，在原有 `query`、`groupId`、`centerNodeUuid`、`limit` 之外可以带：
+
+```json
+{ "focus": { "kind": "fact", "uuid": "……" } }
+```
+
+`kind` 是 `fact`、`node` 或 `episode`。服务端仍用请求里的 `groupId`，不会改去默认分组。
+
+- `fact`：搜索没有带回这条边时，再调 `get_entity_edge`。分组对不上就丢弃。响应里的边带完整 `episodes` 来源 UUID，并带 `temporal`。`focus.hiddenByDefault` 为真表示这条边的线型不是 `active`，默认「显示已失效边」会把它藏起来；结果里仍然有它，前端要按 UUID 打开侧栏并单独把它画出来。
+- `node`：搜索和片段溯源都没有这个 UUID 时，样例按分组查找；实时模式在查询词非空时用 `center_node_uuid` 再搜一次。
+- `episode`：除了子图默认的最近 8 条，再按这个 UUID 调用 `get_episode_entities`，把关联节点和边并进当前子图。正文只从 `get_episodes` 的可读窗口里找，最多 30 条。找到了放进 `focus.episode`（含原文、`created_at`、`source_description`）。找不到时 `focus.episode` 为 null，`focus.rangeNote` 说明可读范围，UUID 仍留在请求和相关边的 `episodes` 里。
+
+没有 `focus` 时，响应里的 `focus` 为 null。片段溯源失败仍只记一笔说明，不让整张子图失败。
+
+`POST /api/episodes/trace` 做双向追溯。请求 `{ "groupId", "uuids": ["……"] }`，至少 1 个、最多 40 个 UUID。`get_episode_entities` 按 8 个一批调用。
+
+响应：
+
+- `episodes`：这次能读到正文的片段，字段同 `MemoryEpisode`。
+- `missing`：读不到正文的 UUID，顺序与请求一致，不丢弃。
+- `rangeNote`：当前 MCP 可读范围的说明。
+- `facts`：这些 UUID 关联的事实，每条保留全部来源 `episodes`，并带 `temporal`。
+- `nodes`：这些事实的端点。
+- `provenanceNote`：某一批 `get_episode_entities` 失败时的脱敏说明；成功时为空字符串。
+
+`POST /api/query/facts` 的每条事实同样多一个 `temporal` 字段。事实对象上的 `episodes` 不做截断。
+
 事实对象来自 `EntityEdge.model_dump`，字段至少包括：`uuid`, `name`, `fact`, `source_node_uuid`, `target_node_uuid`, `group_id`, `created_at`, `valid_at`, `invalid_at`, `expired_at`, `episodes`, `attributes`。可能没有端点名称。节点对象是 `NodeResult`：`uuid`, `name`, `labels`, `created_at`, `summary`, `group_id`, `attributes`。片段：`uuid`, `name`, `content`, `created_at`, `source`, `source_description`, `group_id`。
 
 任何键名包含 `embedding`、`api_key`、`apikey`、`token`、`secret`、`password`、`authorization` 的字段，在离开服务端之前删除。
@@ -240,7 +271,7 @@ apps/desktop                Electron 主进程与 electron-builder 配置
 
 查询词为空时只做步骤 2–6，并说明这是最近片段带出来的邻域，不是全图。
 
-从查询页跳转时带上查询词和高亮 uuid，走完整装配。
+从查询页跳转时带上分组、结果类型和 UUID，走 `POST /api/graph` 的 `focus`（见 6.7），不要只把高亮 uuid 交给下一次普通搜索。
 
 ### 8.2 边的三种线型
 
@@ -254,10 +285,22 @@ Graphiti 维护者对字段的定义（v0.32 讨论，PR 2175）是：
 | 状态 | 条件 | 线型 | 默认 |
 | --- | --- | --- | --- |
 | 仍有效 `active` | `invalid_at` 为空，或晚于现在 | 实线 | 显示 |
-| 已被取代 `superseded` | 已失效，且当前子图里存在另一条边，端点相同（无向），其 `valid_at` 或 `created_at` 不早于这条边的 `invalid_at` | 虚线 | 隐藏，可打开 |
-| 已撤回 `retracted` | 已失效，且子图里看不到满足上一条的替代边 | 点线 | 隐藏，可打开 |
+| 可能被取代 `superseded` | 已失效，且**当前已经画出来的子图**里还有另一条边：分组相同、方向相同（起点和终点都不对调）、关系类型 `name` 相同，并且它的 `valid_at`（没有则用 `created_at`）不早于这条边的 `invalid_at` | 虚线 | 隐藏，可打开 |
+| 已撤回 `retracted` | 已失效，且当前子图里没有满足上一条的边 | 点线 | 隐藏，可打开 |
 
-这是子图上的展示启发式，不是数据库里的「撤回」标志。替代边若没被这次搜索返回，一条实际上被取代的边会画成点线。图例和侧栏都要写这句话。
+这只是提示，不是数据库里的「已被取代」或「撤回」标志。反向边、另一分组、另一种关系类型都不算。替代边若没被这次结果留下（搜索没返回，或被节点/边上限截掉），这条边画成点线，不能靠被截掉的边把它标成可能被取代。图例和侧栏要用「可能被取代」，不要写成已经确定被取代。领域模块导出 `EDGE_STATE_LABEL`。
+
+边是否画成失效只看 `invalid_at`。`expired_at` 单独出现不改变线型，也不单独把时间状态标成已失效。
+
+查询结果和图谱边上的 `temporal` 使用同一套规则，文案在 `TEMPORAL_LABEL`：
+
+| `temporal` | 条件 | 文案 |
+| --- | --- | --- |
+| `pending` | `invalid_at` 还没到，且 `valid_at` 晚于现在 | 尚未生效 |
+| `current` | `invalid_at` 为空或晚于现在，且 `valid_at` 为空或不晚于现在 | 当前有效 |
+| `expired` | `invalid_at` 已到或已过 | 已失效 |
+
+`valid_at` 在未来时，线型仍可以是实线（因为还没有 `invalid_at`），时间文案是「尚未生效」。
 
 不要用 `expired_at` 单独决定线型。
 
@@ -363,7 +406,7 @@ Graphiti 维护者对字段的定义（v0.32 讨论，PR 2175）是：
 **验收：**
 
 - [ ] `invalid_at` 在未来且 `expired_at` 已设置 → `active`。
-- [ ] `invalid_at` 在过去且同端点有更新的边 → `superseded`。
+- [ ] `invalid_at` 在过去，且当前子图里有同分组、同方向、同关系类型、时间不早于它的边 → `superseded`（文案「可能被取代」）。反向、异组、异类型或被截掉的边不算。
 - [ ] `invalid_at` 在过去且没有替代边 → `retracted`。
 - [ ] 装配结果里没有 `fact_embedding` / `name_embedding`。
 - [ ] 界面文字说明这不是全图。

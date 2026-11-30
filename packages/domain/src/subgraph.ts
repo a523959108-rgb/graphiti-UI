@@ -1,8 +1,15 @@
-import { isFactActive } from "./temporal.js";
+import { isFactActive, temporalPhase, type TemporalPhase } from "./temporal.js";
 import { redact, stripSensitive } from "./redact.js";
 import type { MemoryEpisode, MemoryFact, MemoryNode } from "./types.js";
 
 export type EdgeVisualState = "active" | "superseded" | "retracted";
+
+/** 线型不变。superseded 只是「可能被取代」的提示，不是数据库里的取代标记。 */
+export const EDGE_STATE_LABEL: Record<EdgeVisualState, string> = {
+  active: "仍有效",
+  superseded: "可能被取代",
+  retracted: "已撤回",
+};
 
 export interface GraphNode {
   id: string;
@@ -28,6 +35,7 @@ export interface GraphLink {
   createdAt: string | null;
   episodes: string[];
   groupId: string;
+  temporal: TemporalPhase;
 }
 
 export interface Subgraph {
@@ -39,17 +47,16 @@ export interface Subgraph {
 
 const DEFAULT_LIMITS = { maxNodes: 80, maxEdges: 120 };
 
-function endpointKey(fact: Pick<MemoryFact, "source_node_uuid" | "target_node_uuid">): string {
-  return [fact.source_node_uuid, fact.target_node_uuid].sort().join("|");
-}
-
 export function classifyEdge(edge: MemoryFact, siblings: MemoryFact[], now: Date): EdgeVisualState {
   if (isFactActive(edge.invalid_at, now)) return "active";
   const invalidAt = Date.parse(edge.invalid_at ?? "");
-  const key = endpointKey(edge);
   const replaced = siblings.some((other) => {
     if (other.uuid === edge.uuid) return false;
-    if (endpointKey(other) !== key) return false;
+    if (!edge.name || other.name !== edge.name) return false;
+    if (other.group_id !== edge.group_id) return false;
+    if (other.source_node_uuid !== edge.source_node_uuid || other.target_node_uuid !== edge.target_node_uuid) {
+      return false;
+    }
     const stamp = Date.parse(other.valid_at ?? other.created_at ?? "");
     if (Number.isNaN(stamp) || Number.isNaN(invalidAt)) return false;
     return stamp >= invalidAt;
@@ -192,10 +199,11 @@ export function assembleSubgraph(input: {
       createdAt: fact.created_at,
       episodes: fact.episodes,
       groupId: fact.group_id,
+      temporal: temporalPhase(fact.valid_at, fact.invalid_at, now),
     });
   }
 
-  // 替代边必须还在这次画出来的子图里。被截掉的边不能把留下的边标成「已被取代」。
+  // 替代提示只看这次真正画出来的边。被截掉的边不能把留下的边标成「可能被取代」。
   for (let index = 0; index < links.length; index += 1) {
     const fact = placedFacts[index];
     const link = links[index];
