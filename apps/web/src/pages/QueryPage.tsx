@@ -5,6 +5,7 @@ import {
   filterFactsAsOf,
   phaseOfFact,
   reviewFactFromMemory,
+  selectEntityTimelineFacts,
   type MemoryEpisode,
   type MemoryFact,
   type MemoryNode,
@@ -24,6 +25,7 @@ import {
 } from "../p2";
 import { CorrectionForm, CorrectionLaunchButton } from "../receipts";
 import type { ReviewHandoff } from "../review/handoff";
+import type { TimelineEntityRef, TimelineHandoff } from "../timeline/handoff";
 import { getTemporalState, TEMPORAL_STATE_LABEL } from "../temporal";
 
 interface LastSearchMeta {
@@ -37,10 +39,12 @@ export function QueryPage({
   settings,
   onOpenGraph,
   onOpenReview,
+  onOpenTimeline,
 }: {
   settings: Settings | null;
   onOpenGraph: (intent: Omit<GraphIntent, "nonce">) => void;
   onOpenReview: (handoff: ReviewHandoff) => void;
+  onOpenTimeline: (handoff: TimelineHandoff) => void;
 }) {
   const [tab, setTab] = useState<QueryTab>("facts");
   const [query, setQuery] = useState("");
@@ -142,6 +146,21 @@ export function QueryPage({
     } finally {
       setMarkingId(null);
     }
+  }
+
+  function openEntityTimeline(entity: TimelineEntityRef) {
+    const knownNames = new Map<string, string>();
+    for (const node of nodes ?? []) knownNames.set(node.uuid, node.name);
+    if (entity.name.trim()) knownNames.set(entity.uuid, entity.name);
+    onOpenTimeline({
+      origin: "query",
+      entity,
+      facts: selectEntityTimelineFacts(
+        (facts ?? []).map((fact) => reviewFactFromMemory(fact, knownNames)),
+        entity.uuid,
+        entity.groupId,
+      ),
+    });
   }
 
   function handleRerunSaved(saved: SavedQuery) {
@@ -417,6 +436,36 @@ export function QueryPage({
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
+                        title="用这次已加载的事实，包括已失效的关系"
+                        onClick={() =>
+                          openEntityTimeline({
+                            uuid: fact.source_node_uuid,
+                            name: "",
+                            groupId: jumpGroup,
+                            labels: [],
+                          })
+                        }
+                      >
+                        出发实体时间线
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        title="用这次已加载的事实，包括已失效的关系"
+                        onClick={() =>
+                          openEntityTimeline({
+                            uuid: fact.target_node_uuid,
+                            name: "",
+                            groupId: jumpGroup,
+                            labels: [],
+                          })
+                        }
+                      >
+                        目标实体时间线
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
                         disabled={markingId === fact.uuid || !activeMeta}
                         onClick={() => void markExpected(fact)}
                       >
@@ -479,6 +528,21 @@ export function QueryPage({
                       }
                     >
                       在图谱中查看
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      title="用已经加载的事实打开这个实体的时间线，缺的关系再由图谱接口补一次"
+                      onClick={() =>
+                        openEntityTimeline({
+                          uuid: node.uuid,
+                          name: node.name,
+                          groupId: jumpGroup,
+                          labels: node.labels,
+                        })
+                      }
+                    >
+                      查看时间线
                     </button>
                   </div>
                 </article>
