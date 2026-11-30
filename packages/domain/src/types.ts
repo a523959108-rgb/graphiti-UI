@@ -78,7 +78,7 @@ export interface StatusReport {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  mcpUrl: "http://127.0.0.1:8765/mcp/",
+  mcpUrl: "http://127.0.0.1:8765/mcp",
   groupId: "main",
   logFilePath: "",
   startCommand: [],

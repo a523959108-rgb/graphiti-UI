@@ -210,6 +210,7 @@ function SettingsCard({
         <label>
           MCP 地址
           <input value={draft.mcpUrl} onChange={(event) => patch({ mcpUrl: event.target.value })} />
+          <span className="hint">默认 http://127.0.0.1:8765/mcp。已保存的 /mcp/ 会在请求前收成无尾斜杠，不会跟随重定向。</span>
         </label>
         <label>
           默认分组

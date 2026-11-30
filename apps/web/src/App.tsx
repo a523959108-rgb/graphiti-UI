@@ -6,6 +6,7 @@ import { LogsPage } from "./pages/LogsPage";
 import { QueryPage } from "./pages/QueryPage";
 import { StatusPage } from "./pages/StatusPage";
 import { WritePage } from "./pages/WritePage";
+import type { GraphFocusTarget, GraphIntent } from "./navigation";
 
 type Page = "status" | "query" | "write" | "logs" | "graph";
 
@@ -22,12 +23,7 @@ export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<StatusReport | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [graphIntent, setGraphIntent] = useState<{
-    query: string;
-    highlight: string | null;
-    groupId: string | null;
-    nonce: number;
-  } | null>(null);
+  const [graphIntent, setGraphIntent] = useState<GraphIntent | null>(null);
 
   const refreshStatus = useCallback(async () => {
     const [nextSettings, nextStatus] = await Promise.all([
@@ -45,8 +41,8 @@ export function App() {
     });
   }, [refreshStatus]);
 
-  function openGraph(query: string, highlight: string | null, groupId?: string) {
-    setGraphIntent({ query, highlight, groupId: groupId ?? null, nonce: Date.now() });
+  function openGraph(query: string, focus: GraphFocusTarget | null, groupId?: string) {
+    setGraphIntent({ query, focus, groupId: groupId ?? null, nonce: Date.now() });
     setPage("graph");
   }
 

@@ -20,9 +20,3 @@ export function colorFor(labels: string[]): string {
   const label = primaryLabel(labels);
   return LABEL_COLORS[label] ?? "#5e6a78";
 }
-
-export const STATE_LABEL = {
-  active: "仍有效",
-  superseded: "已被取代",
-  retracted: "已撤回",
-} as const;

@@ -34,7 +34,7 @@
 
 | 编号 | 约束 |
 | --- | --- |
-| C1 | 只连接已经在跑的 Graphiti MCP。默认端点 `http://127.0.0.1:8765/mcp/`。栈是官方 Graphiti **v0.32.1**，数据库是 **relate-db 1.0.1**。官方 MCP 源码已被打过 Relate 补丁。不要把后端换成 Neo4j 或 FalkorDB，不要在本仓库里再实现一个 Graphiti 服务。 |
+| C1 | 只连接已经在跑的 Graphiti MCP。默认端点 `http://127.0.0.1:8765/mcp`（无尾斜杠）。栈是官方 Graphiti **v0.32.1**，数据库是 **relate-db 1.0.1**。官方 MCP 源码已被打过 Relate 补丁。不要把后端换成 Neo4j 或 FalkorDB，不要在本仓库里再实现一个 Graphiti 服务。 |
 | C2 | Relate 对每个数据库文件只允许一个写入进程。本控制台禁止打开图文件，禁止 `import` relate/kuzu 驱动，禁止再拉起一个 `graphiti` / `graphiti_mcp` 进程去碰同一文件。写入只通过现有 MCP 的 `add_memory`。 |
 | C3 | 控制台自己的 HTTP 只绑定 `127.0.0.1` 或 `::1`。拒绝 `0.0.0.0`、公网地址和任何非回环的 MCP URL。不要做内网穿透，不要把 UI 或 Graphiti 暴露到公网。 |
 | C4 | 不做 Cypher 输入框。MCP 没有安全的只读 Cypher 工具；再开一个查询进程会撞上单写入者规则。官方 `get_status` 内部可能自己跑一条计数查询，那是已经持有连接的那个进程的事。本控制台只调用工具，不新开数据库会话。若 `get_status` 在 Relate 补丁上失败，记下失败，改用 `/health`、`initialize` 和一次只读 `get_episodes` 作为健康信号。 |
@@ -89,7 +89,7 @@ DMG 只能在 macOS 上产生（`hdiutil`）。步骤写在阶段 4 的 `docs/PA
 Hono 本机 API（白名单、脱敏、单写入者守卫）
         │  只访问回环 MCP
         ▼
-已在运行的 Graphiti MCP  127.0.0.1:8765/mcp/
+已在运行的 Graphiti MCP  127.0.0.1:8765/mcp
         │  进程内唯一的 Relate 写入者
         ▼
 relate-db 1.0.1 的图文件
@@ -118,7 +118,7 @@ apps/desktop                Electron 主进程与 electron-builder 配置
 
 页面只调用相对路径 `/api/*`。服务端持有 MCP 会话：
 
-1. `POST /mcp/`，`initialize`，协议版本先试 `2025-03-26`，若服务端拒绝再试 `2024-11-05`。
+1. `POST /mcp`（无尾斜杠），`initialize`，协议版本先试 `2025-03-26`，若服务端拒绝再试 `2024-11-05`。实机上 `POST /mcp/` 返回 307，Location 是无尾斜杠的 `/mcp`。客户端在请求前把路径收成 `/mcp`，并且不跟随重定向。已保存的带尾斜杠地址因此不用重填。
 2. 保存响应头 `mcp-session-id`（没有则按无状态服务器处理）。
 3. 发送通知 `notifications/initialized`。
 4. 后续 `tools/call` 串行，避免把同一个会话打乱。
@@ -206,7 +206,7 @@ apps/desktop                Electron 主进程与 electron-builder 配置
 
 ```json
 {
-  "mcpUrl": "http://127.0.0.1:8765/mcp/",
+  "mcpUrl": "http://127.0.0.1:8765/mcp",
   "groupId": "main",
   "logFilePath": "",
   "startCommand": [],
@@ -218,6 +218,8 @@ apps/desktop                Electron 主进程与 electron-builder 配置
 ```
 
 校验：`mcpUrl` 必须是回环地址；`logFilePath` 若填写，必须是绝对路径，且文件名不能是 `.env` 或以 `.env` 结尾；`startCommand` 是字符串数组，最多 20 项；`mode` 只能是 `live` 或 `sample`。文件里出现密钥样式的值就拒绝保存。
+
+`mcpUrl` 默认是 `http://127.0.0.1:8765/mcp`。保存成 `.../mcp` 或 `.../mcp/` 都可以；读出和发起 MCP 请求前都会收成无尾斜杠。非回环地址仍然拒绝。不要为了吃下 307 而跟随重定向。
 
 ## 7. 界面
 
@@ -237,11 +239,11 @@ apps/desktop                Electron 主进程与 electron-builder 配置
 
 - 事实和节点：查询词、分组、条数、搜索。空查询不发请求。
 - 片段：不需要查询词，按分组取最近 N 条。
-- 每条结果可以「在图谱中查看」。这会切到图谱页，并用该查询词（片段则用其名称）重新装配子图，同时高亮对应 uuid。
+- 每条结果可以「在图谱中查看」。这会切到图谱页，带上这次的分组、结果类型（`fact` / `node` / `episode`）和 UUID，调用 `POST /api/graph` 的 `focus`。非默认分组不能被改写成默认分组。事实详情列出全部来源 UUID，点开后走 `POST /api/episodes/trace`。
 
 ### 7.3 写入
 
-字段：名称、正文、来源类型（text / json / message）、来源说明、`group_id`。json 来源要能被 `JSON.parse`，否则在提交前拒绝。提交调用 `add_memory`。成功后提示已入队，并提供「用该名称刷新图谱」的入口。样例模式下按钮文案改为「写入样例」。
+字段：名称、正文、来源类型（text / json / message）、来源说明、`group_id`，以及可选的「事件发生时间」（北京时间，对应 `referenceTime`，留空则不传）。json 来源要能被 `JSON.parse`，否则在提交前拒绝。提交调用 `add_memory`。成功后按模式提示已入队或已写入样例，并提供「用该名称刷新图谱」的入口。失败要显示失败，不能显示成已入队。样例模式下按钮文案改为「写入样例」。
 
 ### 7.4 日志
 
@@ -307,7 +309,7 @@ Graphiti 维护者对字段的定义（v0.32 讨论，PR 2175）是：
 ### 8.3 交互
 
 - 2D 与 3D 使用同一份已装配数据。3D 只在切到 3D 时挂载。
-- 点击节点或边打开右侧栏：名称、标签、摘要、时间、事实原文、有效期、相关片段 uuid。相关片段能在本页结果里对上名字时显示名字。
+- 点击节点或边打开右侧栏：名称、标签、摘要、时间、事实原文、有效期、`TEMPORAL_LABEL`，以及全部来源 UUID。能读到的来源点开后显示原文、时间和来源说明；读不到的保留 UUID 并显示 `rangeNote`。从查询跳到一条 `focus.hiddenByDefault` 的边时，即使「显示已失效边」关着，也要打开这条边的侧栏并把它留在图上。
 - 类型筛选来自当前子图里出现的 `labels`，外加一组稳定配色（Entity、Person、Location、Object、Event、Document、Preference、Procedure、Requirement、Topic、Unresolved）。没出现的类型不必占一排禁用框；出现过的都可开关。关掉某类型时，隐藏该类型节点，以及因此失去端点的边。
 - 「显示已失效边」默认关。
 - 搜索框在当前子图里定位名称或事实（不重新请求）。回车或「定位」把相机移到命中节点。这和顶栏的「重新检索」不同，后者才打 MCP。

@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { Settings } from "@graphiti-ui/domain";
-import { api } from "../api";
+import { ApiError, api } from "../api";
+import { beijingLocalToIso } from "../format";
+import type { GraphFocusTarget } from "../navigation";
 
 export function WritePage({
   settings,
@@ -9,7 +11,7 @@ export function WritePage({
 }: {
   settings: Settings | null;
   liveConnected: boolean;
-  onOpenGraph: (query: string, highlight: string | null, groupId?: string) => void;
+  onOpenGraph: (query: string, focus: GraphFocusTarget | null, groupId?: string) => void;
 }) {
   const sample = settings?.mode === "sample";
   const disconnected = !sample && !liveConnected;
@@ -18,6 +20,7 @@ export function WritePage({
   const [source, setSource] = useState("text");
   const [sourceDescription, setSourceDescription] = useState("graphiti-console");
   const [groupId, setGroupId] = useState(settings?.groupId ?? "main");
+  const [occurredAt, setOccurredAt] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -27,12 +30,23 @@ export function WritePage({
     setError(null);
     setMessage(null);
     try {
-      const result = await api<{ message: string }>("/api/memory", {
+      let referenceTime: string | undefined;
+      if (occurredAt.trim()) referenceTime = beijingLocalToIso(occurredAt);
+      const result = await api<{ message?: string; error?: string; queued?: boolean }>("/api/memory", {
         method: "POST",
-        body: JSON.stringify({ name, body, source, sourceDescription, groupId }),
+        body: JSON.stringify({
+          name,
+          body,
+          source,
+          sourceDescription,
+          groupId,
+          ...(referenceTime ? { referenceTime } : {}),
+        }),
       });
+      if (result.error || !result.message) throw new ApiError(result.error || "写入失败");
       setMessage(result.message);
     } catch (caught) {
+      setMessage(null);
       setError(caught instanceof Error ? caught.message : "写入失败");
     } finally {
       setBusy(false);
@@ -45,10 +59,10 @@ export function WritePage({
         <h2>写入</h2>
         <p>
           {sample
-            ? "当前是样例模式。这条记忆只留在本进程内存里。"
+            ? "当前是样例模式。这条记忆只留在本进程内存里。填写事件发生时间后，它会成为新事实的生效时间。"
             : disconnected
               ? "实时模式还没有连上 Graphiti。写入已禁用，不会把这条记忆改存到样例里。"
-              : "调用已有 MCP 的 add_memory。服务端先入队，再在后台抽取实体和关系，所以不会立刻出现在搜索里。"}
+              : "调用已有 MCP 的 add_memory。服务端先入队，再在后台抽取实体和关系，所以不会立刻出现在搜索里。事件发生时间对应 reference_time。"}
         </p>
       </div>
       <form
@@ -88,7 +102,17 @@ export function WritePage({
             group_id
             <input value={groupId} onChange={(event) => setGroupId(event.target.value)} />
           </label>
+          <label className="span-2">
+            事件发生时间（可选，北京时间）
+            <input
+              aria-label="事件发生时间"
+              type="datetime-local"
+              value={occurredAt}
+              onChange={(event) => setOccurredAt(event.target.value)}
+            />
+          </label>
         </div>
+        <p className="hint">留空则不传 referenceTime。样例模式下，这个时间就是新事实的 valid_at。</p>
         <div className="button-row end">
           <button className="btn" type="submit" disabled={busy || disconnected}>
             {busy ? "提交中" : sample ? "写入样例" : "写入"}

@@ -23,6 +23,17 @@ export function assertLoopbackUrl(raw: string): URL {
   return url;
 }
 
+/**
+ * 实机接受 `POST /mcp`（无尾斜杠）。`POST /mcp/` 会 307 到无尾斜杠。
+ * 调用前收成无尾斜杠，这样不用跟随重定向也能连上。已保存的两种写法等价。
+ * 非回环地址仍由 assertLoopbackUrl 拒绝。
+ */
+export function normalizeMcpUrl(raw: string): string {
+  const url = assertLoopbackUrl(raw.trim());
+  if (url.pathname === "/mcp/") url.pathname = "/mcp";
+  return url.toString();
+}
+
 /** 控制台进程自身的监听地址。比 URL 更严：不接受 localhost 这个名字。 */
 export function assertBindHost(host: string): void {
   const normalized = host.trim().toLowerCase();

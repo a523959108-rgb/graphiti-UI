@@ -169,6 +169,7 @@ describe("assembleSubgraph", () => {
     const lab = graph.links.find((link) => link.id === SAMPLE_LAB_FACT);
     expect(lab?.temporal).toBe("expired");
     expect(lab?.state).not.toBe("active");
+    expect(new Set(graph.links.map((link) => link.temporal))).toEqual(new Set(["pending", "current", "expired"]));
   });
 
   it("缺少端点名称时使用占位节点，并按 uuid 去重", () => {

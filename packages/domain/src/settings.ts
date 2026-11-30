@@ -1,5 +1,5 @@
 import { SettingsError } from "./errors.js";
-import { assertLoopbackUrl } from "./loopback.js";
+import { normalizeMcpUrl } from "./loopback.js";
 import { redact } from "./redact.js";
 import { DEFAULT_SETTINGS, type Settings } from "./types.js";
 
@@ -40,14 +40,14 @@ export function parseSettings(input: unknown): Settings {
   const raw = asRecord(input);
   const mcpUrl = typeof raw.mcpUrl === "string" && raw.mcpUrl.trim() ? raw.mcpUrl.trim() : DEFAULT_SETTINGS.mcpUrl;
   assertClean(mcpUrl, "MCP 地址");
-  let parsed: URL;
+  let canonical: string;
   try {
-    parsed = assertLoopbackUrl(mcpUrl);
+    canonical = normalizeMcpUrl(mcpUrl);
   } catch (error) {
     const message = error instanceof Error ? error.message : "MCP 地址不合法";
     throw new SettingsError(message);
   }
-  assertClean(parsed.toString(), "MCP 地址");
+  assertClean(canonical, "MCP 地址");
 
   const groupId = typeof raw.groupId === "string" && raw.groupId.trim() ? raw.groupId.trim() : DEFAULT_SETTINGS.groupId;
   if (!GROUP_ID.test(groupId)) throw new SettingsError("group_id 只允许字母、数字、点、下划线和短横线");
@@ -80,7 +80,7 @@ export function parseSettings(input: unknown): Settings {
   }
 
   return {
-    mcpUrl: parsed.toString(),
+    mcpUrl: canonical,
     groupId,
     logFilePath,
     startCommand,

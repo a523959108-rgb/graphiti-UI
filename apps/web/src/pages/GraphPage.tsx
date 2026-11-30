@@ -1,15 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { mergeSubgraphs, type GraphLink, type GraphNode, type Settings, type Subgraph } from "@graphiti-ui/domain";
-import { api } from "../api";
+import {
+  EDGE_STATE_LABEL,
+  TEMPORAL_LABEL,
+  mergeSubgraphs,
+  type GraphLink,
+  type GraphNode,
+  type MemoryEpisode,
+  type Settings,
+  type Subgraph,
+} from "@graphiti-ui/domain";
+import { ApiError, api } from "../api";
+import { EpisodeSources } from "../EpisodeSources";
 import { formatBeijing } from "../format";
 import { GraphCanvas } from "../graph/GraphCanvas";
-import { colorFor, primaryLabel, STATE_LABEL } from "../graph/colors";
+import { colorFor, primaryLabel } from "../graph/colors";
+import type { GraphFocusTarget, GraphIntent } from "../navigation";
 
-interface GraphIntent {
-  query: string;
-  highlight: string | null;
-  groupId: string | null;
-  nonce: number;
+interface GraphFocusResult {
+  kind: GraphFocusTarget["kind"];
+  uuid: string;
+  groupId: string;
+  found: boolean;
+  hiddenByDefault: boolean;
+  episode: MemoryEpisode | null;
+  rangeNote: string | null;
+}
+
+interface GraphResponse {
+  subgraph?: Subgraph;
+  notice?: string;
+  focus?: GraphFocusResult | null;
+  error?: string;
 }
 
 const FULL_NOTICE =
@@ -24,6 +45,8 @@ export function GraphPage({ settings, intent }: { settings: Settings | null; int
   const [showInactive, setShowInactive] = useState(false);
   const [disabled, setDisabled] = useState<string[]>([]);
   const [selected, setSelected] = useState<{ kind: "node" | "link"; id: string } | null>(null);
+  const [pinnedLinkId, setPinnedLinkId] = useState<string | null>(null);
+  const [episodeFocus, setEpisodeFocus] = useState<GraphFocusResult | null>(null);
   const [locate, setLocate] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,38 +56,83 @@ export function GraphPage({ settings, intent }: { settings: Settings | null; int
   const highlightTimer = useRef(0);
   groupRef.current = groupId;
 
-  async function fetchGraph(nextQuery: string, centerNodeUuid = "", nextGroup = groupRef.current) {
-    return api<{ subgraph: Subgraph; notice: string }>("/api/graph", {
+  async function fetchGraph(
+    nextQuery: string,
+    centerNodeUuid = "",
+    nextGroup = groupRef.current,
+    focus: GraphFocusTarget | null = null,
+  ) {
+    const body = await api<GraphResponse>("/api/graph", {
       method: "POST",
-      body: JSON.stringify({ query: nextQuery, groupId: nextGroup, centerNodeUuid, limit: 30 }),
+      body: JSON.stringify({
+        query: nextQuery,
+        groupId: nextGroup,
+        centerNodeUuid,
+        limit: 30,
+        ...(focus ? { focus } : {}),
+      }),
     });
+    if (body.error || !body.subgraph) throw new ApiError(body.error || "图谱加载失败");
+    return {
+      subgraph: body.subgraph,
+      notice: body.notice || FULL_NOTICE,
+      focus: body.focus ?? null,
+    };
+  }
+
+  function rememberFocus(loaded: { subgraph: Subgraph; focus: GraphFocusResult | null }, token: number) {
+    const focus = loaded.focus;
+    const hidden = Boolean(focus?.kind === "fact" && focus.found && focus.hiddenByDefault);
+    setPinnedLinkId(hidden ? focus?.uuid ?? null : null);
+    if (focus?.kind === "fact" && focus.found) {
+      setSelected({ kind: "link", id: focus.uuid });
+      setEpisodeFocus(null);
+      const link = loaded.subgraph.links.find((item) => item.id === focus.uuid);
+      scheduleFocus(link?.source ?? null, token);
+      return;
+    }
+    if (focus?.kind === "node" && focus.found) {
+      setSelected({ kind: "node", id: focus.uuid });
+      setEpisodeFocus(null);
+      scheduleFocus(focus.uuid, token);
+      return;
+    }
+    if (focus?.kind === "episode") {
+      setSelected(null);
+      setEpisodeFocus(focus);
+      const link = loaded.subgraph.links.find((item) => item.episodes.includes(focus.uuid));
+      scheduleFocus(link?.source ?? null, token);
+      return;
+    }
+    setSelected(null);
+    setEpisodeFocus(null);
+  }
+
+  function scheduleFocus(id: string | null, token: number) {
+    if (!id) return;
+    highlightTimer.current = window.setTimeout(() => {
+      if (requestId.current === token) focusRef.current(id);
+    }, 700);
   }
 
   useEffect(() => {
     const id = ++requestId.current;
     const nextQuery = intent?.query ?? "";
     const nextGroup = intent?.groupId || settings?.groupId || groupRef.current;
+    const nextFocus = intent?.focus ?? null;
     setQuery(nextQuery);
     groupRef.current = nextGroup;
     setGroupId(nextGroup);
     setBusy(true);
     setError(null);
-    fetchGraph(nextQuery, "", nextGroup)
+    // 带 focus 时不把整句事实再拿去搜索。否则搜索命中这条边、却没有端点名称，
+    // 服务端就不会按 UUID 把端点补回来，非默认分组会变成两个占位节点。
+    fetchGraph(nextFocus ? "" : nextQuery, "", nextGroup, nextFocus)
       .then((body) => {
         if (requestId.current !== id) return;
         setSubgraph(body.subgraph);
         setNotice(body.notice);
-        const highlight = intent?.highlight ?? null;
-        if (highlight && body.subgraph.links.some((link) => link.id === highlight)) {
-          setSelected({ kind: "link", id: highlight });
-        } else if (highlight && body.subgraph.nodes.some((node) => node.id === highlight)) {
-          setSelected({ kind: "node", id: highlight });
-        }
-        if (highlight) {
-          highlightTimer.current = window.setTimeout(() => {
-            if (requestId.current === id) focusRef.current(highlight);
-          }, 700);
-        }
+        rememberFocus(body, id);
       })
       .catch((caught: unknown) => {
         if (requestId.current !== id) return;
@@ -77,7 +145,7 @@ export function GraphPage({ settings, intent }: { settings: Settings | null; int
       window.clearTimeout(highlightTimer.current);
       requestId.current += 1;
     };
-    // nonce 是跳转次数。查询词和分组存在 intent 里。
+    // nonce 是跳转次数。查询词、分组和 focus 存在 intent 里。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intent?.nonce, settings?.groupId]);
 
@@ -91,11 +159,11 @@ export function GraphPage({ settings, intent }: { settings: Settings | null; int
     const ids = new Set(nodes.map((node) => node.id));
     const links = (subgraph?.links ?? []).filter((link) => {
       if (!ids.has(link.source) || !ids.has(link.target)) return false;
-      if (!showInactive && link.state !== "active") return false;
+      if (!showInactive && link.state !== "active" && link.id !== pinnedLinkId) return false;
       return true;
     });
     return { nodes, links };
-  }, [subgraph, disabled, showInactive]);
+  }, [subgraph, disabled, showInactive, pinnedLinkId]);
 
   const selectedNode = subgraph?.nodes.find((node) => selected?.kind === "node" && node.id === selected.id) ?? null;
   const selectedLink = subgraph?.links.find((link) => selected?.kind === "link" && link.id === selected.id) ?? null;
@@ -104,8 +172,10 @@ export function GraphPage({ settings, intent }: { settings: Settings | null; int
     const id = ++requestId.current;
     setBusy(true);
     setError(null);
+    setPinnedLinkId(null);
+    setEpisodeFocus(null);
     try {
-      const body = await fetchGraph(nextQuery, "", groupRef.current);
+      const body = await fetchGraph(nextQuery, "", groupRef.current, null);
       if (requestId.current !== id) return;
       setSubgraph(body.subgraph);
       setNotice(body.notice);
@@ -122,7 +192,7 @@ export function GraphPage({ settings, intent }: { settings: Settings | null; int
     setBusy(true);
     setError(null);
     try {
-      const body = await fetchGraph(node.name, node.id, groupRef.current);
+      const body = await fetchGraph(node.name, node.id, groupRef.current, null);
       if (requestId.current !== id) return;
       setSubgraph((current) => (current ? mergeSubgraphs(current, body.subgraph) : body.subgraph));
       setNotice(`${body.notice} 已把以「${node.name}」为中心的检索并进当前子图。`);
@@ -141,10 +211,16 @@ export function GraphPage({ settings, intent }: { settings: Settings | null; int
     const link = subgraph.links.find((item) => item.fact.toLowerCase().includes(needle) || item.name.toLowerCase().includes(needle));
     if (node) {
       setSelected({ kind: "node", id: node.id });
+      setEpisodeFocus(null);
       focusRef.current(node.id);
       return;
     }
-    if (link) setSelected({ kind: "link", id: link.id });
+    if (link) {
+      setSelected({ kind: "link", id: link.id });
+      setEpisodeFocus(null);
+      if (link.state !== "active") setPinnedLinkId(link.id);
+      focusRef.current(link.source);
+    }
   }
 
   return (
@@ -161,7 +237,14 @@ export function GraphPage({ settings, intent }: { settings: Settings | null; int
         }}
       >
         <input aria-label="重新检索" value={query} placeholder="重新检索节点或事实" onChange={(event) => setQuery(event.target.value)} />
-        <input aria-label="分组" value={groupId} onChange={(event) => setGroupId(event.target.value)} />
+        <input
+          aria-label="分组"
+          value={groupId}
+          onChange={(event) => {
+            groupRef.current = event.target.value;
+            setGroupId(event.target.value);
+          }}
+        />
         <button className="btn" type="submit" disabled={busy}>
           {busy ? "检索中" : "重新检索"}
         </button>
@@ -206,9 +289,16 @@ export function GraphPage({ settings, intent }: { settings: Settings | null; int
         </form>
       </div>
       <p className="hint">
-        {subgraph ? `${subgraph.nodes.length} 个节点 · ${subgraph.links.length} 条边 · 图上显示 ${visible.nodes.length} / ${visible.links.length}` : "正在装配子图"}
-        。实线是仍有效，虚线是子图里看得到替代的失效边，点线是失效但这次结果里没有替代边。替代边若没被这次搜索返回，虚线会画成点线。
+        {subgraph
+          ? `${subgraph.nodes.length} 个节点 · ${subgraph.links.length} 条边 · 图上显示 ${visible.nodes.length} / ${visible.links.length}`
+          : error
+            ? "这次没有装配出子图。"
+            : "正在装配子图"}
+        。实线是仍有效，虚线是这次子图里看得到替代关系的失效边，点线是失效但没有看到替代边。时间状态另看「尚未生效 / 当前有效 / 已失效」，尚未生效的边仍是实线。
       </p>
+      {pinnedLinkId && !showInactive ? (
+        <p className="hint">目标边默认会被「显示已失效边」藏起来。这次跳转仍按 UUID 把它留在图上，并打开侧栏。</p>
+      ) : null}
       {error ? <div className="banner banner-danger">{error}</div> : null}
       <div className="graph-layout">
         <GraphCanvas
@@ -216,7 +306,10 @@ export function GraphPage({ settings, intent }: { settings: Settings | null; int
           links={visible.links}
           mode={view}
           selectedId={selected?.kind === "node" ? selected.id : null}
-          onSelect={setSelected}
+          onSelect={(next) => {
+            setSelected(next);
+            if (next) setEpisodeFocus(null);
+          }}
           focusRef={focusRef}
         />
         <aside className="side-card">
@@ -231,16 +324,30 @@ export function GraphPage({ settings, intent }: { settings: Settings | null; int
             <LinkCard
               link={selectedLink}
               nodes={subgraph?.nodes ?? []}
-              episodes={subgraph?.episodes ?? []}
-              onOpenNode={(id) => setSelected({ kind: "node", id })}
+              pinned={selectedLink.id === pinnedLinkId}
+              onOpenNode={(id) => {
+                setSelected({ kind: "node", id });
+                setEpisodeFocus(null);
+              }}
             />
+          ) : episodeFocus ? (
+            <EpisodeCard focus={episodeFocus} />
           ) : (
             <p className="hint">点击节点或边查看详情。</p>
           )}
           <ul className="legend">
-            <li><span className="legend-line solid" />仍有效</li>
-            <li><span className="legend-line dashed" />已被取代</li>
-            <li><span className="legend-line dotted" />已撤回</li>
+            <li>
+              <span className="legend-line solid" />
+              {EDGE_STATE_LABEL.active}
+            </li>
+            <li>
+              <span className="legend-line dashed" />
+              {EDGE_STATE_LABEL.superseded}
+            </li>
+            <li>
+              <span className="legend-line dotted" />
+              {EDGE_STATE_LABEL.retracted}
+            </li>
           </ul>
         </aside>
       </div>
@@ -265,7 +372,10 @@ function NodeCard({
   return (
     <div>
       <h3>{node.name}</h3>
-      <p className="meta">{node.labels.join(" · ")}{node.placeholder ? " · 名称未返回" : ""}</p>
+      <p className="meta">
+        {node.labels.join(" · ")}
+        {node.placeholder ? " · 名称未返回" : ""}
+      </p>
       {node.summary ? <p>{node.summary}</p> : null}
       <p className="meta">创建于 {formatBeijing(node.createdAt)}</p>
       <p className="mono">{node.id}</p>
@@ -289,23 +399,24 @@ function NodeCard({
 function LinkCard({
   link,
   nodes,
-  episodes,
+  pinned,
   onOpenNode,
 }: {
   link: GraphLink;
   nodes: GraphNode[];
-  episodes: Subgraph["episodes"];
+  pinned: boolean;
   onOpenNode: (id: string) => void;
 }) {
   const source = nodes.find((node) => node.id === link.source);
   const target = nodes.find((node) => node.id === link.target);
-  const related = episodes.filter((episode) => link.episodes.includes(episode.uuid));
   return (
     <div>
       <h3>{link.fact}</h3>
       <p className="meta">
-        关系 {link.name} · {STATE_LABEL[link.state]}
+        关系 {link.name} · {EDGE_STATE_LABEL[link.state]} ·{" "}
+        <span className={`temporal temporal-${link.temporal}`}>{TEMPORAL_LABEL[link.temporal]}</span>
       </p>
+      {pinned ? <p className="meta">默认筛选会藏起这条边。侧栏仍按它的 UUID 打开。</p> : null}
       <p>
         <button type="button" className="text-button" onClick={() => onOpenNode(link.source)}>
           {source?.name ?? link.source}
@@ -315,18 +426,31 @@ function LinkCard({
           {target?.name ?? link.target}
         </button>
       </p>
-      <p className="meta">有效自 {formatBeijing(link.validAt)} · 失效于 {formatBeijing(link.invalidAt)}</p>
+      <p className="meta">
+        有效自 {formatBeijing(link.validAt)} · 失效于 {formatBeijing(link.invalidAt)}
+      </p>
       <p className="mono">{link.id}</p>
-      {related.length > 0 ? (
+      <EpisodeSources groupId={link.groupId} uuids={link.episodes} />
+    </div>
+  );
+}
+
+function EpisodeCard({ focus }: { focus: GraphFocusResult }) {
+  const episode = focus.episode;
+  return (
+    <div>
+      <h3>{episode?.name || "片段"}</h3>
+      <p className="mono">{focus.uuid}</p>
+      {episode ? (
         <>
-          <h4>相关片段</h4>
-          <ul className="quiet-list">
-            {related.map((episode) => (
-              <li key={episode.uuid}>{episode.name}</li>
-            ))}
-          </ul>
+          <p>{episode.content}</p>
+          <p className="meta">
+            时间 {formatBeijing(episode.created_at)} · 来源说明 {episode.source_description || "无"}
+          </p>
         </>
-      ) : null}
+      ) : (
+        <p className="meta">读不到原文。{focus.rangeNote || "当前 MCP 可读范围之外，UUID 已保留。"}</p>
+      )}
     </div>
   );
 }
