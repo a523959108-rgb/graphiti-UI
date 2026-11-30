@@ -17,7 +17,8 @@ export const SELFTEST_SOURCE_ID = "category:selftest-graphiti-memory";
 
 /**
  * 抽查确认过的 source_description，以及主人列出的、可能原样出现的 Agent 名称。
- * 新增真实样本时只加一行，不要在页面里写判断。
+ * 这是默认种子。用户在设置里保存的别名不写回这里，解析时优先于本表。
+ * 新增默认种子时只加一行，不要在页面里写判断。
  * 片段标题（例如「共享记忆导入 1. 人与偏好」或 graphiti-selftest-…）不是来源说明。
  */
 export const SOURCE_RULES: readonly SourceRule[] = [

@@ -27,6 +27,8 @@ import type { LogBuffer } from "./logBuffer.js";
 import { ReceiptStore } from "./receiptStore.js";
 import { mountRetrievalRoutes } from "./retrievalRoutes.js";
 import { RetrievalStore } from "./retrievalStore.js";
+import { mountSourceAliasRoutes } from "./sourceAliasRoutes.js";
+import { SourceAliasStore } from "./sourceAliasStore.js";
 import type { McpClient } from "./mcpClient.js";
 import type { ProcessControl } from "./processControl.js";
 import { mountStatic } from "./static.js";
@@ -42,6 +44,7 @@ export interface AppDeps {
   sample: SampleMemory;
   receipts?: ReceiptStore;
   retrievalTests?: RetrievalStore;
+  sourceAliases?: SourceAliasStore;
   now: () => Date;
   readLogFile: (filePath: string) => Promise<string>;
   staticRoot?: string | null;
@@ -72,6 +75,7 @@ function textField(body: Record<string, unknown>, key: string): string {
 export function createApp(deps: AppDeps): Hono {
   const receipts = deps.receipts ?? new ReceiptStore(null, deps.now);
   const retrievalTests = deps.retrievalTests ?? new RetrievalStore(null, deps.now);
+  const sourceAliases = deps.sourceAliases ?? new SourceAliasStore(null);
   const memoryDeps = { ...deps, receipts };
   const app = new Hono();
 
@@ -201,6 +205,7 @@ export function createApp(deps: AppDeps): Hono {
       sourceId,
       limit,
       callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
+      aliases: sourceAliases.book.list(),
     });
     deps.logs.push("活动流", true, `${groupId} ${feed.items.length} 条`);
     return c.json(stripSensitive({ mode: deps.settings.current.mode, ...feed }));
@@ -216,6 +221,7 @@ export function createApp(deps: AppDeps): Hono {
       sample: deps.sample,
       callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
       now: deps.now(),
+      aliases: sourceAliases.book.list(),
     });
     deps.logs.push("活动流溯源", true, trace.episodeUuid);
     return c.json(stripSensitive({ mode: deps.settings.current.mode, ...trace }));
@@ -227,6 +233,12 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   mountReceiptRoutes(app, memoryDeps);
+  mountSourceAliasRoutes(app, {
+    settings: deps.settings,
+    logs: deps.logs,
+    sourceAliases,
+    callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
+  });
   mountRetrievalRoutes(app, {
     settings: deps.settings,
     logs: deps.logs,

@@ -12,6 +12,7 @@ import {
   type ConsoleMode,
   type MemoryEpisode,
   type SampleMemory,
+  type SourceAlias,
 } from "@graphiti-ui/domain";
 import { traceEpisodes } from "./graphRequest.js";
 
@@ -35,24 +36,32 @@ function windowNote(mode: ConsoleMode): string {
   return "按入库时间从新到旧排列，时间显示为北京时间。实时模式只含该分组最近最多 30 条片段，不是全库时间线。";
 }
 
+export async function loadWindowEpisodes(input: {
+  mode: ConsoleMode;
+  groupId: string;
+  callTool: ToolCaller;
+}): Promise<MemoryEpisode[]> {
+  if (input.mode === "sample") return createActivitySample().episodes;
+  return episodesFrom(
+    await input.callTool("get_episodes", buildEpisodeQuery({ groupId: input.groupId, limit: EPISODE_READ_LIMIT })),
+  );
+}
+
 export async function loadActivity(input: {
   mode: ConsoleMode;
   groupId: string;
   sourceId: string;
   limit: number;
   callTool: ToolCaller;
+  aliases?: readonly SourceAlias[];
 }): Promise<ActivityResponse> {
-  const episodes =
-    input.mode === "sample"
-      ? createActivitySample().episodes
-      : episodesFrom(
-          await input.callTool("get_episodes", buildEpisodeQuery({ groupId: input.groupId, limit: EPISODE_READ_LIMIT })),
-        );
+  const episodes = await loadWindowEpisodes(input);
   const feed = buildActivityFeed({
     episodes,
     groupId: input.groupId,
     sourceId: input.sourceId,
     limit: input.limit,
+    aliases: input.aliases,
   });
   return { ...feed, windowNote: windowNote(input.mode) };
 }
@@ -64,6 +73,7 @@ export async function loadActivityTrace(input: {
   sample: SampleMemory;
   callTool: ToolCaller;
   now: Date;
+  aliases?: readonly SourceAlias[];
 }): Promise<ActivityEpisodeTrace> {
   const episodeUuid = assertEpisodeUuid(input.episodeUuid);
   if (input.mode === "sample") {
@@ -75,6 +85,7 @@ export async function loadActivityTrace(input: {
       nodes: sample.nodes,
       rangeNote: EPISODE_RANGE_NOTE,
       now: input.now,
+      aliases: input.aliases,
     });
   }
   const traced = await traceEpisodes({
@@ -93,6 +104,7 @@ export async function loadActivityTrace(input: {
     rangeNote: traced.rangeNote,
     provenanceNote: traced.provenanceNote,
     now: input.now,
+    aliases: input.aliases,
   });
 }
 

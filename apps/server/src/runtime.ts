@@ -4,6 +4,7 @@ import { SampleMemory, redact } from "@graphiti-ui/domain";
 import { createApp } from "./app.js";
 import { ReceiptStore } from "./receiptStore.js";
 import { RetrievalStore } from "./retrievalStore.js";
+import { SourceAliasStore } from "./sourceAliasStore.js";
 import { fetchTransport, McpClient } from "./mcpClient.js";
 import { probeListener } from "./probe.js";
 import { ProcessControl } from "./processControl.js";
@@ -35,6 +36,8 @@ export async function createRuntime(dataFile?: string | null) {
   await receipts.load();
   const retrievalTests = new RetrievalStore(file ? path.join(path.dirname(file), "retrieval-tests.json") : null);
   await retrievalTests.load();
+  const sourceAliases = new SourceAliasStore(file ? path.join(path.dirname(file), "source-aliases.json") : null);
+  await sourceAliases.load();
   const logs = new LogBuffer();
   const mcp = new McpClient(fetchTransport(fetch), () => settings.current.mcpUrl);
   const app = createApp({
@@ -47,6 +50,7 @@ export async function createRuntime(dataFile?: string | null) {
     sample: new SampleMemory(),
     receipts,
     retrievalTests,
+    sourceAliases,
     now: () => new Date(),
     readLogFile: readLogTail,
     staticRoot: existingDirectory(process.env.GRAPHITI_UI_STATIC),
