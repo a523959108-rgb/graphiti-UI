@@ -22,6 +22,7 @@ import { loadSubgraph } from "./graphRequest.js";
 import type { LogBuffer } from "./logBuffer.js";
 import type { McpClient } from "./mcpClient.js";
 import type { ProcessControl } from "./processControl.js";
+import { mountStatic } from "./static.js";
 import type { SettingsStore } from "./settingsStore.js";
 
 export interface AppDeps {
@@ -34,6 +35,7 @@ export interface AppDeps {
   sample: SampleMemory;
   now: () => Date;
   readLogFile: (filePath: string) => Promise<string>;
+  staticRoot?: string | null;
 }
 
 function failureStatus(error: unknown): 400 | 403 | 502 | 500 {
@@ -230,6 +232,8 @@ export function createApp(deps: AppDeps): Hono {
     deps.logs.push("工具", true, name);
     return c.json({ result: stripSensitive(result) });
   });
+
+  if (deps.staticRoot) mountStatic(app, deps.staticRoot);
 
   return app;
 }

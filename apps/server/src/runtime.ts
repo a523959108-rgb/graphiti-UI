@@ -1,4 +1,5 @@
 import path from "node:path";
+import { existsSync } from "node:fs";
 import { SampleMemory, redact } from "@graphiti-ui/domain";
 import { createApp } from "./app.js";
 import { fetchTransport, McpClient } from "./mcpClient.js";
@@ -39,6 +40,12 @@ export async function createRuntime(dataFile?: string | null) {
     sample: new SampleMemory(),
     now: () => new Date(),
     readLogFile: readLogTail,
+    staticRoot: existingDirectory(process.env.GRAPHITI_UI_STATIC),
   });
   return { app };
+}
+
+function existingDirectory(value: string | undefined): string | null {
+  if (!value) return null;
+  return existsSync(value) ? value : null;
 }
