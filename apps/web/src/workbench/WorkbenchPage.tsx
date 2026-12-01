@@ -1,15 +1,18 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import { temporalPhase, type DispatchRunView, type TaskCitationSnapshot, type TaskDraft, type TaskFactSnapshot } from "@graphiti-ui/domain";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { normalizeGroupId, temporalPhase, type DispatchRunView, type TaskCitationSnapshot, type TaskDraft, type TaskFactSnapshot } from "@graphiti-ui/domain";
 import { api } from "../api";
 import { CitationCheckPanel } from "../citation/CitationCheckPanel";
+import { DecisionLogPage } from "../decisions/DecisionLogPage";
 import { DispatchPage } from "../dispatch/DispatchPage";
 import { HandoffPage } from "../handoff/HandoffPage";
+import { ProjectInbox } from "../project-inbox/ProjectInbox";
 import { TaskPrepPage } from "../tasks/TaskPrepPage";
+import { Feedback } from "../ui";
 import "../tasks/tasks.css";
 import "../handoff/handoff.css";
 import "./workbench.css";
 
-type Step = "prep" | "cite" | "dispatch" | "handoff";
+type Step = "prep" | "cite" | "dispatch" | "handoff" | "decisions" | "inbox";
 
 const DRAFT_KEY = "graphiti-workbench-draft";
 
@@ -23,11 +26,13 @@ export function WorkbenchPage({
   const located = useMemo(() => readLocation(), []);
   const [step, setStep] = useState<Step>(located.step);
   const [draft, setDraft] = useState<TaskDraft | null>(null);
-  const [activeRun, setActiveRun] = useState(() => located.runId ? { id: located.runId, draftId: located.draftId } : null);
+  const [activeRun, setActiveRun] = useState(() => located.step === "handoff" && located.runId ? { id: located.runId, draftId: located.draftId } : null);
   const runId = activeRun?.id;
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const initialDraftId = located.draftId;
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const [selectedDraftId, setSelectedDraftId] = useState(located.draftId);
+  const [dispatchTargetId, setDispatchTargetId] = useState(located.step === "dispatch" ? located.runId : null);
   const stepRef = useRef(step);
   const runRef = useRef(activeRun);
   stepRef.current = step;
@@ -36,19 +41,54 @@ export function WorkbenchPage({
   const remember = useCallback((next: TaskDraft | null) => {
     setDraft(next);
     if (!next) return;
+    setSelectedDraftId(next.id);
+    setDraftError(null);
     sessionStorage.setItem(DRAFT_KEY, next.id);
     if (stepRef.current !== "handoff" && runRef.current && runRef.current.draftId !== next.id) {
       setActiveRun(null);
     }
-    writeLocation(next.id, stepRef.current === "handoff" ? runRef.current?.id ?? null : null);
+    writeLocation(next.id, stepRef.current, stepRef.current === "handoff" ? runRef.current?.id ?? null : null);
   }, []);
+
+  useEffect(() => {
+    if (draft?.id === selectedDraftId || (step !== "decisions" && step !== "inbox") || !selectedDraftId) return;
+    setDraftError(null);
+    let cancelled = false;
+    api<{ drafts: TaskDraft[] }>("/api/task-prep")
+      .then((body) => {
+        if (cancelled) return;
+        const found = body.drafts.find((item) => item.id === selectedDraftId) ?? null;
+        if (found) {
+          remember(found);
+          return;
+        }
+        setDraftError("找不到这份项目草稿。");
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setDraftError(caught instanceof Error ? caught.message : "读不到草稿");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [draft, selectedDraftId, remember, step]);
 
   function openHandoff(nextRun: { id: string; draftId: string | null }) {
     setActiveRun(nextRun);
     setStep("handoff");
     const draftId = nextRun.draftId;
-    if (draftId) sessionStorage.setItem(DRAFT_KEY, draftId);
-    writeLocation(draftId, nextRun.id);
+    if (draftId) {
+      setSelectedDraftId(draftId);
+      sessionStorage.setItem(DRAFT_KEY, draftId);
+    }
+    writeLocation(draftId, "handoff", nextRun.id);
+  }
+
+  function openDispatch(target: { draftId: string; runId: string | null }) {
+    setSelectedDraftId(target.draftId);
+    setDispatchTargetId(target.runId);
+    setStep("dispatch");
+    sessionStorage.setItem(DRAFT_KEY, target.draftId);
+    writeLocation(target.draftId, "dispatch", target.runId);
   }
 
   function chooseStep(next: Step) {
@@ -56,10 +96,15 @@ export function WorkbenchPage({
       if (activeRun) openHandoff(activeRun);
       return;
     }
+    if (next === "dispatch" && selectedDraftId) {
+      openDispatch({ draftId: selectedDraftId, runId: null });
+      return;
+    }
     setStep(next);
-    writeLocation(draft?.id ?? initialDraftId, null);
+    writeLocation(selectedDraftId, next, null);
   }
 
+  const scopedDraft = draft?.id === selectedDraftId ? draft : null;
   const snapshots = useMemo(() => (draft ? citationsOf(draft) : []), [draft]);
   const missingSource = draft?.facts.filter((fact) => fact.episodes.length === 0).length ?? 0;
 
@@ -90,20 +135,26 @@ export function WorkbenchPage({
         <button type="button" className={step === "prep" ? "is-active" : ""} onClick={() => chooseStep("prep")}>
           1. 准备草稿
         </button>
-        <button type="button" className={step === "cite" ? "is-active" : ""} disabled={!draft} onClick={() => chooseStep("cite")}>
+        <button type="button" className={step === "cite" ? "is-active" : ""} disabled={!scopedDraft} onClick={() => chooseStep("cite")}>
           2. 复核引用
         </button>
-        <button type="button" className={step === "dispatch" ? "is-active" : ""} disabled={!draft} onClick={() => chooseStep("dispatch")}>
+        <button type="button" className={step === "dispatch" ? "is-active" : ""} disabled={!selectedDraftId} onClick={() => chooseStep("dispatch")}>
           3. 派单与回写
         </button>
         <button type="button" className={step === "handoff" ? "is-active" : ""} disabled={!runId} onClick={() => chooseStep("handoff")}>
           4. 交接单
         </button>
+        <button type="button" className={step === "decisions" ? "is-active" : ""} disabled={!selectedDraftId} onClick={() => chooseStep("decisions")}>
+          决策日志
+        </button>
+        <button type="button" className={step === "inbox" ? "is-active" : ""} disabled={!selectedDraftId} onClick={() => chooseStep("inbox")}>
+          项目待办
+        </button>
       </div>
       {notice ? <p className="banner banner-green">{notice}</p> : null}
       {error ? <p className="banner banner-danger">{error}</p> : null}
       {step === "prep" ? (
-        <TaskPrepPage embedded initialDraftId={initialDraftId} onActiveDraft={remember} />
+        <TaskPrepPage embedded initialDraftId={selectedDraftId} onActiveDraft={remember} />
       ) : null}
       {step === "cite" && draft ? (
         <section className="card">
@@ -127,18 +178,90 @@ export function WorkbenchPage({
       ) : null}
       {step === "dispatch" ? (
         <DispatchPage
-          preferredDraftId={draft?.id ?? initialDraftId}
+          preferredDraftId={selectedDraftId}
+          preferredRunId={dispatchTargetId}
           onOpenTask={onOpenTask}
+          onSelectDraft={(draftId) => openDispatch({ draftId, runId: null })}
           onActiveRun={(run: DispatchRunView | null) => {
-            if (stepRef.current !== "handoff") setActiveRun(run);
+            if (stepRef.current !== "dispatch") return;
+            setActiveRun(run);
+            if (run) writeLocation(run.draftId, "dispatch", run.id);
           }}
           onOpenHandoff={openHandoff}
           onOpenDiagnostic={onOpenDiagnostic}
         />
       ) : null}
       {step === "handoff" && runId ? <HandoffPage runId={runId} /> : null}
+      {step === "inbox" ? (
+        scopedDraft ? (
+          <ProjectInbox
+            key={scopedDraft.id}
+            projectId={scopedDraft.projectId}
+            groupId={scopedDraft.groupId}
+            onOpenDraft={openDispatch}
+            onOpenRun={openDispatch}
+            onOpenReceipt={({ submissionId }) => onOpenDiagnostic(submissionId)}
+          />
+        ) : <Feedback tone={draftError ? "error" : "loading"} title={draftError ?? "正在读取草稿"} />
+      ) : null}
+      {step === "decisions" ? (
+        <DecisionLogSection
+          draft={scopedDraft}
+          draftError={draftError}
+          onOpenDiagnostic={onOpenDiagnostic}
+          onOpenHandoff={(run, sourceDraftId) => openHandoff({ id: run, draftId: sourceDraftId })}
+        />
+      ) : null}
     </div>
   );
+}
+
+function DecisionLogSection({
+  draft,
+  draftError,
+  onOpenDiagnostic,
+  onOpenHandoff,
+}: {
+  draft: TaskDraft | null;
+  draftError: string | null;
+  onOpenDiagnostic: (submissionId: string) => void;
+  onOpenHandoff: (runId: string, draftId: string | null) => void;
+}) {
+  if (draftError) {
+    return (
+      <Feedback tone="error" title="打不开决策日志">
+        {draftError}
+      </Feedback>
+    );
+  }
+  if (!draft) return <Feedback tone="loading" title="正在读取这份草稿的项目和分组" />;
+  const scopeError = draftScopeError(draft);
+  if (scopeError) {
+    return (
+      <Feedback tone="error" title="这份草稿还不能列出决策">
+        {scopeError}
+      </Feedback>
+    );
+  }
+  return (
+    <DecisionLogPage
+      projectId={draft.projectId.trim()}
+      projectName={draft.projectName}
+      groupId={draft.groupId}
+      onOpenDiagnostic={onOpenDiagnostic}
+      onOpenHandoff={onOpenHandoff}
+    />
+  );
+}
+
+function draftScopeError(draft: TaskDraft): string | null {
+  if (!draft.projectId.trim()) return "这份草稿没有项目编号。同名项目要靠项目编号和分组分开。";
+  try {
+    normalizeGroupId(draft.groupId);
+  } catch (caught) {
+    return caught instanceof Error ? caught.message : "草稿分组不合法";
+  }
+  return null;
 }
 
 function citationsOf(draft: TaskDraft): TaskCitationSnapshot[] {
@@ -184,13 +307,19 @@ function readLocation(): { draftId: string | null; runId: string | null; step: S
   if (parts[2] === "handoff" && parts[3]) {
     return { draftId, runId: decodeURIComponent(parts[3]), step: "handoff" };
   }
+  if (parts[2] === "decisions" || parts[2] === "inbox") return { draftId, runId: null, step: parts[2] };
+  if (parts[2] === "dispatch") {
+    return { draftId, runId: parts[3] ? decodeURIComponent(parts[3]) : null, step: "dispatch" };
+  }
   return { draftId, runId: null, step: "prep" };
 }
 
-function writeLocation(draftId: string | null, runId: string | null): void {
+function writeLocation(draftId: string | null, step: Step, runId: string | null): void {
   const url = new URL(window.location.href);
-  if (draftId && runId) url.hash = `workbench/${draftId}/handoff/${runId}`;
-  else if (runId) url.hash = `workbench/handoff/${runId}`;
+  if (draftId && step === "handoff" && runId) url.hash = `workbench/${draftId}/handoff/${runId}`;
+  else if (step === "handoff" && runId) url.hash = `workbench/handoff/${runId}`;
+  else if (draftId && step === "dispatch" && runId) url.hash = `workbench/${draftId}/dispatch/${runId}`;
+  else if (draftId && (step === "decisions" || step === "inbox" || step === "dispatch")) url.hash = `workbench/${draftId}/${step}`;
   else if (draftId) url.hash = `workbench/${draftId}`;
   else url.hash = "workbench";
   window.history.replaceState(null, "", url);

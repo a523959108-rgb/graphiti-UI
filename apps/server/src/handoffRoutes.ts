@@ -1,15 +1,20 @@
 import type { Hono } from "hono";
 import {
+  HANDOFF_CITATION_DRIFT_EMPTY,
+  HANDOFF_CITATION_DRIFT_SCOPE,
   SettingsError,
   buildHandoffMemoryDraft,
+  dispatchCitationSnapshots,
   handoffRunContext,
   listHandoffSamples,
   presentHandoff,
+  redact,
   stampSourceDescription,
   stripSensitive,
   type RunHandoffSource,
 } from "@graphiti-ui/domain";
 import type { HandoffSheet, PublicReceipt } from "@graphiti-ui/domain";
+import { loadCitationReport } from "./citationRequest.js";
 import type { DispatchStore } from "./dispatchStore.js";
 import type { LogBuffer } from "./logBuffer.js";
 import { submitMemory, type MemoryReceiptDeps } from "./memoryReceipt.js";
@@ -51,6 +56,58 @@ export function mountHandoffRoutes(app: Hono, deps: HandoffRouteDeps): void {
         return c.json({ error: error.message, context: handoffRunContext(resolved) }, 400);
       }
       throw error;
+    }
+  });
+
+  app.post("/api/handoffs/runs/:runId/citation-drift", async (c) => {
+    await readObject(c);
+    const resolved = resolveRun(deps, c.req.param("runId"));
+    if ("status" in resolved) return c.json({ error: resolved.error }, resolved.status);
+    const draft = resolved.collaboration.draft;
+    const snapshots = dispatchCitationSnapshots(draft);
+    const base = {
+      mode: deps.settings.current.mode,
+      queryOnly: true as const,
+      scope: HANDOFF_CITATION_DRIFT_SCOPE,
+      groupId: draft.groupId,
+      draftId: draft.id,
+      handoffId: resolved.collaboration.id,
+      implementationConclusion: resolved.collaboration.implementationConclusion,
+    };
+    if (snapshots.length === 0) {
+      return c.json(
+        stripSensitive({
+          ...base,
+          checkedAt: deps.now().toISOString(),
+          items: [],
+          summary: { current: 0, expired: 0, historical: 0, unverifiable: 0 },
+          emptyReason: HANDOFF_CITATION_DRIFT_EMPTY,
+        }),
+      );
+    }
+    try {
+      const report = await loadCitationReport({
+        mode: deps.settings.current.mode,
+        sample: deps.sample,
+        callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
+        snapshots,
+        now: deps.now(),
+      });
+      const changed = report.items.filter((item) => item.changed).length;
+      deps.logs.push("引用变化", true, `${draft.groupId} ${report.items.length} 条，变化 ${changed} 条`);
+      return c.json(
+        stripSensitive({
+          ...base,
+          checkedAt: report.checkedAt,
+          items: report.items,
+          summary: report.summary,
+          emptyReason: null,
+        }),
+      );
+    } catch (error) {
+      const message = redact(error instanceof Error ? error.message : "这次没有复核成");
+      deps.logs.push("引用变化", false, message);
+      return c.json({ error: "这次没有复核成。可以再查一次。" }, 503);
     }
   });
 

@@ -35,6 +35,7 @@ import type { CodyncStore } from "./codyncStore.js";
 import { collectStatus } from "./collectStatus.js";
 import { loadSubgraph, traceEpisodes } from "./graphRequest.js";
 import { queryFacts } from "./factQuery.js";
+import { mountDecisionLogRoutes } from "./decisionLogRoutes.js";
 import { mountHandoffRoutes } from "./handoffRoutes.js";
 import { HandoffStore } from "./handoffStore.js";
 import { mountReceiptRoutes, submitMemory } from "./memoryReceipt.js";
@@ -42,8 +43,12 @@ import type { LogBuffer } from "./logBuffer.js";
 import { ReceiptStore } from "./receiptStore.js";
 import { mountMemoryReviewRoutes } from "./memoryReviewRoutes.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
+import { mountCandidatesRoutes } from "./candidatesRoutes.js";
+import { CandidatesStore } from "./candidatesStore.js";
 import { mountDispatchRoutes } from "./dispatchRoutes.js";
 import type { DispatchStore } from "./dispatchStore.js";
+import { mountContextPackRoutes } from "./contextPackRoutes.js";
+import { mountProjectInboxRoutes } from "./projectInboxRoutes.js";
 import { mountTaskPrepRoutes } from "./taskPrepRoutes.js";
 import { TaskPrepStore } from "./taskPrepStore.js";
 import { mountRetrievalRoutes } from "./retrievalRoutes.js";
@@ -74,6 +79,7 @@ export interface AppDeps {
   codyncImports?: CodyncStore;
   taskPrep?: TaskPrepStore;
   dispatch?: DispatchStore;
+  candidates?: CandidatesStore;
   /** 和导入页同一个 CodyncCaller。样例或实时由调用方按当前模式选择。 */
   codyncFor?: (mode: "sample" | "live") => CodyncCaller;
   readTaskDrafts?: () => Promise<{ drafts: TaskDraftSnapshot[] | null; gap: string | null }>;
@@ -113,6 +119,7 @@ export function createApp(deps: AppDeps): Hono {
   const sourceAliases = deps.sourceAliases ?? new SourceAliasStore(null);
   const memoryReviews = deps.memoryReviews ?? new MemoryReviewStore(null, deps.now);
   const taskPrep = deps.taskPrep ?? new TaskPrepStore(null, deps.now);
+  const candidates = deps.candidates ?? new CandidatesStore(null, deps.now);
   const memoryDeps = { ...deps, receipts };
   const app = new Hono();
 
@@ -296,6 +303,7 @@ export function createApp(deps: AppDeps): Hono {
 
   mountReceiptRoutes(app, memoryDeps);
   mountHandoffRoutes(app, { ...memoryDeps, handoffs, dispatch: deps.dispatch });
+  mountDecisionLogRoutes(app, { handoffs, receipts, dispatch: deps.dispatch });
   mountSourceAliasRoutes(app, {
     settings: deps.settings,
     logs: deps.logs,
@@ -355,6 +363,14 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   mountTaskPrepRoutes(app, { logs: deps.logs, taskPrep });
+  mountContextPackRoutes(app, {
+    logs: deps.logs,
+    taskPrep,
+    settings: deps.settings,
+    sample: deps.sample,
+    callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
+    now: deps.now,
+  });
   if (deps.dispatch && deps.codyncFor && deps.readTaskDrafts) {
     mountDispatchRoutes(app, {
       ...memoryDeps,
@@ -364,6 +380,15 @@ export function createApp(deps: AppDeps): Hono {
       retrievalTests,
     });
   }
+  if (deps.dispatch) {
+    mountProjectInboxRoutes(app, {
+      dispatch: deps.dispatch,
+      candidates,
+      readDrafts: () => taskPrep.book.listDrafts(),
+      readReceipts: () => receipts.book.list(),
+    });
+  }
+  mountCandidatesRoutes(app, { logs: deps.logs, candidates, dispatch: deps.dispatch });
   mountIntegrationRoutes(app, {
     logs: deps.logs,
     probe: deps.integrationProbe ?? null,

@@ -3,6 +3,28 @@
   gap: var(--space-4);
 }
 
+.handoff-drift {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.handoff-drift-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.handoff-drift-head .ui-section-title {
+  margin-bottom: var(--space-2);
+}
+
+.handoff-drift-detail {
+  display: grid;
+  gap: var(--space-3);
+}
+
 .handoff-origin {
   display: grid;
   gap: var(--space-3);

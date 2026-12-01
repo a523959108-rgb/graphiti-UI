@@ -522,6 +522,19 @@ export type {
   HandoffWrite,
   RunHandoffSource,
 } from "./handoff.js";
+export {
+  HANDOFF_CITATION_DRIFT_EMPTY,
+  HANDOFF_CITATION_DRIFT_SCOPE,
+  HANDOFF_DRIFT_MARK_LABEL,
+  dispatchCitationSnapshots,
+  handoffDriftDifference,
+  handoffDriftMarks,
+  handoffDriftRank,
+  handoffSourceDelta,
+} from "./handoffCitationDrift.js";
+export type { HandoffCitationDriftView, HandoffDriftMark } from "./handoffCitationDrift.js";
+export { collectProjectDecisions } from "./decisionLog.js";
+export type { DecisionLogInput, DecisionTaskRef, ProjectDecision } from "./decisionLog.js";
 export { DEFAULT_SETTINGS } from "./types.js";
 export type {
   ConsoleMode,
@@ -533,3 +546,29 @@ export type {
   Settings,
   StatusReport,
 } from "./types.js";
+export {
+  CANDIDATE_QUEUE_NOTE,
+  CANDIDATE_STATUS_LABEL,
+  CandidateBook,
+  formatCandidateCopy,
+  parseCandidates,
+  presentCandidate,
+  resolveCandidateSource,
+} from "./candidates.js";
+export type {
+  CandidateClaim,
+  CandidateConfirmResult,
+  CandidateRecord,
+  CandidateSource,
+  CandidateStatus,
+  CandidateView,
+} from "./candidates.js";
+export { deriveProjectInbox, filterProjectInbox, PROJECT_INBOX_ACTION_LABEL } from "./projectInbox.js";
+export type {
+  ProjectInboxAction,
+  ProjectInboxDisposition,
+  ProjectInboxDraft,
+  ProjectInboxFilter,
+  ProjectInboxItem,
+  ProjectInboxView,
+} from "./projectInbox.js";

@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DISPATCH_SAMPLE_DRAFT,
   SampleCodyncBoard,
@@ -633,6 +633,295 @@ async function readyForAdopt() {
   await post(env.app, `/api/dispatch/runs/${reviewRun}/wait`);
   return { ...env, handoffId: launchedBody.handoff.id };
 }
+
+describe("派单并发和失败恢复", () => {
+  it("同一 clientRequestId 的确认与重试入口不会同时调用 thread_launch", async () => {
+    const board = new SampleCodyncBoard();
+    const ids: string[] = [];
+    let started = 0;
+    let capabilities = 0;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let file = "";
+    let armed = false;
+    const caller = new CodyncCaller({
+      transport: "sample",
+      invoke: async (name, args) => {
+        if (name === "worker_capabilities") {
+          capabilities += 1;
+          return stripSensitive(board.capabilities());
+        }
+        if (name === "thread_wait") return stripSensitive(board.wait(String(args.botId ?? ""), String(args.taskId ?? "")));
+        if (name === "thread_read") return stripSensitive(board.read(String(args.botId ?? ""), String(args.taskId ?? "")));
+        if (name === "thread_launch") {
+          const id = String(args.clientRequestId ?? "");
+          const saved = await readFile(file, "utf8");
+          if (!saved.includes(id)) throw new Error("超时前没有把 clientRequestId 落盘");
+          if (!armed) {
+            armed = true;
+            const error = new Error("The operation was aborted due to timeout");
+            error.name = "TimeoutError";
+            throw error;
+          }
+          ids.push(id);
+          started += 1;
+          await gate;
+          return stripSensitive(board.launch(args));
+        }
+        throw new ToolDeniedError(name);
+      },
+    });
+    const env = await harness({ caller });
+    file = env.file;
+    const timed = await post(env.app, "/api/dispatch/launch", {
+      draftId: DISPATCH_SAMPLE_DRAFT.id,
+      botId: "bot-cursor",
+      folder: DISPATCH_SAMPLE_DRAFT.folder,
+      approval: "ask",
+      clientRequestId: REQUEST,
+    });
+    expect(timed.status).toBe(504);
+    const timedBody = (await timed.json()) as { run: { id: string; taskId: string | null; clientRequestId: string } };
+    expect(timedBody.run.taskId).toBeNull();
+    expect(timedBody.run.clientRequestId).toBe(REQUEST);
+    expect(started).toBe(0);
+
+    const pending = Promise.all([
+      post(env.app, "/api/dispatch/launch", {
+        draftId: DISPATCH_SAMPLE_DRAFT.id,
+        botId: "bot-cursor",
+        folder: DISPATCH_SAMPLE_DRAFT.folder,
+        approval: "ask",
+        clientRequestId: REQUEST,
+      }),
+      post(env.app, `/api/dispatch/runs/${timedBody.run.id}/launch`),
+    ]);
+    try {
+      await vi.waitFor(() => expect(started).toBe(1));
+      await vi.waitFor(() => expect(capabilities).toBeGreaterThanOrEqual(2));
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(started).toBe(1);
+      expect(ids).toEqual([REQUEST]);
+    } finally {
+      release();
+    }
+    const [again, relaunched] = await pending;
+    expect(again.status).toBe(200);
+    expect(relaunched.status).toBe(200);
+    const againBody = (await again.json()) as { run: { id: string; taskId: string; clientRequestId: string } };
+    const relaunchedBody = (await relaunched.json()) as { run: { id: string; taskId: string; clientRequestId: string } };
+    expect(againBody.run.id).toBe(timedBody.run.id);
+    expect(relaunchedBody.run.id).toBe(timedBody.run.id);
+    expect(againBody.run.taskId).toBe(relaunchedBody.run.taskId);
+    expect(againBody.run.clientRequestId).toBe(REQUEST);
+    expect(board.toJSON().threads).toHaveLength(1);
+
+    const quiet = await Promise.all([
+      post(env.app, "/api/dispatch/launch", {
+        draftId: DISPATCH_SAMPLE_DRAFT.id,
+        botId: "bot-cursor",
+        clientRequestId: REQUEST,
+      }),
+      post(env.app, `/api/dispatch/runs/${timedBody.run.id}/launch`),
+      post(env.app, "/api/dispatch/launch", {
+        draftId: DISPATCH_SAMPLE_DRAFT.id,
+        botId: "bot-cursor",
+        clientRequestId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      }),
+    ]);
+    expect(quiet.map((item) => item.status)).toEqual([200, 200, 200]);
+    expect(started).toBe(1);
+    expect(board.toJSON().threads).toHaveLength(1);
+    for (const response of quiet) {
+      const body = (await response.json()) as { run: { taskId: string; clientRequestId: string } };
+      expect(body.run.taskId).toBe(againBody.run.taskId);
+      expect(body.run.clientRequestId).toBe(REQUEST);
+    }
+  });
+
+  it("并发的两个新编号在未确认前只 launch 一次", async () => {
+    const board = new SampleCodyncBoard();
+    const ids: string[] = [];
+    let started = 0;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const caller = new CodyncCaller({
+      transport: "sample",
+      invoke: async (name, args) => {
+        if (name === "worker_capabilities") return stripSensitive(board.capabilities());
+        if (name === "thread_launch") {
+          ids.push(String(args.clientRequestId ?? ""));
+          started += 1;
+          await gate;
+          return stripSensitive(board.launch(args));
+        }
+        throw new ToolDeniedError(name);
+      },
+    });
+    const env = await harness({ caller });
+    const pending = Promise.all([
+      post(env.app, "/api/dispatch/launch", {
+        draftId: DISPATCH_SAMPLE_DRAFT.id,
+        botId: "bot-cursor",
+        folder: DISPATCH_SAMPLE_DRAFT.folder,
+        approval: "ask",
+        clientRequestId: REQUEST,
+      }),
+      post(env.app, "/api/dispatch/launch", {
+        draftId: DISPATCH_SAMPLE_DRAFT.id,
+        botId: "bot-cursor",
+        folder: DISPATCH_SAMPLE_DRAFT.folder,
+        approval: "auto",
+        clientRequestId: other,
+        fresh: true,
+      }),
+    ]);
+    try {
+      await vi.waitFor(() => expect(started).toBe(1));
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(started).toBe(1);
+      expect(ids).toHaveLength(1);
+    } finally {
+      release();
+    }
+    const [left, right] = await pending;
+    expect(left.status).toBe(200);
+    expect(right.status).toBe(200);
+    const leftBody = (await left.json()) as { run: { id: string; clientRequestId: string; taskId: string; target: { approval: string } } };
+    const rightBody = (await right.json()) as { run: { id: string; clientRequestId: string; taskId: string } };
+    expect(rightBody.run.id).toBe(leftBody.run.id);
+    expect(rightBody.run.taskId).toBe(leftBody.run.taskId);
+    expect(leftBody.run.clientRequestId).toBe(ids[0]);
+    expect(rightBody.run.clientRequestId).toBe(ids[0]);
+    expect(board.toJSON().threads).toHaveLength(1);
+    expect(leftBody.run.target.approval === "ask" || leftBody.run.target.approval === "auto").toBe(true);
+  });
+
+  it("评审超时后重开沿用原来的 pending run，已保存 taskId 只继续跟踪", async () => {
+    const board = new SampleCodyncBoard();
+    const ids: string[] = [];
+    let reviewAttempts = 0;
+    let file = "";
+    const caller = new CodyncCaller({
+      transport: "sample",
+      invoke: async (name, args) => {
+        if (name === "worker_capabilities") return stripSensitive(board.capabilities());
+        if (name === "thread_wait") return stripSensitive(board.wait(String(args.botId ?? ""), String(args.taskId ?? "")));
+        if (name === "thread_read") return stripSensitive(board.read(String(args.botId ?? ""), String(args.taskId ?? "")));
+        if (name === "thread_launch") {
+          const id = String(args.clientRequestId ?? "");
+          ids.push(id);
+          const saved = await readFile(file, "utf8");
+          if (!saved.includes(id)) throw new Error("超时前没有把 clientRequestId 落盘");
+          if (id === REVIEW_REQUEST && reviewAttempts === 0) {
+            reviewAttempts += 1;
+            const error = new Error("The operation was aborted due to timeout");
+            error.name = "TimeoutError";
+            throw error;
+          }
+          return stripSensitive(board.launch(args));
+        }
+        throw new ToolDeniedError(name);
+      },
+    });
+    const env = await harness({ caller });
+    file = env.file;
+    const launched = await post(env.app, "/api/dispatch/launch", {
+      draftId: DISPATCH_SAMPLE_DRAFT.id,
+      botId: "bot-cursor",
+      folder: DISPATCH_SAMPLE_DRAFT.folder,
+      approval: "auto",
+      clientRequestId: REQUEST,
+    });
+    expect(launched.status).toBe(200);
+    const launchedBody = (await launched.json()) as {
+      run: { id: string; taskId: string; target: { approval: string } };
+      handoff: { id: string };
+    };
+    expect(launchedBody.run.target.approval).toBe("auto");
+    await post(env.app, `/api/dispatch/runs/${launchedBody.run.id}/wait`);
+    await post(env.app, `/api/dispatch/runs/${launchedBody.run.id}/wait`);
+    const done = await post(env.app, `/api/dispatch/runs/${launchedBody.run.id}/wait`);
+    expect(done.status).toBe(200);
+
+    const stored = new DispatchStore(env.file, () => NOW);
+    await stored.load();
+    const reopened = createApp({ ...env.deps, dispatch: stored, codyncFor: () => caller });
+    const before = ids.length;
+    const resumed = await post(reopened, "/api/dispatch/launch", {
+      draftId: DISPATCH_SAMPLE_DRAFT.id,
+      botId: "bot-cursor",
+      clientRequestId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    });
+    expect(resumed.status).toBe(200);
+    const resumedBody = (await resumed.json()) as { run: { id: string; taskId: string; clientRequestId: string } };
+    expect(resumedBody.run.id).toBe(launchedBody.run.id);
+    expect(resumedBody.run.taskId).toBe(launchedBody.run.taskId);
+    expect(resumedBody.run.clientRequestId).toBe(REQUEST);
+    expect(ids).toHaveLength(before);
+    const tracked = await post(reopened, `/api/dispatch/runs/${launchedBody.run.id}/wait`);
+    expect(tracked.status).toBe(200);
+    expect(((await tracked.json()) as { run: { taskId: string } }).run.taskId).toBe(launchedBody.run.taskId);
+
+    const timed = await post(reopened, `/api/dispatch/handoffs/${launchedBody.handoff.id}/review`, {
+      botId: "bot-codex",
+      folder: DISPATCH_SAMPLE_DRAFT.folder,
+      approval: "ask",
+      clientRequestId: REVIEW_REQUEST,
+    });
+    expect(timed.status).toBe(504);
+    const timedBody = (await timed.json()) as { run: { id: string; taskId: string | null; clientRequestId: string }; unconfirmed: boolean };
+    expect(timedBody.unconfirmed).toBe(true);
+    expect(timedBody.run.taskId).toBeNull();
+    expect(timedBody.run.clientRequestId).toBe(REVIEW_REQUEST);
+    const persisted = JSON.parse(await readFile(env.file, "utf8")) as { runs: Array<{ id: string; clientRequestId: string; taskId: string | null; status: string }> };
+    const pendingRun = persisted.runs.find((item) => item.id === timedBody.run.id);
+    expect(pendingRun?.status).toBe("launching");
+    expect(pendingRun?.taskId).toBeNull();
+    expect(pendingRun?.clientRequestId).toBe(REVIEW_REQUEST);
+
+    const restored = new DispatchStore(env.file, () => NOW);
+    await restored.load();
+    const recovered = createApp({ ...env.deps, dispatch: restored, codyncFor: () => caller });
+    const other = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const review = await post(recovered, `/api/dispatch/handoffs/${launchedBody.handoff.id}/review`, {
+      botId: "bot-codex",
+      folder: DISPATCH_SAMPLE_DRAFT.folder,
+      approval: "ask",
+      clientRequestId: other,
+    });
+    expect(review.status).toBe(200);
+    const reviewBody = (await review.json()) as { run: { id: string; taskId: string; clientRequestId: string; target: { approval: string } } };
+    expect(reviewBody.run.id).toBe(timedBody.run.id);
+    expect(reviewBody.run.clientRequestId).toBe(REVIEW_REQUEST);
+    expect(reviewBody.run.target.approval).toBe("ask");
+    expect(ids.filter((id) => id === REVIEW_REQUEST)).toEqual([REVIEW_REQUEST, REVIEW_REQUEST]);
+    expect(ids).not.toContain(other);
+    expect(board.toJSON().threads).toHaveLength(2);
+
+    const freshId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    const fresh = await post(recovered, "/api/dispatch/launch", {
+      draftId: DISPATCH_SAMPLE_DRAFT.id,
+      botId: "bot-cursor",
+      folder: DISPATCH_SAMPLE_DRAFT.folder,
+      approval: "auto",
+      clientRequestId: freshId,
+      fresh: true,
+    });
+    expect(fresh.status).toBe(200);
+    const freshBody = (await fresh.json()) as { run: { id: string; taskId: string; clientRequestId: string } };
+    expect(freshBody.run.id).not.toBe(launchedBody.run.id);
+    expect(freshBody.run.clientRequestId).toBe(freshId);
+    expect(freshBody.run.taskId).not.toBe(launchedBody.run.taskId);
+    expect(ids).toContain(freshId);
+    expect(board.toJSON().threads).toHaveLength(3);
+  });
+});
 
 async function sampleSettings(): Promise<SettingsStore> {
   const settings = new SettingsStore(null);

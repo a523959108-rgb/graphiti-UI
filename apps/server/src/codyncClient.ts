@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { assertLoopbackUrl, parseMcpBody, redact, ToolDeniedError } from "@graphiti-ui/domain";
+import { assertLoopbackUrl, isSubmitTimeout, parseMcpBody, redact, ToolDeniedError } from "@graphiti-ui/domain";
 import type { JsonRpcResponse, SampleCodyncBoard } from "@graphiti-ui/domain";
 import { CODYNC_SAMPLE_THREAD_LIST, CODYNC_SAMPLE_THREAD_READ, codyncReadKey } from "@graphiti-ui/domain";
 
@@ -295,7 +295,7 @@ async function stdioCall(
   child.stderr?.on("data", () => undefined);
   child.on("error", () => reader.fail(new CodyncUnavailable()));
   const timer = setTimeout(() => {
-    reader.fail(new CodyncUnavailable());
+    reader.fail(timeoutError());
     safeKill(child);
   }, timeoutMs);
   try {
@@ -318,6 +318,7 @@ async function stdioCall(
     writeFrame(child, toolRequest(requestId, tool, args));
     return rawToolPayload(await reader.wait(requestId));
   } catch (error) {
+    if (tool === "thread_launch" && isSubmitTimeout(error)) throw error;
     if (error instanceof CodyncUnavailable || isToolError(error)) throw error;
     throw new CodyncUnavailable();
   } finally {
@@ -350,7 +351,8 @@ async function httpCall(
         signal: AbortSignal.timeout(timeoutMs),
         redirect: "error",
       });
-    } catch {
+    } catch (error) {
+      if (tool === "thread_launch" && isSubmitTimeout(error)) throw error;
       throw new CodyncUnavailable();
     }
     const nextSession = response.headers.get("mcp-session-id");
@@ -406,6 +408,12 @@ function toolRequest(id: number, name: CodyncTool, args: Record<string, unknown>
 
 function isProtocolMismatch(message: string | undefined): boolean {
   return /protocol version|unsupported protocol/i.test(message ?? "");
+}
+
+function timeoutError(): Error {
+  const error = new Error("The operation was aborted due to timeout");
+  error.name = "TimeoutError";
+  return error;
 }
 
 function isToolError(error: unknown): boolean {
