@@ -173,6 +173,8 @@ export interface DispatchHandoff {
   implementationConclusion: string;
   reviewConclusion: string;
   reviewFailure: string | null;
+  /** 批准写入之前就落盘的提交标识。超时或进程重开后仍用它核对，不再另开一次写入。 */
+  reservedSubmissionId: string | null;
   adopted: AdoptedMemory | null;
   createdAt: string;
   updatedAt: string;
@@ -517,6 +519,7 @@ export class DispatchBook {
       implementationConclusion: "",
       reviewConclusion: "",
       reviewFailure: null,
+      reservedSubmissionId: null,
       adopted: null,
       createdAt: stamp,
       updatedAt: stamp,
@@ -641,6 +644,39 @@ export class DispatchBook {
     return { run: cloneRun(run), handoff: cloneHandoff(handoff) };
   }
 
+  /**
+   * 同一个交接只保留第一次预留的提交标识。
+   * 调用方应先把交接落盘，再去写入；之后无论超时还是重开，都回到这个标识。
+   */
+  reserveSubmission(handoffId: string, submissionId: string): string {
+    const handoff = this.mustHandoff(handoffId);
+    if (handoff.adopted) return handoff.adopted.submissionId;
+    if (handoff.reservedSubmissionId) return handoff.reservedSubmissionId;
+    if (!isSubmissionId(submissionId)) throw new SettingsError("提交标识不合法");
+    handoff.reservedSubmissionId = submissionId.toLowerCase();
+    handoff.updatedAt = this.now().toISOString();
+    return handoff.reservedSubmissionId;
+  }
+
+  resetUnsentAdoption(handoffId: string, submissionId: string, reserved: string | null): void {
+    const handoff = this.mustHandoff(handoffId);
+    if (handoff.adopted?.submissionId !== submissionId) return;
+    handoff.adopted = null;
+    handoff.reservedSubmissionId = reserved;
+  }
+
+  updateAdoption(handoffId: string, submissionId: string, result: Pick<AdoptedMemory,
+    "receiptStatus" | "retrievalCaseId" | "retrievalOutcome" | "factUuid"
+  >): DispatchHandoff {
+    const handoff = this.mustHandoff(handoffId);
+    if (!handoff.adopted || handoff.adopted.submissionId !== submissionId) {
+      throw new SettingsError("回执不属于这次交接");
+    }
+    Object.assign(handoff.adopted, result);
+    handoff.updatedAt = this.now().toISOString();
+    return cloneHandoff(handoff);
+  }
+
   recordAdopted(handoffId: string, adopted: AdoptedMemory): DispatchHandoff {
     const handoff = this.mustHandoff(handoffId);
     if (handoff.adopted) throw new SettingsError("这条交接已经入库");
@@ -655,6 +691,7 @@ export class DispatchBook {
       retrievalOutcome: adopted.retrievalOutcome,
       factUuid: adopted.factUuid ? clean(adopted.factUuid, 80) : null,
     };
+    handoff.reservedSubmissionId = handoff.adopted.submissionId;
     handoff.updatedAt = this.now().toISOString();
     return cloneHandoff(handoff);
   }
@@ -955,10 +992,18 @@ function parseHandoff(value: unknown): DispatchHandoff {
     implementationConclusion: clean(record.implementationConclusion, 4000),
     reviewConclusion: clean(record.reviewConclusion, 4000),
     reviewFailure: record.reviewFailure == null || record.reviewFailure === "" ? null : clean(record.reviewFailure, 300),
+    reservedSubmissionId: parseOptionalSubmission(record.reservedSubmissionId),
     adopted,
     createdAt: requireTime(record.createdAt),
     updatedAt: requireTime(record.updatedAt),
   };
+}
+
+function parseOptionalSubmission(value: unknown): string | null {
+  if (value == null || value === "") return null;
+  const submissionId = text(value).toLowerCase();
+  if (!isSubmissionId(submissionId)) throw new SettingsError("提交标识不合法");
+  return submissionId;
 }
 
 function parseAdopted(value: unknown): AdoptedMemory {
@@ -1174,6 +1219,7 @@ function cloneHandoff(handoff: DispatchHandoff): DispatchHandoff {
     draft: cloneDraft(handoff.draft),
     implementation: handoff.implementation ? { ...handoff.implementation } : null,
     review: handoff.review ? { ...handoff.review } : null,
+    reservedSubmissionId: handoff.reservedSubmissionId,
     adopted: handoff.adopted ? { ...handoff.adopted } : null,
   };
 }

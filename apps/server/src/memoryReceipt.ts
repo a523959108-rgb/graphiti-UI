@@ -9,6 +9,7 @@ import {
   buildCorrectionDraft,
   buildEpisodeQuery,
   classifyWriteError,
+  isSubmissionId,
   presentReceipt,
   redact,
   stampSourceDescription,
@@ -36,9 +37,12 @@ export interface MemoryReceiptDeps {
 export async function submitMemory(
   deps: MemoryReceiptDeps,
   body: Record<string, unknown>,
+  options?: { submissionId?: string },
 ): Promise<{ status: 200 | 504; payload: Record<string, unknown> }> {
   const original = readCorrection(body.correction);
-  const submissionId = crypto.randomUUID();
+  const requested = options?.submissionId?.trim() ?? "";
+  if (requested && !isSubmissionId(requested)) throw new SettingsError("提交标识不合法");
+  const submissionId = requested ? requested.toLowerCase() : crypto.randomUUID();
   const userSource = textField(body, "sourceDescription");
   const input = {
     name: textField(body, "name"),
@@ -68,7 +72,7 @@ export async function submitMemory(
       status: "unconfirmed",
       kind,
       original,
-      mode: "live",
+      mode: deps.settings.current.mode,
     });
     const message = `请求超时，尚未确认是否入队。请使用「${CHECK_SUBMISSION_LABEL}」手动核对，本控制台不会自动重新提交。`;
     deps.logs.push("写入", false, `${args.name} 请求超时，未自动重新提交`);
@@ -76,7 +80,7 @@ export async function submitMemory(
       status: 504,
       payload: {
         error: message,
-        mode: "live",
+        mode: deps.settings.current.mode,
         queued: false,
         unconfirmed: true,
         message,

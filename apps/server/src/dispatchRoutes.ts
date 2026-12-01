@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import {
+  CHECK_SUBMISSION_LABEL,
   DISPATCH_APPROVAL_NOTE,
   DISPATCH_GAP_DIAGNOSTICS,
   DISPATCH_GAP_TASK_PREP,
@@ -24,6 +25,7 @@ import {
   presentReceipt,
   redact,
   stripSensitive,
+  type AdoptedMemory,
   type DispatchHandoff,
   type DispatchRun,
   type DispatchTarget,
@@ -31,6 +33,7 @@ import {
   type TaskDraftSnapshot,
   type WorkerCapabilities,
 } from "@graphiti-ui/domain";
+import { loadCitationReport } from "./citationRequest.js";
 import type { CodyncCaller } from "./codyncClient.js";
 import { CodyncUnavailable } from "./codyncClient.js";
 import type { DispatchStore } from "./dispatchStore.js";
@@ -74,9 +77,20 @@ export function mountDispatchRoutes(app: Hono, deps: DispatchRouteDeps): void {
     return respond(c, () => launch(deps, { ...body, handoffId: c.req.param("id") }, "review"));
   });
 
+  const adoptions = new Map<string, Promise<Awaited<ReturnType<typeof adopt>>>>();
   app.post("/api/dispatch/handoffs/:id/adopt", async (c) => {
+    const id = c.req.param("id");
     const body = await readObject(c);
-    return respond(c, () => adopt(deps, c.req.param("id"), body));
+    return respond(c, async () => {
+      const pending = adoptions.get(id);
+      const attempt = pending ? pending.then(() => adopt(deps, id, body)) : adopt(deps, id, body);
+      adoptions.set(id, attempt);
+      try {
+        return await attempt;
+      } finally {
+        if (adoptions.get(id) === attempt) adoptions.delete(id);
+      }
+    });
   });
 }
 
@@ -124,6 +138,7 @@ async function launch(deps: DispatchRouteDeps, body: Record<string, unknown>, ro
   if (role === "implement") {
     const draft = drafts.find((item) => item.id === textField(body, "draftId"));
     if (!draft) throw new SettingsError("没有这份草稿");
+    await assertDispatchCitations(deps, draft);
     const target = targetFrom(capabilities, body, draft.botId, draft.botName, draft.folder, approval);
     assertLaunchTarget(capabilities, target);
     const opened = deps.dispatch.book.openImplement({ draft, target, clientRequestId });
@@ -132,6 +147,7 @@ async function launch(deps: DispatchRouteDeps, body: Record<string, unknown>, ro
   }
   const handoff = deps.dispatch.book.getHandoff(textField(body, "handoffId"));
   if (!handoff) throw new SettingsError("没有这份交接");
+  await assertDispatchCitations(deps, handoff.draft);
   const target = targetFrom(capabilities, body, "", "", handoff.draft.folder, approval);
   assertLaunchTarget(capabilities, target);
   const opened = deps.dispatch.book.openReview({ handoffId: handoff.id, target, clientRequestId });
@@ -157,6 +173,7 @@ async function relaunch(deps: DispatchRouteDeps, run: DispatchRun) {
   const caller = deps.codyncFor(mode);
   const handoff = deps.dispatch.book.getHandoff(run.handoffId);
   if (!handoff) throw new SettingsError("没有这份交接");
+  if (!run.taskId) await assertDispatchCitations(deps, handoff.draft);
   const message =
     run.role === "review"
       ? buildReviewMessage({
@@ -247,74 +264,150 @@ async function waitRun(deps: DispatchRouteDeps, run: DispatchRun) {
   };
 }
 
-async function adopt(deps: DispatchRouteDeps, handoffId: string, body: Record<string, unknown>) {
+async function adopt(
+  deps: DispatchRouteDeps,
+  handoffId: string,
+  body: Record<string, unknown>,
+): Promise<{ status: 200 | 504; payload: Record<string, unknown> }> {
   const existing = deps.dispatch.book.getHandoff(handoffId);
   if (!existing) throw new SettingsError("没有这份交接");
-  if (!existing.implementation || !existing.implementationConclusion) throw new SettingsError("实现结论还没写进交接单");
-  const reviewRun = existing.reviewRunId ? deps.dispatch.book.getRun(existing.reviewRunId) : null;
-  if (!reviewRun) throw new SettingsError("还没有评审任务");
-  if (reviewRun.status !== "done" && reviewRun.status !== "failed" && reviewRun.status !== "stopped") {
-    throw new SettingsError("评审还没结束");
+  const previous = existing.adopted;
+  if (!previous) {
+    if (!existing.reviewRunId) throw new SettingsError("还没有评审");
+    const reviewRun = deps.dispatch.book.getRun(existing.reviewRunId);
+    if (!reviewRun || !["done", "failed", "stopped"].includes(reviewRun.status)) {
+      throw new SettingsError("评审还没结束");
+    }
   }
-  if (existing.adopted) {
-    const receipt = deps.receipts.book.get(existing.adopted.submissionId);
-    return {
-      status: 200 as const,
-      payload: {
-        duplicate: true,
-        handoff: existing,
-        receipt: receipt ? presentReceipt(receipt) : null,
-        retrieval: existing.adopted,
-      },
-    };
-  }
-  const memory = buildAdoptedMemory({
+  const decision = previous ?? {
     decision: textField(body, "decision"),
     rationale: textField(body, "rationale"),
     scope: textField(body, "scope"),
+  };
+  const memory = buildAdoptedMemory({
+    ...decision,
     implementation: existing.implementation,
     review: existing.review,
   });
-  const submitted = await submitMemory(deps, {
-    name: memory.name,
-    body: memory.body,
-    groupId: existing.draft.groupId,
-    source: "text",
-    sourceDescription: memory.sourceDescription,
-  });
-  const receiptId = receiptIdOf(submitted.payload);
-  if (!receiptId) throw new SettingsError("回执里没有提交标识");
-  let receipt = deps.receipts.book.get(receiptId);
-  if (submitted.status === 200 && receipt) {
-    const episodes = await loadEpisodes(deps, existing.draft.groupId);
-    const checked = await deps.receipts.reconcile(receiptId, episodes);
-    receipt = checked.receipt;
+  const submissionId = previous?.submissionId ?? existing.reservedSubmissionId ?? crypto.randomUUID();
+  const groupId = existing.draft.groupId;
+  let writeMessage: string | null = null;
+  let attempted = false;
+
+  if (!previous) {
+    deps.dispatch.book.recordAdopted(handoffId, {
+      ...decision,
+      submissionId,
+      receiptStatus: "unconfirmed",
+      retrievalCaseId: null,
+      retrievalOutcome: null,
+      factUuid: null,
+    });
+    try {
+      await deps.dispatch.save();
+    } catch (error) {
+      deps.dispatch.book.resetUnsentAdoption(handoffId, submissionId, existing.reservedSubmissionId);
+      throw error;
+    }
+    if (!existing.reservedSubmissionId) {
+      attempted = true;
+      try {
+        const submitted = await submitMemory(deps, {
+          name: memory.name,
+          body: memory.body,
+          groupId,
+          source: "text",
+          sourceDescription: memory.sourceDescription,
+        }, { submissionId });
+        if (submitted.status === 200 && typeof submitted.payload.message === "string") {
+          writeMessage = submitted.payload.message;
+        }
+      } catch (error) {
+        deps.logs.push("回写", false, redact(error instanceof Error ? error.message : "请求失败"));
+      }
+    }
   }
-  const retrieval = await verifyRetrieval(deps, existing.draft.groupId, memory.body);
-  const handoff = deps.dispatch.book.recordAdopted(handoffId, {
-    decision: memory.name.length > 0 ? textField(body, "decision") : memory.name,
-    rationale: textField(body, "rationale"),
-    scope: textField(body, "scope"),
-    submissionId: receiptId,
-    receiptStatus: receipt?.status ?? "queued",
-    retrievalCaseId: retrieval.caseId,
-    retrievalOutcome: retrieval.outcome,
-    factUuid: retrieval.factUuid,
-  });
+
+  let receipt = deps.receipts.book.get(submissionId);
+  if (!receipt) {
+    receipt = await deps.receipts.record({
+      submissionId,
+      name: memory.name,
+      body: memory.body,
+      groupId,
+      source: "text",
+      sourceDescription: memory.sourceDescription,
+      status: "unconfirmed",
+      kind: "write",
+      original: null,
+      mode: deps.settings.current.mode,
+    });
+  }
+  if (receipt.status !== "matched") {
+    try {
+      const episodes = await loadEpisodes(deps, groupId);
+      receipt = (await deps.receipts.reconcile(submissionId, episodes)).receipt;
+    } catch (error) {
+      deps.logs.push("核对回执", false, redact(error instanceof Error ? error.message : "请求失败"));
+    }
+  }
+  const unconfirmed = receipt.status === "unconfirmed";
+  const checked = !unconfirmed && !previous?.retrievalCaseId
+    ? await verifyRetrieval(deps, groupId, memory.body)
+    : null;
+  const retrieval = checked ?? previous ?? { caseId: null, outcome: null, factUuid: null, rank: null };
+  const result: Pick<AdoptedMemory, "receiptStatus" | "retrievalCaseId" | "retrievalOutcome" | "factUuid"> = {
+    receiptStatus: receipt.status,
+    retrievalCaseId: checked?.caseId ?? previous?.retrievalCaseId ?? null,
+    retrievalOutcome: checked?.outcome ?? previous?.retrievalOutcome ?? null,
+    factUuid: checked?.factUuid ?? previous?.factUuid ?? null,
+  };
+  const handoff = deps.dispatch.book.updateAdoption(handoffId, submissionId, result);
   await deps.dispatch.save();
-  deps.logs.push("回写", retrieval.outcome === "hit", `${existing.draft.groupId} ${receipt?.status ?? ""}`);
+  if (!previous) deps.logs.push("回写", checked?.outcome === "hit", `${groupId} ${receipt.status}`);
+  const message = unconfirmed
+    ? `尚未确认是否入队。请使用「${CHECK_SUBMISSION_LABEL}」核对原回执，本控制台不会自动重新提交。`
+    : writeMessage ?? (attempted || !previous ? "已按原来的提交标识找到对应片段，没有再次写入。" : "已核对原回执。");
   return {
-    status: submitted.status,
+    status: unconfirmed ? 504 : 200,
     payload: {
-      duplicate: false,
+      duplicate: Boolean(previous),
+      resubmitted: false,
       handoff,
-      receipt: receipt ? presentReceipt(receipt) : submitted.payload.receipt,
+      receipt: presentReceipt(receipt),
       retrieval,
-      queued: submitted.payload.queued,
-      unconfirmed: submitted.payload.unconfirmed === true,
-      message: submitted.payload.message,
+      queued: receipt.status === "queued",
+      unconfirmed,
+      message,
+      ...(unconfirmed ? { error: message, checkHint: CHECK_SUBMISSION_LABEL } : {}),
     },
   };
+}
+
+async function assertDispatchCitations(deps: DispatchRouteDeps, draft: TaskDraftSnapshot): Promise<void> {
+  const snapshots = draft.facts
+    .filter((fact) => !fact.historical)
+    .map((fact) => ({
+      groupId: fact.groupId,
+      factUuid: fact.uuid,
+      fact: fact.fact,
+      name: fact.name,
+      validAt: fact.validAt,
+      invalidAt: fact.invalidAt,
+      episodeUuids: [...fact.episodes],
+      historicalBackground: false,
+    }));
+  if (snapshots.length === 0) return;
+  const report = await loadCitationReport({
+    mode: deps.settings.current.mode,
+    sample: deps.sample,
+    callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
+    snapshots,
+    now: deps.now(),
+  });
+  const expired = report.items.filter((item) => item.bucket === "expired");
+  if (expired.length === 0) return;
+  throw new SettingsError(`引用 ${expired.map((item) => item.factUuid).join("、")} 已失效，不能派单`);
 }
 
 function adoptedOutcome(value: string | null | undefined): "hit" | "miss" | "failed" {
@@ -418,13 +511,6 @@ function payloadOf(deps: DispatchRouteDeps, run: DispatchRun, handoff: DispatchH
     run: presentDispatchRun(freshRun),
     handoff: freshHandoff,
   };
-}
-
-function receiptIdOf(payload: Record<string, unknown>): string {
-  const receipt = payload.receipt;
-  if (!receipt || typeof receipt !== "object") return "";
-  const id = (receipt as { submissionId?: unknown }).submissionId;
-  return typeof id === "string" ? id : "";
 }
 
 function isDisconnect(error: unknown): boolean {
