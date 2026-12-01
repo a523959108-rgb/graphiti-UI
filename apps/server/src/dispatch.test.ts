@@ -5,8 +5,10 @@ import { describe, expect, it } from "vitest";
 import {
   DISPATCH_SAMPLE_DRAFT,
   SampleCodyncBoard,
+  buildAdoptedMemory,
   parseTaskDraftFile,
   parseThreadLaunch,
+  stampSourceDescription,
   stripSensitive,
 } from "@graphiti-ui/domain";
 import { createApp, type AppDeps } from "./app.js";
@@ -114,7 +116,7 @@ async function harness(options: { mode?: "sample" | "live"; timeout?: boolean; c
     now: () => NOW,
     readLogFile: async () => "",
   };
-  return { app: createApp(deps), dir, file, script, calls, urls, sample, dispatch, receipts };
+  return { app: createApp(deps), deps, dir, file, script, calls, urls, sample, dispatch, receipts };
 }
 
 async function post(app: ReturnType<typeof createApp>, pathName: string, body: Record<string, unknown> = {}) {
@@ -355,6 +357,233 @@ describe("派单集成", () => {
     );
   });
 
+  it("写入已经落图但回执还没记下时，批准沿用预留的 submissionId，不再提交一次", async () => {
+    const env = await readyForAdopt();
+    const reserved = "dddddddd-dddd-4ddd-8ddd-dddddddddd42";
+    const handoff = env.dispatch.book.getHandoff(env.handoffId);
+    if (!handoff) throw new Error("没有交接");
+    const decision = "冬季样衣放在最上层，标签写着「冬」。";
+    const memory = buildAdoptedMemory({
+      decision,
+      rationale: "实现和评审一致。",
+      scope: "北窗纸样柜",
+      implementation: handoff.implementation,
+      review: handoff.review,
+    });
+    env.sample.add({
+      name: memory.name,
+      body: memory.body,
+      groupId: handoff.draft.groupId,
+      source: "text",
+      sourceDescription: stampSourceDescription(memory.sourceDescription, reserved),
+      now: NOW,
+    });
+    env.dispatch.book.reserveSubmission(env.handoffId, reserved);
+    await env.dispatch.save();
+    const before = env.sample.episodes.filter((episode) => episode.group_id === "dispatch-north");
+    const adopted = await post(env.app, `/api/dispatch/handoffs/${env.handoffId}/adopt`, {
+      decision,
+      rationale: "实现和评审一致。",
+      scope: "北窗纸样柜",
+    });
+    expect(adopted.status).toBe(200);
+    const body = (await adopted.json()) as {
+      duplicate: boolean;
+      resubmitted: boolean;
+      receipt: { submissionId: string; status: string; groupId: string };
+      retrieval: { outcome: string };
+    };
+    expect(body.duplicate).toBe(false);
+    expect(body.resubmitted).toBe(false);
+    expect(body.receipt.submissionId).toBe(reserved);
+    expect(body.receipt.status).toBe("matched");
+    expect(body.receipt.groupId).toBe("dispatch-north");
+    expect(body.retrieval.outcome).toBe("hit");
+    const after = env.sample.episodes.filter((episode) => episode.group_id === "dispatch-north");
+    expect(after).toHaveLength(before.length);
+    expect(env.sample.episodes.some((episode) => episode.group_id !== "dispatch-north" && episode.source_description.includes(reserved))).toBe(
+      false,
+    );
+    const again = await post(env.app, `/api/dispatch/handoffs/${env.handoffId}/adopt`, {
+      decision: "不应再写一次",
+      rationale: "重复",
+      scope: "北窗",
+    });
+    expect(again.status).toBe(200);
+    const againBody = (await again.json()) as { duplicate: boolean; resubmitted: boolean; receipt: { submissionId: string } };
+    expect(againBody.duplicate).toBe(true);
+    expect(againBody.resubmitted).toBe(false);
+    expect(againBody.receipt.submissionId).toBe(reserved);
+    expect(env.sample.episodes.filter((episode) => episode.group_id === "dispatch-north")).toHaveLength(before.length);
+    expect(env.calls).toEqual([]);
+  });
+
+  it("写入超时后核对保持原 submissionId，已经写入或尚未写入都不会再提交", async () => {
+    const landed = await readyForAdopt();
+    let landedAdds = 0;
+    const landedAdd = landed.sample.add.bind(landed.sample);
+    landed.sample.add = (input) => {
+      landedAdds += 1;
+      landedAdd(input);
+      const error = new Error("The operation was aborted due to timeout");
+      error.name = "TimeoutError";
+      throw error;
+    };
+    const recovered = await post(landed.app, `/api/dispatch/handoffs/${landed.handoffId}/adopt`, {
+      decision: "冬季样衣放在最上层，标签写着「冬」。",
+      rationale: "超时前已经写入。",
+      scope: "北窗纸样柜",
+    });
+    expect(recovered.status).toBe(200);
+    const recoveredBody = (await recovered.json()) as {
+      resubmitted: boolean;
+      unconfirmed: boolean;
+      message: string;
+      receipt: { submissionId: string; status: string };
+    };
+    expect(recoveredBody.resubmitted).toBe(false);
+    expect(recoveredBody.unconfirmed).toBe(false);
+    expect(recoveredBody.receipt.status).toBe("matched");
+    expect(recoveredBody.message).toContain("没有再次写入");
+    const landedId = recoveredBody.receipt.submissionId;
+    const landedCheck = await landed.app.request(`/api/receipts/${landedId}/check`, { method: "POST" });
+    const landedChecked = (await landedCheck.json()) as { resubmitted: boolean; receipt: { submissionId: string; status: string } };
+    expect(landedChecked.resubmitted).toBe(false);
+    expect(landedChecked.receipt.submissionId).toBe(landedId);
+    expect(landedChecked.receipt.status).toBe("matched");
+    const landedAgain = await post(landed.app, `/api/dispatch/handoffs/${landed.handoffId}/adopt`, {
+      decision: "不应再写一次",
+      rationale: "重复",
+      scope: "北窗",
+    });
+    expect(landedAgain.status).toBe(200);
+    expect(((await landedAgain.json()) as { duplicate: boolean; resubmitted: boolean; receipt: { submissionId: string } }).receipt.submissionId).toBe(
+      landedId,
+    );
+    expect(landedAdds).toBe(1);
+    expect(landed.sample.episodes.filter((episode) => episode.source_description.includes(landedId))).toHaveLength(1);
+
+    const missed = await readyForAdopt();
+    let missedAdds = 0;
+    const missedAdd = missed.sample.add.bind(missed.sample);
+    missed.sample.add = () => {
+      missedAdds += 1;
+      const error = new Error("The operation was aborted due to timeout");
+      error.name = "TimeoutError";
+      throw error;
+    };
+    const timed = await post(missed.app, `/api/dispatch/handoffs/${missed.handoffId}/adopt`, {
+      decision: "冬季样衣放在最上层，标签写着「冬」。",
+      rationale: "超时前没有写入。",
+      scope: "北窗纸样柜",
+    });
+    expect(timed.status).toBe(504);
+    const timedBody = (await timed.json()) as {
+      unconfirmed: boolean;
+      resubmitted: boolean;
+      error: string;
+      checkHint: string;
+      receipt: { submissionId: string; status: string };
+    };
+    expect(timedBody.unconfirmed).toBe(true);
+    expect(timedBody.resubmitted).toBe(false);
+    expect(timedBody.checkHint).toBe("查一下是否已提交");
+    expect(timedBody.error).toContain("不会自动重新提交");
+    expect(timedBody.receipt.status).toBe("unconfirmed");
+    const missedId = timedBody.receipt.submissionId;
+    const still = await missed.app.request(`/api/receipts/${missedId}/check`, { method: "POST" });
+    expect(((await still.json()) as { resubmitted: boolean; receipt: { status: string; submissionId: string } }).receipt).toMatchObject({
+      status: "unconfirmed",
+      submissionId: missedId,
+    });
+    const stored = new DispatchStore(missed.file, () => NOW);
+    await stored.load();
+    expect(stored.book.getHandoff(missed.handoffId)?.reservedSubmissionId).toBe(missedId);
+    expect(stored.book.getHandoff(missed.handoffId)?.adopted?.submissionId).toBe(missedId);
+    const memory = buildAdoptedMemory({
+      decision: "冬季样衣放在最上层，标签写着「冬」。",
+      rationale: "超时前没有写入。",
+      scope: "北窗纸样柜",
+      implementation: missed.dispatch.book.getHandoff(missed.handoffId)?.implementation ?? null,
+      review: missed.dispatch.book.getHandoff(missed.handoffId)?.review ?? null,
+    });
+    missedAdd({
+      name: memory.name,
+      body: memory.body,
+      groupId: "dispatch-north",
+      source: "text",
+      sourceDescription: stampSourceDescription(memory.sourceDescription, missedId),
+      now: NOW,
+    });
+    const found = await missed.app.request(`/api/receipts/${missedId}/check`, { method: "POST" });
+    const foundBody = (await found.json()) as { resubmitted: boolean; receipt: { submissionId: string; status: string } };
+    expect(foundBody.resubmitted).toBe(false);
+    expect(foundBody.receipt.submissionId).toBe(missedId);
+    expect(foundBody.receipt.status).toBe("matched");
+    const retry = await post(missed.app, `/api/dispatch/handoffs/${missed.handoffId}/adopt`, {
+      decision: "不应再写一次",
+      rationale: "重复",
+      scope: "北窗",
+    });
+    expect(retry.status).toBe(200);
+    const retryBody = (await retry.json()) as { duplicate: boolean; resubmitted: boolean; receipt: { submissionId: string; status: string } };
+    expect(retryBody.duplicate).toBe(true);
+    expect(retryBody.resubmitted).toBe(false);
+    expect(retryBody.receipt.submissionId).toBe(missedId);
+    expect(retryBody.receipt.status).toBe("matched");
+    expect(missedAdds).toBe(1);
+    expect(missed.sample.episodes.filter((episode) => episode.source_description.includes(missedId))).toHaveLength(1);
+    expect(missed.calls).toEqual([]);
+  });
+
+  it("并发确认只写一次，并保留首份决策", async () => {
+    const env = await readyForAdopt();
+    const url = `/api/dispatch/handoffs/${env.handoffId}/adopt`;
+    const form = { decision: "按原方案入库", rationale: "评审通过", scope: "北窗" };
+    const first = post(env.app, url, form);
+    const second = post(env.app, url, { ...form, decision: "不要覆盖原方案" });
+    const responses = await Promise.all([first, second]);
+    expect(responses.map((response) => response.status)).toEqual([200, 200]);
+    const results = await Promise.all(responses.map(async (response) => await response.json() as {
+      receipt: { submissionId: string };
+      handoff: { adopted: { decision: string } };
+    }));
+    expect(results[1]?.receipt.submissionId).toBe(results[0]?.receipt.submissionId);
+    const id = results[0]?.receipt.submissionId;
+    expect(id).toBeTruthy();
+    expect(results[1]?.handoff.adopted.decision).toBe(form.decision);
+    expect(env.sample.episodes.filter((episode) => id && episode.source_description.includes(id))).toHaveLength(1);
+  });
+
+  it("重启遇到已落盘但尚无回执或片段的回写，只核对原提交", async () => {
+    const env = await readyForAdopt();
+    env.dispatch.book.recordAdopted(env.handoffId, {
+      submissionId: "dddddddd-dddd-4ddd-8ddd-dddddddddd43",
+      decision: "原来的决策",
+      rationale: "已确认",
+      scope: "北窗",
+      receiptStatus: "unconfirmed",
+      retrievalCaseId: null,
+      retrievalOutcome: null,
+      factUuid: null,
+    });
+    await env.dispatch.save();
+    const dispatch = new DispatchStore(env.file, () => NOW);
+    await dispatch.load();
+    const receipts = new ReceiptStore(path.join(env.dir, "receipts.json"), () => NOW);
+    await receipts.load();
+    const app = createApp({ ...env.deps, dispatch, receipts });
+    const before = env.sample.episodes.length;
+    const res = await post(app, `/api/dispatch/handoffs/${env.handoffId}/adopt`);
+    expect(res.status).toBe(504);
+    expect(await res.json()).toMatchObject({
+      duplicate: true,
+      resubmitted: false,
+      receipt: { submissionId: "dddddddd-dddd-4ddd-8ddd-dddddddddd43", status: "unconfirmed", name: "原来的决策" },
+    });
+    expect(env.sample.episodes).toHaveLength(before);
+  });
+
   it("任务准备草稿的 Bot ID 和目录可以派单", () => {
     const drafts = parseTaskDraftFile({
       version: 1,
@@ -380,6 +609,29 @@ describe("派单集成", () => {
     expect(drafts[0]?.groupId).toBe("task-north");
   });
 });
+
+async function readyForAdopt() {
+  const env = await harness();
+  const launched = await post(env.app, "/api/dispatch/launch", {
+    draftId: DISPATCH_SAMPLE_DRAFT.id,
+    botId: "bot-cursor",
+    folder: DISPATCH_SAMPLE_DRAFT.folder,
+    clientRequestId: REQUEST,
+  });
+  const launchedBody = (await launched.json()) as { run: { id: string }; handoff: { id: string } };
+  await post(env.app, `/api/dispatch/runs/${launchedBody.run.id}/wait`);
+  await post(env.app, `/api/dispatch/runs/${launchedBody.run.id}/wait`);
+  await post(env.app, `/api/dispatch/runs/${launchedBody.run.id}/wait`);
+  const review = await post(env.app, `/api/dispatch/handoffs/${launchedBody.handoff.id}/review`, {
+    botId: "bot-codex",
+    folder: DISPATCH_SAMPLE_DRAFT.folder,
+    clientRequestId: REVIEW_REQUEST,
+  });
+  const reviewRun = ((await review.json()) as { run: { id: string } }).run.id;
+  await post(env.app, `/api/dispatch/runs/${reviewRun}/wait`);
+  await post(env.app, `/api/dispatch/runs/${reviewRun}/wait`);
+  return { ...env, handoffId: launchedBody.handoff.id };
+}
 
 async function sampleSettings(): Promise<SettingsStore> {
   const settings = new SettingsStore(null);
