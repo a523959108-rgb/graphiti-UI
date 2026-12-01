@@ -142,8 +142,21 @@ function paperRecord(groupId: string, submissionId = PAPER_ID): CodyncImportReco
   };
 }
 
+const unusedCodync = {
+  async capabilities() {
+    throw new CodyncUnavailable();
+  },
+  async launch() {
+    throw new CodyncUnavailable();
+  },
+  async wait() {
+    throw new CodyncUnavailable();
+  },
+};
+
 function sampleCaller(counter?: { read: number; list: number }): CodyncCaller {
   return {
+    ...unusedCodync,
     transport: "sample",
     async probe() {},
     async listDone(cursor) {
@@ -466,6 +479,7 @@ describe("Codync 路由", () => {
     const settings = new SettingsStore(null);
     await settings.save({ mode: "sample" });
     const disconnected: CodyncCaller = {
+      ...unusedCodync,
       transport: "stdio",
       async probe() {
         throw new CodyncUnavailable();
@@ -514,6 +528,7 @@ describe("Codync 路由", () => {
   it("任务列表丢掉未完成任务和未声明字段", async () => {
     let cursor: string | undefined;
     const codync: CodyncCaller = {
+      ...unusedCodync,
       transport: "sample",
       async probe() {},
       async listDone(next) {
@@ -558,6 +573,7 @@ describe("Codync 路由", () => {
       title: "墨线对照的结论",
     });
     const codync: CodyncCaller = {
+      ...unusedCodync,
       transport: "sample",
       async probe() {},
       async listDone() {
@@ -613,6 +629,7 @@ describe("Codync 路由", () => {
 
   it("连不上时列表和详情都是 503", async () => {
     const codync: CodyncCaller = {
+      ...unusedCodync,
       transport: "stdio",
       async probe() {
         throw new CodyncUnavailable();
@@ -804,6 +821,7 @@ describe("Codync 路由", () => {
   it("Codync 断开或任务未完成时不会调用 add_memory", async () => {
     const calls: string[] = [];
     const disconnected: CodyncCaller = {
+      ...unusedCodync,
       transport: "stdio",
       async probe() {
         throw new CodyncUnavailable();
@@ -829,6 +847,7 @@ describe("Codync 路由", () => {
     expect(calls).toEqual([]);
 
     const hidden: CodyncCaller = {
+      ...unusedCodync,
       transport: "sample",
       async probe() {},
       async listDone() {
@@ -850,6 +869,7 @@ describe("Codync 路由", () => {
     expect(calls).toEqual([]);
 
     const working: CodyncCaller = {
+      ...unusedCodync,
       transport: "sample",
       async probe() {},
       async listDone() {

@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import { presentRetrievalCase, redact, SettingsError, type SampleMemory } from "@graphiti-ui/domain";
+import { presentRetrievalCase, redact, SettingsError, type RetrievalCase, type SampleMemory } from "@graphiti-ui/domain";
 import { queryFacts } from "./factQuery.js";
 import type { LogBuffer } from "./logBuffer.js";
 import type { RetrievalStore } from "./retrievalStore.js";
@@ -18,6 +18,27 @@ export interface RetrievalRouteDeps {
 export function mountRetrievalRoutes(app: Hono, deps: RetrievalRouteDeps): void {
   app.get("/api/retrieval-tests", (c) => {
     return c.json({ cases: deps.retrievalTests.book.list().map((item) => presentRetrievalCase(item)) });
+  });
+
+  app.post("/api/retrieval-tests/cases", async (c) => {
+    const body = await readObject(c);
+    const saved = await deps.retrievalTests.createCase({
+      title: textField(body, "title"),
+      query: textField(body, "query"),
+      groupId: textField(body, "groupId") || deps.settings.current.groupId,
+      topK: Number(body.topK ?? body.limit ?? 10),
+      checkedAt: checkedAtField(body.checkedAt),
+      includes: seedsOf(body.includes),
+      excludes: seedsOf(body.excludes),
+    });
+    deps.logs.push("检索测试", true, `保存验收用例，分组 ${saved.groupId}，Top ${saved.topK}`);
+    return c.json({ case: saved });
+  });
+
+  app.post("/api/retrieval-tests/samples", async (c) => {
+    const cases = await deps.retrievalTests.installSamples();
+    deps.logs.push("检索测试", true, "载入项目记忆验收样例");
+    return c.json({ cases });
   });
 
   app.post("/api/retrieval-tests/expectations", async (c) => {
@@ -41,11 +62,15 @@ export function mountRetrievalRoutes(app: Hono, deps: RetrievalRouteDeps): void 
 
   app.patch("/api/retrieval-tests/:id", async (c) => {
     const body = await readObject(c);
-    if (deps.retrievalTests.book.get(c.req.param("id")) == null) {
+    const id = c.req.param("id");
+    if (deps.retrievalTests.book.get(id) == null) {
       return c.json({ error: "没有这条检索用例" }, 404);
     }
-    const saved = await deps.retrievalTests.setTopK(c.req.param("id"), Number(body.topK));
-    deps.logs.push("检索测试", true, `Top K 改为 ${saved.topK}`);
+    let saved: RetrievalCase | null = null;
+    if ("topK" in body) saved = await deps.retrievalTests.setTopK(id, Number(body.topK));
+    if ("checkedAt" in body) saved = await deps.retrievalTests.setCheckedAt(id, checkedAtField(body.checkedAt));
+    if (!saved) return c.json({ error: "没有要修改的字段" }, 400);
+    deps.logs.push("检索测试", true, "更新了验收用例");
     return c.json({ case: saved });
   });
 
@@ -107,4 +132,26 @@ async function readObject(c: { req: { json: () => Promise<unknown> } }): Promise
 function textField(body: Record<string, unknown>, key: string): string {
   const value = body[key];
   return typeof value === "string" ? value : "";
+}
+
+function checkedAtField(value: unknown): string | null {
+  if (value == null || value === "") return null;
+  if (typeof value !== "string") throw new SettingsError("核对时间无法解析");
+  return value;
+}
+
+function seedsOf(value: unknown): Array<{ uuid: string; fact?: string; name?: string }> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (typeof item === "string") return [{ uuid: item }];
+    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+    const record = item as Record<string, unknown>;
+    return [
+      {
+        uuid: typeof record.uuid === "string" ? record.uuid : "",
+        fact: typeof record.fact === "string" ? record.fact : undefined,
+        name: typeof record.name === "string" ? record.name : undefined,
+      },
+    ];
+  });
 }

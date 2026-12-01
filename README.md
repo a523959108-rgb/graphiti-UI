@@ -132,3 +132,68 @@ npx vite --config apps/web/vite.activity.config.ts
 5. 同一 Bot 的两条导入：写入后的来源说明是 `submission:<uuid> Codync <Bot 名>`。打开「设置」，出现过的来源说明里是去掉这段前缀后的 `Codync 纸样助手`。把 Agent 名称填成「纸样助手」并保存，`resolveSourceWithAliases` 和 `buildActivityFeed` 的来源 id 都是 `alias:纸样助手`，活动流收成一个筛选项。各自的 `submission:<uuid>` 仍留在活动项的来源说明里，并对上不同的任务和回执，不会串线。共用样例列表里每个 Bot 只有一条已完成任务；第二条纸样任务由验收测试追加，用来锁住这一条。
 
 本机有 Codync 2.55 的 stdio MCP，并且 Graphiti 在 `127.0.0.1:8765` 时，再复验这些：把模式改回实时，用一条真实已完成任务导入一次；Codync 断开时应看到「Codync 未连接」；写入超时后用「查一下是否已提交」核对，不要自动再提交；重启控制台后，活动流仍能对上 Bot 和任务。云端没有这些服务，上面这一段还没有在本环境做过。
+
+## 按项目查询的只读连接器
+
+Codync Bot 用的本机 MCP 连接器只读。启动配置绑定一个 Graphiti 分组，三个工具是按项目检索、按 UUID 取事实、按来源片段溯源。请求不能改分组，也不会在没写分组时回退到 `main`。返回事实、有效期、事实 UUID 和来源 UUID；正文不在可读窗口里时保留来源 UUID 和范围说明。
+
+可粘贴的 Codync Custom connector 配置和验收命令在 [docs/project-memory-connector.md](docs/project-memory-connector.md)。样例验收：
+
+```bash
+npm test
+npm run typecheck
+npm run build
+npm run accept:project-memory
+```
+
+云环境没有真实 Graphiti，也没有 Codync 桌面。`accept:project-memory` 用样例进程验收。接到 `127.0.0.1:8765` 和贴进 Codync 这两步要在本机做。公共导航没有改。
+
+## 多 Agent 项目记忆验收
+
+检索测试页现在可以在每个分组里保存多条用例。一条用例包括查询词、Top K、预期命中的事实 UUID、预期排除的事实 UUID，以及可选的核对时间。重跑后分列两层：原始检索是这次 Top K；「当时可作决策」只留下核对时间上仍然有效的事实。`expired_at` 不参与。未填核对时间时，决策层用这次运行的时刻。
+
+结果分成命中、漏召回、错误纳入、已排除和请求失败。用例是否通过只看决策层。请求失败不会改掉上次排名，也不会覆盖上次成功运行。页面可以对照上次成功运行，并沿用原来的事实跳转和来源追溯。旧的 `retrieval-tests.json` 仍能打开：没有新字段的用例当作只有预期命中。
+
+左侧导航没有新增入口，仍是原来的「检索测试」。规格在 [docs/PRD.md](docs/PRD.md) 第 23 节。
+
+样例演示不连接 MCP。状态页改成样例，打开「检索测试」，点「载入三套样例」，再点「重跑全部用例」：
+
+| 套 | 通过时看到 | 故意失败时看到 |
+| --- | --- | --- |
+| 验收同名项目 | 分组 main 只命中甲，field 的乙被排除 | 在 field 里要求甲：漏召回；乙仍在结果里：错误纳入 |
+| 验收更换负责人 | 2026-03-15 的决策层只有沈昭。裴宁在原始结果里，但当时还不能作决策 | 2026-08-01 仍要求沈昭：原始命中、决策层漏召回；裴宁被错误纳入 |
+| 验收有效期重叠 | 2026-07-01 苏晚和顾川都在决策层 | 同一时刻排除顾川：错误纳入 |
+
+再次载入会把这六条恢复成未运行，你自己加的用例还在。查询词「（样例）MCP 超时」仍用来看请求失败。本环境没有真实 Graphiti，实时模式下的同一条路径要在本机 MCP 上再看一次。
+## 派单前引用检查
+
+保存草稿时选定的事实，可以在派单前按原来的分组和事实 UUID 再读一遍。结果分成仍有效、已失效、当时主动选作历史背景、当前无法核实。已失效的引用单独列出；保存时就选成历史背景的，不放进这一类。核实使用 `get_entity_edge`，不用 `search_memory_facts` 的 Top K。跌出 Top K 的事实仍按 UUID 核实。
+
+暂时无法核实的引用保留旧快照。依据或来源有变化时，页面展示草稿和当前两边的原文、有效期和来源，由操作者勾选后才更新草稿。接口不保存任务草稿。
+
+`POST /api/task-citations/check` 做核实。`POST /api/task-citations/apply` 只更新请求里点名的、并且这次读到了的引用。任务预览页渲染 `apps/web/src/citation/CitationCheckPanel.tsx`，用 `onDraftChange` 写回自己的草稿。本功能不改左侧导航。规格在 [docs/PRD.md](docs/PRD.md) 第 24 节。
+
+样例页：
+
+```bash
+npx vite --config apps/web/vite.citation.config.ts
+```
+
+打开 `http://127.0.0.1:5175/citation.html`。先把模式改成「样例」。五条样例覆盖仍有效、后来失效、主动历史背景、服务超时，以及跌出 Top 4 仍能按 UUID 核实。云环境没有真实的 `127.0.0.1:8765`，用这页和样例接口验收。真实 MCP 上的 `get_entity_edge` 需要在本机再看一次。
+## 项目任务准备
+
+工作台左侧有「项目」，从准备草稿、按 UUID 复核引用，到样例 Codync 派单、评审和回写。独立页面仍是 `http://127.0.0.1:4177/tasks.html`。
+
+页面保存项目名称、Graphiti 分组、Bot 名称、Bot ID 和工作目录。分组决定检索哪一组记忆。保存草稿时冻住 Bot ID 和目录，派单读的就是这份 `task-prep.json`。编辑项目之后，已经生成的草稿仍用创建时的那一份。
+
+事实复用 `POST /api/query/facts`。默认先看当前有效的事实；勾选「显示历史决策」后才能把旧决定作为历史背景加入。只有勾选的事实进草稿。重新搜索会保留已选项。切换项目要重新确认。
+
+草稿包含目标、验收标准、项目约束、事实快照和来源 UUID。「发送前预览」和「复制任务到 Codync」是同一段文字，可直接贴给 Codync Bot。保存时记下当时的事实快照。
+
+文件是 `task-prep.json`，与 `settings.json` 同一目录。开发时是 `apps/server/data/task-prep.json`，该目录已忽略，不进仓库。写入是临时文件再改名，模式 `0o600`，解析时丢掉未声明字段。规格在 [docs/PRD.md](docs/PRD.md) 第 25 节。
+
+样例演示：状态页改成样例，打开「项目」。建两个同名项目，分组分别是 `task-north` 和 `task-south`，Bot ID 用 `bot-cursor`，目录用 `/Users/demo/paper-studio`。在北窗搜索「任务准备样例」，勾选两条当前决定和一条历史决定。预览里只有这三条。复核引用后确认派单，刷新跟踪到完成，再用墨线 Codex 评审。确认入库后，回执分组是 `task-north`，检索为命中。刷新后仍是同一条草稿和任务编号。不要为了看这个去连接 `127.0.0.1:8765`。
+
+## 还没接进这条集成的部分
+
+多 Agent 交接单（#22，`cursor/agent-handoff-9857`）和本机集成诊断还没有并进来。派单页会标明这两处缺口。实现和评审的 `botId`、`taskId` 写在 `dispatch-runs.json` 的 handoffs 里。交接单落地后按这两个编号和草稿的 `groupId` 读取，不要再写一套任务编号。诊断落地后，用同一条回执的 `submissionId` 继续核对，不要重新提交。

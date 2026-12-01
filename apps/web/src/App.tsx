@@ -3,6 +3,7 @@ import type { Settings, StatusReport } from "@graphiti-ui/domain";
 import { ActivityPage } from "./activity/ActivityPage";
 import { api } from "./api";
 import { CodyncPage } from "./codync/CodyncPage";
+import { WorkbenchPage } from "./workbench/WorkbenchPage";
 import type { GraphIntent } from "./intent";
 import { GraphPage } from "./pages/GraphPage";
 import { LogsPage } from "./pages/LogsPage";
@@ -16,13 +17,14 @@ import { SourceAliasPage } from "./settings/SourceAliasPage";
 import { StatusPage } from "./pages/StatusPage";
 import { WritePage } from "./pages/WritePage";
 
-type Page = "status" | "query" | "retrieval" | "activity" | "codync" | "write" | "logs" | "graph" | "review" | "timeline" | "settings";
+type Page = "status" | "query" | "retrieval" | "activity" | "project" | "codync" | "write" | "logs" | "graph" | "review" | "timeline" | "settings";
 
 const PAGES: { id: Page; label: string }[] = [
   { id: "status", label: "状态" },
   { id: "query", label: "查询" },
   { id: "retrieval", label: "检索测试" },
   { id: "activity", label: "活动" },
+  { id: "project", label: "项目" },
   { id: "codync", label: "任务" },
   { id: "write", label: "写入" },
   { id: "logs", label: "日志" },
@@ -33,7 +35,8 @@ const PAGES: { id: Page; label: string }[] = [
 ];
 
 export function App() {
-  const [page, setPage] = useState<Page>("status");
+  const [page, setPage] = useState<Page>(() => (window.location.hash.startsWith("#workbench") ? "project" : "status"));
+  const [codyncFocus, setCodyncFocus] = useState<{ botId: string; taskId: string; groupId: string } | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<StatusReport | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -112,7 +115,14 @@ export function App() {
               type="button"
               className={page === item.id ? "rail-item is-active" : "rail-item"}
               aria-current={page === item.id ? "page" : undefined}
-              onClick={() => setPage(item.id)}
+              onClick={() => {
+                if (item.id === "project") {
+                  const url = new URL(window.location.href);
+                  if (!url.hash.startsWith("#workbench")) url.hash = "workbench";
+                  window.history.replaceState(null, "", url);
+                }
+                setPage(item.id);
+              }}
             >
               <NavIcon id={item.id} />
               <span>{item.label}</span>
@@ -137,7 +147,15 @@ export function App() {
           ) : null}
           {page === "retrieval" ? <RetrievalTestsPage settings={settings} onOpenGraph={openGraph} /> : null}
           {page === "activity" ? <ActivityPage /> : null}
-          {page === "codync" ? <CodyncPage /> : null}
+          {page === "project" ? (
+            <WorkbenchPage
+              onOpenTask={(botId, taskId, groupId) => {
+                setCodyncFocus({ botId, taskId, groupId });
+                setPage("codync");
+              }}
+            />
+          ) : null}
+          {page === "codync" ? <CodyncPage focus={codyncFocus} /> : null}
           {page === "write" ? (
             <WritePage settings={settings} liveConnected={Boolean(liveUp)} onOpenGraph={openGraph} />
           ) : null}
@@ -210,6 +228,14 @@ function NavIcon({ id }: { id: Page }) {
         <circle cx="5.5" cy="10" r="1.35" />
         <circle cx="5.5" cy="14" r="1.35" />
         <path d="M8.6 6h7M8.6 10h5.4M8.6 14h3.6" />
+      </svg>
+    );
+  }
+  if (id === "project") {
+    return (
+      <svg {...props}>
+        <path d="M4 7.2h12M4 10h12M4 12.8h8" />
+        <rect x="3.2" y="3.4" width="13.6" height="13.2" rx="2" />
       </svg>
     );
   }

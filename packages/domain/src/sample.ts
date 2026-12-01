@@ -63,6 +63,91 @@ export const SAMPLE_REVIEW_LEAD_EXPIRED_AT = "2025-06-01T02:00:00.000Z";
 /** 北京时间 2026-06-01 00:00。和上一条重叠；若把上一条的 invalid_at 设成这个时刻，两段就不再重叠。 */
 export const SAMPLE_REVIEW_PEER_VALID_AT = "2026-05-31T16:00:00.000Z";
 
+/**
+ * 多 Agent 项目记忆验收。查询词只命中这一簇，不改变原有样例事实的相对顺序。
+ * 分组 field 和 main 各有一个名叫「同名项目」的项目，事实不是同一条。
+ */
+export const SAMPLE_ACCEPTANCE_ALIAS_QUERY = "验收同名项目";
+export const SAMPLE_ACCEPTANCE_HANDOFF_QUERY = "验收更换负责人";
+export const SAMPLE_ACCEPTANCE_OVERLAP_QUERY = "验收有效期重叠";
+export const SAMPLE_ACCEPTANCE_FIELD_GROUP = "field";
+export const SAMPLE_ACCEPTANCE_ALIAS_MAIN = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb41";
+export const SAMPLE_ACCEPTANCE_ALIAS_FIELD = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb42";
+export const SAMPLE_ACCEPTANCE_HANDOFF_FORMER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb43";
+export const SAMPLE_ACCEPTANCE_HANDOFF_CURRENT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb44";
+export const SAMPLE_ACCEPTANCE_OVERLAP_LEFT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb45";
+export const SAMPLE_ACCEPTANCE_OVERLAP_RIGHT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb46";
+export const SAMPLE_ACCEPTANCE_PROJECT_MAIN = "cccccccc-cccc-4ccc-8ccc-cccccccccc01";
+export const SAMPLE_ACCEPTANCE_PERSON_JIA = "cccccccc-cccc-4ccc-8ccc-cccccccccc02";
+export const SAMPLE_ACCEPTANCE_PROJECT_FIELD = "cccccccc-cccc-4ccc-8ccc-cccccccccc03";
+export const SAMPLE_ACCEPTANCE_PERSON_YI = "cccccccc-cccc-4ccc-8ccc-cccccccccc04";
+export const SAMPLE_ACCEPTANCE_PROJECT_HANDOFF = "cccccccc-cccc-4ccc-8ccc-cccccccccc05";
+export const SAMPLE_ACCEPTANCE_PERSON_SHEN = "cccccccc-cccc-4ccc-8ccc-cccccccccc06";
+export const SAMPLE_ACCEPTANCE_PERSON_PEI = "cccccccc-cccc-4ccc-8ccc-cccccccccc07";
+export const SAMPLE_ACCEPTANCE_PROJECT_OVERLAP = "cccccccc-cccc-4ccc-8ccc-cccccccccc08";
+export const SAMPLE_ACCEPTANCE_PERSON_SU = "cccccccc-cccc-4ccc-8ccc-cccccccccc09";
+export const SAMPLE_ACCEPTANCE_PERSON_GU = "cccccccc-cccc-4ccc-8ccc-cccccccccc0a";
+export const SAMPLE_ACCEPTANCE_EPISODE_ALIAS_MAIN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50";
+export const SAMPLE_ACCEPTANCE_EPISODE_ALIAS_FIELD = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa51";
+export const SAMPLE_ACCEPTANCE_EPISODE_HANDOFF = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa52";
+export const SAMPLE_ACCEPTANCE_EPISODE_OVERLAP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa53";
+/** 北京时间 2026-03-15 12:00。交接项目此时仍由沈昭负责，裴宁尚未生效。 */
+export const SAMPLE_ACCEPTANCE_DURING_HANDOFF = "2026-03-15T04:00:00.000Z";
+/** 北京时间 2026-08-01 12:00。沈昭已经失效，裴宁当时有效。 */
+export const SAMPLE_ACCEPTANCE_AFTER_HANDOFF = "2026-08-01T04:00:00.000Z";
+/** 北京时间 2026-07-01 12:00。两条预算事实的有效期在这一刻重叠。 */
+export const SAMPLE_ACCEPTANCE_OVERLAP_AT = "2026-07-01T04:00:00.000Z";
+/** 北京时间 2026-01-01 00:00。 */
+export const SAMPLE_ACCEPTANCE_YEAR_START = "2025-12-31T16:00:00.000Z";
+/** 北京时间 2026-06-01 00:00。沈昭在这一刻失效，裴宁从这一刻生效，两段相接但不重叠。 */
+export const SAMPLE_ACCEPTANCE_HANDOFF_AT = "2026-05-31T16:00:00.000Z";
+/** 北京时间 2026-09-01 00:00。 */
+export const SAMPLE_ACCEPTANCE_OVERLAP_LEFT_END = "2026-08-31T16:00:00.000Z";
+/** 北京时间 2026-12-01 00:00。 */
+export const SAMPLE_ACCEPTANCE_OVERLAP_RIGHT_END = "2026-11-30T16:00:00.000Z";
+/** 沈昭这条带一个更早的 expired_at，它不参与「当时能否作决策」。 */
+export const SAMPLE_ACCEPTANCE_SHEN_EXPIRED_AT = "2025-06-01T02:00:00.000Z";
+
+export const SAMPLE_CITATION_QUERY = "派单引用探针";
+export const SAMPLE_CITATION_TOP_K = 4;
+export const SAMPLE_CITATION_TOP_NAME = "派单占位";
+export const SAMPLE_CITATION_CURRENT_NAME = "当前说明";
+export const SAMPLE_CITATION_EXPIRED_NAME = "窗口状态";
+export const SAMPLE_CITATION_HISTORICAL_NAME = "历史对照";
+export const SAMPLE_CITATION_BURIED_NAME = "补充说明";
+export const SAMPLE_CITATION_TOP = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb61";
+export const SAMPLE_CITATION_CURRENT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb62";
+export const SAMPLE_CITATION_EXPIRED = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb63";
+export const SAMPLE_CITATION_HISTORICAL = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb64";
+export const SAMPLE_CITATION_TIMEOUT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb65";
+export const SAMPLE_CITATION_BURIED = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb66";
+export const SAMPLE_CITATION_RANK = [
+  SAMPLE_CITATION_TOP,
+  SAMPLE_CITATION_CURRENT,
+  SAMPLE_CITATION_EXPIRED,
+  SAMPLE_CITATION_HISTORICAL,
+] as const;
+export const SAMPLE_CITATION_EPISODE_OPEN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa60";
+export const SAMPLE_CITATION_EPISODE_CLOSED = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa61";
+export const SAMPLE_CITATION_EPISODE_BACKGROUND = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa62";
+/** 北京时间 2026-04-01 00:00。 */
+export const SAMPLE_CITATION_OPEN_VALID_AT = "2026-03-31T16:00:00.000Z";
+/** 北京时间 2026-06-01 00:00。保存草稿之后才写上的失效时间。 */
+export const SAMPLE_CITATION_EXPIRED_AT = "2026-05-31T16:00:00.000Z";
+/** 北京时间 2025-01-01 00:00。 */
+export const SAMPLE_CITATION_BACKGROUND_VALID_AT = "2024-12-31T16:00:00.000Z";
+/** 北京时间 2026-01-01 00:00。保存时这条背景已经结束。 */
+export const SAMPLE_CITATION_BACKGROUND_INVALID_AT = "2025-12-31T16:00:00.000Z";
+export const SAMPLE_CITATION_TOP_TEXT = "派单引用探针甲：这条只用来占住 Top K 的第一位，草稿没有引用它。";
+export const SAMPLE_CITATION_CURRENT_TEXT = "派单引用探针乙：样例任务仍通过回环控制台读取共享记忆。";
+export const SAMPLE_CITATION_EXPIRED_THEN = "派单引用探针丙：样例窗口当时还开着。";
+export const SAMPLE_CITATION_EXPIRED_NOW = "派单引用探针丙：样例窗口已经关闭。";
+export const SAMPLE_CITATION_HISTORICAL_TEXT = "派单引用探针丁：这段说明只作历史对照，有效期在保存前已经结束。";
+export const SAMPLE_CITATION_BURIED_TEXT = "派单引用探针戊：这条说明会跌出 Top K，仍可按事实 UUID 读到。";
+export const SAMPLE_CITATION_TIMEOUT_TEXT = "派单引用探针：保存草稿时记下的说明。按这条 UUID 再读会超时。";
+const SAMPLE_CITATION_TASK = "99999999-9999-4999-8999-999999999951";
+const SAMPLE_CITATION_WINDOW = "99999999-9999-4999-8999-999999999952";
+
 /** 供截至日期演示。生效、失效都是北京时间整点，expired_at 故意落在生效之前。 */
 export const SAMPLE_DATE_WINDOW = {
   uuid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb12",
@@ -75,6 +160,32 @@ export const SAMPLE_DATE_WINDOW = {
   during: "2026-04-15",
   after: "2026-07-01",
 } as const;
+
+/** 任务准备专用。查询词只命中这一簇，接在原有样例事实之后，不改它们的相对顺序。 */
+export const TASK_PREP_QUERY = "任务准备样例";
+export const TASK_PREP_NORTH_GROUP = "task-north";
+export const TASK_PREP_SOUTH_GROUP = "task-south";
+export const TASK_PREP_NORTH_CURRENT = [
+  "cccccccc-cccc-4ccc-8ccc-cccccccccc21",
+  "cccccccc-cccc-4ccc-8ccc-cccccccccc22",
+] as const;
+/** 同一分组里多出来的当前事实，用来确认没勾选的不会进草稿。 */
+export const TASK_PREP_NORTH_UNSELECTED = "cccccccc-cccc-4ccc-8ccc-cccccccccc23";
+export const TASK_PREP_NORTH_HISTORY = "cccccccc-cccc-4ccc-8ccc-cccccccccc24";
+export const TASK_PREP_SOUTH_CURRENT = "cccccccc-cccc-4ccc-8ccc-cccccccccc31";
+export const TASK_PREP_NORTH_EPISODES = [
+  "dddddddd-dddd-4ddd-8ddd-dddddddddd01",
+  "dddddddd-dddd-4ddd-8ddd-dddddddddd02",
+  "dddddddd-dddd-4ddd-8ddd-dddddddddd03",
+  "dddddddd-dddd-4ddd-8ddd-dddddddddd04",
+] as const;
+export const TASK_PREP_SOUTH_EPISODE = "dddddddd-dddd-4ddd-8ddd-dddddddddd11";
+/** 北京时间 2026-01-01 00:00。expired_at 更早，不能单独把这条当前事实当成已失效。 */
+export const TASK_PREP_CURRENT_VALID_AT = "2025-12-31T16:00:00.000Z";
+export const TASK_PREP_CURRENT_EXPIRED_AT = "2025-06-01T02:00:00.000Z";
+/** 北京时间 2025-01-01 00:00 至 2025-06-01 00:00。 */
+export const TASK_PREP_HISTORY_VALID_AT = "2024-12-31T16:00:00.000Z";
+export const TASK_PREP_HISTORY_INVALID_AT = "2025-05-31T16:00:00.000Z";
 
 function node(
   uuid: string,
@@ -92,6 +203,127 @@ function node(
     group_id: groupId,
     attributes: {},
   };
+}
+
+function taskPrepFact(
+  uuid: string,
+  name: string,
+  fact: string,
+  groupId: string,
+  validAt: string,
+  invalidAt: string | null,
+  expiredAt: string | null,
+  episode: string,
+  source: string,
+  target: string,
+): MemoryFact {
+  return {
+    uuid,
+    name,
+    fact,
+    source_node_uuid: source,
+    target_node_uuid: target,
+    group_id: groupId,
+    created_at: "2026-11-30T02:12:00.000Z",
+    valid_at: validAt,
+    invalid_at: invalidAt,
+    expired_at: expiredAt,
+    episodes: [episode],
+    attributes: {},
+  };
+}
+
+function taskPrepNodes(): MemoryNode[] {
+  return [
+    node("eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01", "北窗控制台", ["Entity"], "任务准备样例里的一个项目，不是真实记忆。", TASK_PREP_NORTH_GROUP),
+    node("eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02", "南窗实验室", ["Entity"], "任务准备样例里的另一个项目，用来确认事实不会串组。", TASK_PREP_SOUTH_GROUP),
+  ];
+}
+
+function taskPrepFacts(): MemoryFact[] {
+  const north = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01";
+  const south = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02";
+  return [
+    taskPrepFact(
+      TASK_PREP_NORTH_CURRENT[0],
+      "界面决定",
+      "任务准备样例：北窗控制台当前决定保持暖色纸面。",
+      TASK_PREP_NORTH_GROUP,
+      TASK_PREP_CURRENT_VALID_AT,
+      null,
+      TASK_PREP_CURRENT_EXPIRED_AT,
+      TASK_PREP_NORTH_EPISODES[0],
+      north,
+      north,
+    ),
+    taskPrepFact(
+      TASK_PREP_NORTH_CURRENT[1],
+      "读取方式",
+      "任务准备样例：北窗控制台当前决定只通过已有的事实查询读取记忆。",
+      TASK_PREP_NORTH_GROUP,
+      "2026-02-28T16:00:00.000Z",
+      null,
+      null,
+      TASK_PREP_NORTH_EPISODES[1],
+      north,
+      north,
+    ),
+    taskPrepFact(
+      TASK_PREP_NORTH_UNSELECTED,
+      "日志决定",
+      "任务准备样例：北窗控制台当前决定把操作日志先脱敏再显示。",
+      TASK_PREP_NORTH_GROUP,
+      "2026-03-31T16:00:00.000Z",
+      null,
+      null,
+      TASK_PREP_NORTH_EPISODES[2],
+      north,
+      north,
+    ),
+    taskPrepFact(
+      TASK_PREP_NORTH_HISTORY,
+      "工作目录",
+      "任务准备样例：北窗控制台曾经把工作目录写成旧路径，这段决策已经结束。",
+      TASK_PREP_NORTH_GROUP,
+      TASK_PREP_HISTORY_VALID_AT,
+      TASK_PREP_HISTORY_INVALID_AT,
+      null,
+      TASK_PREP_NORTH_EPISODES[3],
+      north,
+      north,
+    ),
+    taskPrepFact(
+      TASK_PREP_SOUTH_CURRENT,
+      "工作目录",
+      "任务准备样例：南窗实验室当前决定使用另一套工作目录。",
+      TASK_PREP_SOUTH_GROUP,
+      "2026-03-31T16:00:00.000Z",
+      null,
+      null,
+      TASK_PREP_SOUTH_EPISODE,
+      south,
+      south,
+    ),
+  ];
+}
+
+function taskPrepEpisodes(): MemoryEpisode[] {
+  const rows: Array<[string, string, string, string]> = [
+    [TASK_PREP_NORTH_EPISODES[0], "任务准备样例·暖色纸面", "北窗控制台把界面保持为暖色纸面。这是虚构说明，不会写入 Graphiti。", TASK_PREP_NORTH_GROUP],
+    [TASK_PREP_NORTH_EPISODES[1], "任务准备样例·事实查询", "北窗控制台只通过已有的事实查询读取记忆。这是虚构说明。", TASK_PREP_NORTH_GROUP],
+    [TASK_PREP_NORTH_EPISODES[2], "任务准备样例·日志脱敏", "北窗控制台把操作日志先脱敏再显示。这是虚构说明。", TASK_PREP_NORTH_GROUP],
+    [TASK_PREP_NORTH_EPISODES[3], "任务准备样例·旧路径", "北窗控制台曾经把工作目录写成旧路径，这段已经结束。这是虚构说明。", TASK_PREP_NORTH_GROUP],
+    [TASK_PREP_SOUTH_EPISODE, "任务准备样例·南窗目录", "南窗实验室使用另一套工作目录。这是虚构说明，不属于北窗。", TASK_PREP_SOUTH_GROUP],
+  ];
+  return rows.map(([uuid, name, content, groupId]) => ({
+    uuid,
+    name,
+    content,
+    created_at: "2026-11-30T02:12:00.000Z",
+    source: "text",
+    source_description: name,
+    group_id: groupId,
+  }));
 }
 
 function reviewSampleNodes(): MemoryNode[] {
@@ -129,6 +361,197 @@ function reviewFact(
     episodes: [episode],
     attributes: {},
   };
+}
+
+function acceptanceSampleNodes(): MemoryNode[] {
+  return [
+    node(SAMPLE_ACCEPTANCE_PROJECT_MAIN, "同名项目", ["Entity"], "分组 main 里的同名项目，不是真实记忆。"),
+    node(SAMPLE_ACCEPTANCE_PERSON_JIA, "甲", ["Person"], "分组 main 里同名项目的负责人。"),
+    node(SAMPLE_ACCEPTANCE_PROJECT_FIELD, "同名项目", ["Entity"], "分组 field 里的同名项目，和 main 不是同一个项目。", SAMPLE_ACCEPTANCE_FIELD_GROUP),
+    node(SAMPLE_ACCEPTANCE_PERSON_YI, "乙", ["Person"], "分组 field 里同名项目的负责人。", SAMPLE_ACCEPTANCE_FIELD_GROUP),
+    node(SAMPLE_ACCEPTANCE_PROJECT_HANDOFF, "交接项目", ["Entity"], "验收套件里换过负责人的项目。"),
+    node(SAMPLE_ACCEPTANCE_PERSON_SHEN, "沈昭", ["Person"], "交接项目在 2026-06-01 之前的负责人。"),
+    node(SAMPLE_ACCEPTANCE_PERSON_PEI, "裴宁", ["Person"], "交接项目从 2026-06-01 起的负责人。"),
+    node(SAMPLE_ACCEPTANCE_PROJECT_OVERLAP, "重叠项目", ["Entity"], "验收套件里两条事实有效期重叠的项目。"),
+    node(SAMPLE_ACCEPTANCE_PERSON_SU, "苏晚", ["Person"], "重叠项目上半段的预算负责人。"),
+    node(SAMPLE_ACCEPTANCE_PERSON_GU, "顾川", ["Person"], "重叠项目下半段的预算负责人，和苏晚有一段重叠。"),
+  ];
+}
+
+function acceptanceFact(
+  uuid: string,
+  name: string,
+  fact: string,
+  source: string,
+  target: string,
+  groupId: string,
+  validAt: string,
+  invalidAt: string | null,
+  expiredAt: string | null,
+  episode: string,
+): MemoryFact {
+  return {
+    uuid,
+    name,
+    fact,
+    source_node_uuid: source,
+    target_node_uuid: target,
+    group_id: groupId,
+    created_at: validAt,
+    valid_at: validAt,
+    invalid_at: invalidAt,
+    expired_at: expiredAt,
+    episodes: [episode],
+    attributes: {},
+  };
+}
+
+function acceptanceSampleFacts(): MemoryFact[] {
+  return [
+    acceptanceFact(
+      SAMPLE_ACCEPTANCE_ALIAS_MAIN,
+      "验收负责人",
+      "验收同名项目：分组 main 里的项目「同名项目」由甲负责。",
+      SAMPLE_ACCEPTANCE_PROJECT_MAIN,
+      SAMPLE_ACCEPTANCE_PERSON_JIA,
+      "main",
+      SAMPLE_ACCEPTANCE_YEAR_START,
+      null,
+      null,
+      SAMPLE_ACCEPTANCE_EPISODE_ALIAS_MAIN,
+    ),
+    acceptanceFact(
+      SAMPLE_ACCEPTANCE_ALIAS_FIELD,
+      "验收负责人",
+      "验收同名项目：分组 field 里的项目「同名项目」由乙负责。",
+      SAMPLE_ACCEPTANCE_PROJECT_FIELD,
+      SAMPLE_ACCEPTANCE_PERSON_YI,
+      SAMPLE_ACCEPTANCE_FIELD_GROUP,
+      SAMPLE_ACCEPTANCE_YEAR_START,
+      null,
+      null,
+      SAMPLE_ACCEPTANCE_EPISODE_ALIAS_FIELD,
+    ),
+    acceptanceFact(
+      SAMPLE_ACCEPTANCE_HANDOFF_FORMER,
+      "验收负责人",
+      "验收更换负责人：交接项目在北京时间 2026-06-01 之前由沈昭负责。",
+      SAMPLE_ACCEPTANCE_PROJECT_HANDOFF,
+      SAMPLE_ACCEPTANCE_PERSON_SHEN,
+      "main",
+      SAMPLE_ACCEPTANCE_YEAR_START,
+      SAMPLE_ACCEPTANCE_HANDOFF_AT,
+      SAMPLE_ACCEPTANCE_SHEN_EXPIRED_AT,
+      SAMPLE_ACCEPTANCE_EPISODE_HANDOFF,
+    ),
+    acceptanceFact(
+      SAMPLE_ACCEPTANCE_HANDOFF_CURRENT,
+      "验收负责人",
+      "验收更换负责人：交接项目从北京时间 2026-06-01 起由裴宁负责。",
+      SAMPLE_ACCEPTANCE_PROJECT_HANDOFF,
+      SAMPLE_ACCEPTANCE_PERSON_PEI,
+      "main",
+      SAMPLE_ACCEPTANCE_HANDOFF_AT,
+      null,
+      null,
+      SAMPLE_ACCEPTANCE_EPISODE_HANDOFF,
+    ),
+    acceptanceFact(
+      SAMPLE_ACCEPTANCE_OVERLAP_LEFT,
+      "预算负责人",
+      "验收有效期重叠：重叠项目的预算负责人是苏晚，到北京时间 2026-09-01 止。",
+      SAMPLE_ACCEPTANCE_PROJECT_OVERLAP,
+      SAMPLE_ACCEPTANCE_PERSON_SU,
+      "main",
+      SAMPLE_ACCEPTANCE_YEAR_START,
+      SAMPLE_ACCEPTANCE_OVERLAP_LEFT_END,
+      null,
+      SAMPLE_ACCEPTANCE_EPISODE_OVERLAP,
+    ),
+    acceptanceFact(
+      SAMPLE_ACCEPTANCE_OVERLAP_RIGHT,
+      "预算负责人",
+      "验收有效期重叠：重叠项目的预算负责人是顾川，从北京时间 2026-06-01 起，和苏晚有一段重叠。",
+      SAMPLE_ACCEPTANCE_PROJECT_OVERLAP,
+      SAMPLE_ACCEPTANCE_PERSON_GU,
+      "main",
+      SAMPLE_ACCEPTANCE_HANDOFF_AT,
+      SAMPLE_ACCEPTANCE_OVERLAP_RIGHT_END,
+      null,
+      SAMPLE_ACCEPTANCE_EPISODE_OVERLAP,
+    ),
+  ];
+}
+
+function citationFact(
+  uuid: string,
+  name: string,
+  fact: string,
+  validAt: string,
+  invalidAt: string | null,
+  episode: string,
+  expiredAt: string | null = null,
+): MemoryFact {
+  return {
+    uuid,
+    name,
+    fact,
+    source_node_uuid: SAMPLE_CITATION_TASK,
+    target_node_uuid: SAMPLE_CITATION_WINDOW,
+    group_id: "main",
+    created_at: validAt,
+    valid_at: validAt,
+    invalid_at: invalidAt,
+    expired_at: expiredAt,
+    episodes: [episode],
+    attributes: {},
+  };
+}
+
+function citationSampleFacts(): MemoryFact[] {
+  return [
+    citationFact(
+      SAMPLE_CITATION_TOP,
+      SAMPLE_CITATION_TOP_NAME,
+      SAMPLE_CITATION_TOP_TEXT,
+      SAMPLE_CITATION_OPEN_VALID_AT,
+      null,
+      SAMPLE_CITATION_EPISODE_OPEN,
+    ),
+    citationFact(
+      SAMPLE_CITATION_CURRENT,
+      SAMPLE_CITATION_CURRENT_NAME,
+      SAMPLE_CITATION_CURRENT_TEXT,
+      SAMPLE_CITATION_OPEN_VALID_AT,
+      null,
+      SAMPLE_CITATION_EPISODE_OPEN,
+    ),
+    citationFact(
+      SAMPLE_CITATION_EXPIRED,
+      SAMPLE_CITATION_EXPIRED_NAME,
+      SAMPLE_CITATION_EXPIRED_NOW,
+      SAMPLE_CITATION_OPEN_VALID_AT,
+      SAMPLE_CITATION_EXPIRED_AT,
+      SAMPLE_CITATION_EPISODE_CLOSED,
+    ),
+    citationFact(
+      SAMPLE_CITATION_HISTORICAL,
+      SAMPLE_CITATION_HISTORICAL_NAME,
+      SAMPLE_CITATION_HISTORICAL_TEXT,
+      SAMPLE_CITATION_BACKGROUND_VALID_AT,
+      SAMPLE_CITATION_BACKGROUND_INVALID_AT,
+      SAMPLE_CITATION_EPISODE_BACKGROUND,
+    ),
+    citationFact(
+      SAMPLE_CITATION_BURIED,
+      SAMPLE_CITATION_BURIED_NAME,
+      SAMPLE_CITATION_BURIED_TEXT,
+      SAMPLE_CITATION_OPEN_VALID_AT,
+      null,
+      SAMPLE_CITATION_EPISODE_OPEN,
+      SAMPLE_CITATION_OPEN_VALID_AT,
+    ),
+  ];
 }
 
 function reviewSampleFacts(): MemoryFact[] {
@@ -215,6 +638,10 @@ export function createSampleSeed(now = new Date()): {
     node(SAMPLE_LAB_PEER, "实验室对端", ["Object"], "和实验室节点组成一条失效边。", SAMPLE_LAB_GROUP),
     node(SAMPLE_DATE_WINDOW.nodeUuid, "样例日期窗", ["Event"], "一条有明确生效日和失效日的事实，用来演示截至日期。"),
     ...reviewSampleNodes(),
+    ...acceptanceSampleNodes(),
+    node(SAMPLE_CITATION_TASK, "样例派单", ["Entity"], "派单前引用检查里的虚构任务，不是真实记忆。"),
+    node(SAMPLE_CITATION_WINDOW, "样例窗口", ["Event"], "派单引用探针里被引用的一段说明。"),
+    ...taskPrepNodes(),
   ];
   const facts: MemoryFact[] = [
     {
@@ -414,6 +841,9 @@ export function createSampleSeed(now = new Date()): {
       attributes: {},
     })),
     ...reviewSampleFacts(),
+    ...acceptanceSampleFacts(),
+    ...citationSampleFacts(),
+    ...taskPrepFacts(),
   ];
   const olderEpisodes: MemoryEpisode[] = Array.from({ length: 9 }, (_, index) => {
     const day = 29 - index;
@@ -474,7 +904,71 @@ export function createSampleSeed(now = new Date()): {
       source_description: "待核对样例·来源乙",
       group_id: "main",
     },
+    {
+      uuid: SAMPLE_ACCEPTANCE_EPISODE_ALIAS_MAIN,
+      name: "验收同名项目·main",
+      content: "验收套件。分组 main 的项目也叫「同名项目」，负责人是甲。这是虚构说明，不会写入 Graphiti。",
+      created_at: "2026-11-30T02:06:00.000Z",
+      source: "text",
+      source_description: "验收同名项目·main",
+      group_id: "main",
+    },
+    {
+      uuid: SAMPLE_ACCEPTANCE_EPISODE_ALIAS_FIELD,
+      name: "验收同名项目·field",
+      content: "验收套件。分组 field 的项目也叫「同名项目」，负责人是乙。它和 main 里的同名项目不是同一条事实。",
+      created_at: "2026-11-30T02:05:00.000Z",
+      source: "text",
+      source_description: "验收同名项目·field",
+      group_id: SAMPLE_ACCEPTANCE_FIELD_GROUP,
+    },
+    {
+      uuid: SAMPLE_ACCEPTANCE_EPISODE_HANDOFF,
+      name: "验收更换负责人",
+      content: "验收套件。交接项目在北京时间 2026-06-01 之前由沈昭负责，从这一刻起换成裴宁。两段相接，expired_at 不表示沈昭提前失效。",
+      created_at: "2026-11-30T02:04:00.000Z",
+      source: "text",
+      source_description: "验收更换负责人",
+      group_id: "main",
+    },
+    {
+      uuid: SAMPLE_ACCEPTANCE_EPISODE_OVERLAP,
+      name: "验收有效期重叠",
+      content: "验收套件。重叠项目的预算负责人苏晚和顾川在北京时间 2026 年 6 月到 9 月同时有效。这是虚构说明。",
+      created_at: "2026-11-30T02:03:00.000Z",
+      source: "text",
+      source_description: "验收有效期重叠",
+      group_id: "main",
+    },
+    {
+      uuid: SAMPLE_CITATION_EPISODE_OPEN,
+      name: "派单引用·当时还开着",
+      content: "派单引用探针。保存草稿时窗口还开着，任务记下了这条来源。这是虚构说明，不会写入 Graphiti。",
+      created_at: "2026-04-01T00:00:00.000Z",
+      source: "text",
+      source_description: "派单引用·当时还开着",
+      group_id: "main",
+    },
+    {
+      uuid: SAMPLE_CITATION_EPISODE_CLOSED,
+      name: "派单引用·窗口已关闭",
+      content: "派单引用探针。窗口已经关闭，这是现在能读到的来源。这是虚构说明，不会写入 Graphiti。",
+      created_at: "2026-06-01T00:00:00.000Z",
+      source: "text",
+      source_description: "派单引用·窗口已关闭",
+      group_id: "main",
+    },
+    {
+      uuid: SAMPLE_CITATION_EPISODE_BACKGROUND,
+      name: "派单引用·历史背景",
+      content: "派单引用探针。保存草稿时主动把这段留作历史背景。这是虚构说明，不会写入 Graphiti。",
+      created_at: "2025-01-01T00:00:00.000Z",
+      source: "text",
+      source_description: "派单引用·历史背景",
+      group_id: "main",
+    },
     ...olderEpisodes,
+    ...taskPrepEpisodes(),
   ];
   return { nodes, facts, episodes };
 }
@@ -535,6 +1029,18 @@ export class SampleMemory {
     const group = normalizeStoredGroup(groupId);
     return this.facts.find((fact) => fact.uuid === uuid && fact.group_id === group) ?? null;
   }
+
+  /**
+   * 派单前引用检查按 UUID 读事实。
+   * 超时那条 UUID 不在事实列表里，这里抛出超时，避免被当成「没有这条事实」。
+   */
+  readCitationFact(uuid: string, groupId: string): MemoryFact | null {
+    if (uuid === SAMPLE_CITATION_TIMEOUT) {
+      throw new McpCallError("The operation was aborted due to timeout");
+    }
+    return this.factByUuid(uuid, groupId);
+  }
+
 
   nodeByUuid(uuid: string, groupId: string): MemoryNode | null {
     const group = normalizeStoredGroup(groupId);
