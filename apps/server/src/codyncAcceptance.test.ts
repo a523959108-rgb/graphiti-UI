@@ -32,6 +32,7 @@ import { CodyncStore } from "./codyncStore.js";
 const NOW = new Date("2026-11-30T04:00:00.000Z");
 const GRAPHITI_URL = "http://127.0.0.1:9/mcp";
 const PAPER_BODY = textOf(CODYNC_SAMPLE_THREAD_READ[codyncReadKey("bot-paper", "task-paper-001")]?.thread.result);
+const REWRITTEN_BODY = "第二次改过的纸样结论，不应再次写入。";
 
 interface CodyncScript {
   listError: Error | null;
@@ -304,5 +305,31 @@ describe("Codync 任务结论导入", () => {
     expect(saved.status).toBe(200);
     const savedBody = (await saved.json()) as { imports: CodyncImportRecord[] };
     expect(savedBody.imports).toEqual([payload.import]);
+  });
+
+  it("同一任务再提交到同一分组不会再次写入", async () => {
+    const { app, calls, memoryArgs } = await harness();
+    const first = await postImport(app);
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as ImportPayload;
+    expect(firstBody.duplicate).toBe(false);
+
+    const second = await postImport(app, paperRequest(REWRITTEN_BODY));
+    expect(second.status).toBe(200);
+    const secondBody = (await second.json()) as ImportPayload;
+    expect(secondBody.duplicate).toBe(true);
+    expect(secondBody.resubmitted).toBe(false);
+    expect(secondBody.receipt.submissionId).toBe(firstBody.receipt.submissionId);
+    expect(secondBody.receipt.bodyExcerpt).toContain("纸样柜按季节分三层");
+    expect(secondBody.receipt.bodyExcerpt).not.toContain("第二次改过");
+    expectPaperImport(secondBody.import, firstBody.receipt.submissionId);
+    expect(calls).toEqual(["add_memory"]);
+    expect(memoryArgs).toHaveLength(1);
+    expect(memoryArgs[0]?.episode_body).toBe(PAPER_BODY);
+
+    const saved = await app.request("/api/codync/imports");
+    const savedBody = (await saved.json()) as { imports: CodyncImportRecord[] };
+    expect(savedBody.imports).toHaveLength(1);
+    expect(savedBody.imports[0]?.submissionId).toBe(firstBody.receipt.submissionId);
   });
 });
