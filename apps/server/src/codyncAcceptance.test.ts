@@ -100,6 +100,12 @@ function paperRequest(body: string = PAPER_BODY): Record<string, unknown> {
   };
 }
 
+function errorText(body: unknown): string {
+  if (!body || typeof body !== "object") return "";
+  const record = body as { error?: unknown; message?: unknown };
+  return [record.error, record.message].filter((item): item is string => typeof item === "string").join("\n");
+}
+
 function scriptedCodync(script: CodyncScript): CodyncCaller {
   const caller = {
     transport: "sample",
@@ -331,5 +337,46 @@ describe("Codync 任务结论导入", () => {
     const savedBody = (await saved.json()) as { imports: CodyncImportRecord[] };
     expect(savedBody.imports).toHaveLength(1);
     expect(savedBody.imports[0]?.submissionId).toBe(firstBody.receipt.submissionId);
+  });
+
+  it("Codync 断开时列表和首次导入失败，已有记录仍返回原回执", async () => {
+    const listed = await harness({ listError: unavailable() });
+    const tasks = await listed.app.request("/api/codync/tasks");
+    expect(tasks.status).toBe(503);
+    expect(errorText(await tasks.json())).toContain("Codync 未连接");
+    expect(listed.script.calls).toContain("listDone");
+    expect(listed.calls).toEqual([]);
+    expect(listed.urls).toEqual([]);
+    const listedImports = (await (await listed.app.request("/api/codync/imports")).json()) as { imports: unknown[] };
+    expect(listedImports.imports).toEqual([]);
+
+    const blocked = await harness({ readError: unavailable() });
+    const denied = await postImport(blocked.app);
+    expect(denied.status).toBe(503);
+    expect(errorText(await denied.json())).toContain("Codync 未连接");
+    expect(blocked.calls).toEqual([]);
+    expect(blocked.memoryArgs).toEqual([]);
+    expect(blocked.urls).toEqual([]);
+    const deniedImports = (await (await blocked.app.request("/api/codync/imports")).json()) as { imports: unknown[] };
+    const deniedReceipts = (await (await blocked.app.request("/api/receipts")).json()) as { receipts: unknown[] };
+    expect(deniedImports.imports).toEqual([]);
+    expect(deniedReceipts.receipts).toEqual([]);
+    expect(blocked.script.calls).toContain("read:bot-paper/task-paper-001");
+
+    const ready = await harness();
+    const first = await postImport(ready.app);
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as ImportPayload;
+    const seen = ready.script.calls.length;
+    ready.script.listError = unavailable();
+    ready.script.readError = unavailable();
+    const again = await postImport(ready.app, paperRequest(REWRITTEN_BODY));
+    expect(again.status).toBe(200);
+    const againBody = (await again.json()) as ImportPayload;
+    expect(againBody.duplicate).toBe(true);
+    expect(againBody.receipt.submissionId).toBe(firstBody.receipt.submissionId);
+    expect(againBody.import.submissionId).toBe(firstBody.receipt.submissionId);
+    expect(ready.script.calls).toHaveLength(seen);
+    expect(ready.calls).toEqual(["add_memory"]);
   });
 });
