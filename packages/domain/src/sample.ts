@@ -63,6 +63,50 @@ export const SAMPLE_REVIEW_LEAD_EXPIRED_AT = "2025-06-01T02:00:00.000Z";
 /** 北京时间 2026-06-01 00:00。和上一条重叠；若把上一条的 invalid_at 设成这个时刻，两段就不再重叠。 */
 export const SAMPLE_REVIEW_PEER_VALID_AT = "2026-05-31T16:00:00.000Z";
 
+/**
+ * 派单前引用检查专用。查询词只命中这一簇，顺序稳定。
+ * 前四条占满 Top K，第五条按 UUID 仍能读到。超时 UUID 不在事实列表里。
+ */
+export const SAMPLE_CITATION_QUERY = "派单引用探针";
+export const SAMPLE_CITATION_TOP_K = 4;
+export const SAMPLE_CITATION_TOP_NAME = "派单占位";
+export const SAMPLE_CITATION_CURRENT_NAME = "当前说明";
+export const SAMPLE_CITATION_EXPIRED_NAME = "窗口状态";
+export const SAMPLE_CITATION_HISTORICAL_NAME = "历史对照";
+export const SAMPLE_CITATION_BURIED_NAME = "补充说明";
+export const SAMPLE_CITATION_TOP = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb41";
+export const SAMPLE_CITATION_CURRENT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb42";
+export const SAMPLE_CITATION_EXPIRED = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb43";
+export const SAMPLE_CITATION_HISTORICAL = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb44";
+export const SAMPLE_CITATION_TIMEOUT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb45";
+export const SAMPLE_CITATION_BURIED = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb46";
+export const SAMPLE_CITATION_RANK = [
+  SAMPLE_CITATION_TOP,
+  SAMPLE_CITATION_CURRENT,
+  SAMPLE_CITATION_EXPIRED,
+  SAMPLE_CITATION_HISTORICAL,
+] as const;
+export const SAMPLE_CITATION_EPISODE_OPEN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50";
+export const SAMPLE_CITATION_EPISODE_CLOSED = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa51";
+export const SAMPLE_CITATION_EPISODE_BACKGROUND = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa52";
+/** 北京时间 2026-04-01 00:00。 */
+export const SAMPLE_CITATION_OPEN_VALID_AT = "2026-03-31T16:00:00.000Z";
+/** 北京时间 2026-06-01 00:00。保存草稿之后才写上的失效时间。 */
+export const SAMPLE_CITATION_EXPIRED_AT = "2026-05-31T16:00:00.000Z";
+/** 北京时间 2025-01-01 00:00。 */
+export const SAMPLE_CITATION_BACKGROUND_VALID_AT = "2024-12-31T16:00:00.000Z";
+/** 北京时间 2026-01-01 00:00。保存时这条背景已经结束。 */
+export const SAMPLE_CITATION_BACKGROUND_INVALID_AT = "2025-12-31T16:00:00.000Z";
+export const SAMPLE_CITATION_TOP_TEXT = "派单引用探针甲：这条只用来占住 Top K 的第一位，草稿没有引用它。";
+export const SAMPLE_CITATION_CURRENT_TEXT = "派单引用探针乙：样例任务仍通过回环控制台读取共享记忆。";
+export const SAMPLE_CITATION_EXPIRED_THEN = "派单引用探针丙：样例窗口当时还开着。";
+export const SAMPLE_CITATION_EXPIRED_NOW = "派单引用探针丙：样例窗口已经关闭。";
+export const SAMPLE_CITATION_HISTORICAL_TEXT = "派单引用探针丁：这段说明只作历史对照，有效期在保存前已经结束。";
+export const SAMPLE_CITATION_BURIED_TEXT = "派单引用探针戊：这条说明会跌出 Top K，仍可按事实 UUID 读到。";
+export const SAMPLE_CITATION_TIMEOUT_TEXT = "派单引用探针：保存草稿时记下的说明。按这条 UUID 再读会超时。";
+const SAMPLE_CITATION_TASK = "99999999-9999-4999-8999-999999999951";
+const SAMPLE_CITATION_WINDOW = "99999999-9999-4999-8999-999999999952";
+
 /** 供截至日期演示。生效、失效都是北京时间整点，expired_at 故意落在生效之前。 */
 export const SAMPLE_DATE_WINDOW = {
   uuid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb12",
@@ -129,6 +173,77 @@ function reviewFact(
     episodes: [episode],
     attributes: {},
   };
+}
+
+function citationFact(
+  uuid: string,
+  name: string,
+  fact: string,
+  validAt: string,
+  invalidAt: string | null,
+  episode: string,
+  expiredAt: string | null = null,
+): MemoryFact {
+  return {
+    uuid,
+    name,
+    fact,
+    source_node_uuid: SAMPLE_CITATION_TASK,
+    target_node_uuid: SAMPLE_CITATION_WINDOW,
+    group_id: "main",
+    created_at: validAt,
+    valid_at: validAt,
+    invalid_at: invalidAt,
+    expired_at: expiredAt,
+    episodes: [episode],
+    attributes: {},
+  };
+}
+
+function citationSampleFacts(): MemoryFact[] {
+  return [
+    citationFact(
+      SAMPLE_CITATION_TOP,
+      SAMPLE_CITATION_TOP_NAME,
+      SAMPLE_CITATION_TOP_TEXT,
+      SAMPLE_CITATION_OPEN_VALID_AT,
+      null,
+      SAMPLE_CITATION_EPISODE_OPEN,
+    ),
+    citationFact(
+      SAMPLE_CITATION_CURRENT,
+      SAMPLE_CITATION_CURRENT_NAME,
+      SAMPLE_CITATION_CURRENT_TEXT,
+      SAMPLE_CITATION_OPEN_VALID_AT,
+      null,
+      SAMPLE_CITATION_EPISODE_OPEN,
+    ),
+    citationFact(
+      SAMPLE_CITATION_EXPIRED,
+      SAMPLE_CITATION_EXPIRED_NAME,
+      SAMPLE_CITATION_EXPIRED_NOW,
+      SAMPLE_CITATION_OPEN_VALID_AT,
+      SAMPLE_CITATION_EXPIRED_AT,
+      SAMPLE_CITATION_EPISODE_CLOSED,
+    ),
+    citationFact(
+      SAMPLE_CITATION_HISTORICAL,
+      SAMPLE_CITATION_HISTORICAL_NAME,
+      SAMPLE_CITATION_HISTORICAL_TEXT,
+      SAMPLE_CITATION_BACKGROUND_VALID_AT,
+      SAMPLE_CITATION_BACKGROUND_INVALID_AT,
+      SAMPLE_CITATION_EPISODE_BACKGROUND,
+    ),
+    citationFact(
+      SAMPLE_CITATION_BURIED,
+      SAMPLE_CITATION_BURIED_NAME,
+      SAMPLE_CITATION_BURIED_TEXT,
+      SAMPLE_CITATION_OPEN_VALID_AT,
+      null,
+      SAMPLE_CITATION_EPISODE_OPEN,
+      SAMPLE_CITATION_OPEN_VALID_AT,
+    ),
+  ];
 }
 
 function reviewSampleFacts(): MemoryFact[] {
@@ -215,6 +330,8 @@ export function createSampleSeed(now = new Date()): {
     node(SAMPLE_LAB_PEER, "实验室对端", ["Object"], "和实验室节点组成一条失效边。", SAMPLE_LAB_GROUP),
     node(SAMPLE_DATE_WINDOW.nodeUuid, "样例日期窗", ["Event"], "一条有明确生效日和失效日的事实，用来演示截至日期。"),
     ...reviewSampleNodes(),
+    node(SAMPLE_CITATION_TASK, "样例派单", ["Entity"], "派单前引用检查里的虚构任务，不是真实记忆。"),
+    node(SAMPLE_CITATION_WINDOW, "样例窗口", ["Event"], "派单引用探针里被引用的一段说明。"),
   ];
   const facts: MemoryFact[] = [
     {
@@ -414,6 +531,7 @@ export function createSampleSeed(now = new Date()): {
       attributes: {},
     })),
     ...reviewSampleFacts(),
+    ...citationSampleFacts(),
   ];
   const olderEpisodes: MemoryEpisode[] = Array.from({ length: 9 }, (_, index) => {
     const day = 29 - index;
@@ -472,6 +590,33 @@ export function createSampleSeed(now = new Date()): {
       created_at: "2026-11-30T02:07:00.000Z",
       source: "text",
       source_description: "待核对样例·来源乙",
+      group_id: "main",
+    },
+    {
+      uuid: SAMPLE_CITATION_EPISODE_OPEN,
+      name: "派单引用·当时还开着",
+      content: "派单引用探针。保存草稿时窗口还开着，任务记下了这条来源。这是虚构说明，不会写入 Graphiti。",
+      created_at: "2026-04-01T00:00:00.000Z",
+      source: "text",
+      source_description: "派单引用·当时还开着",
+      group_id: "main",
+    },
+    {
+      uuid: SAMPLE_CITATION_EPISODE_CLOSED,
+      name: "派单引用·窗口已关闭",
+      content: "派单引用探针。窗口已经关闭，这是现在能读到的来源。这是虚构说明，不会写入 Graphiti。",
+      created_at: "2026-06-01T00:00:00.000Z",
+      source: "text",
+      source_description: "派单引用·窗口已关闭",
+      group_id: "main",
+    },
+    {
+      uuid: SAMPLE_CITATION_EPISODE_BACKGROUND,
+      name: "派单引用·历史背景",
+      content: "派单引用探针。保存草稿时主动把这段留作历史背景。这是虚构说明，不会写入 Graphiti。",
+      created_at: "2025-01-01T00:00:00.000Z",
+      source: "text",
+      source_description: "派单引用·历史背景",
       group_id: "main",
     },
     ...olderEpisodes,
@@ -534,6 +679,17 @@ export class SampleMemory {
   factByUuid(uuid: string, groupId: string): MemoryFact | null {
     const group = normalizeStoredGroup(groupId);
     return this.facts.find((fact) => fact.uuid === uuid && fact.group_id === group) ?? null;
+  }
+
+  /**
+   * 派单前引用检查按 UUID 读事实。
+   * 超时那条 UUID 不在事实列表里，这里抛出超时，避免被当成「没有这条事实」。
+   */
+  readCitationFact(uuid: string, groupId: string): MemoryFact | null {
+    if (uuid === SAMPLE_CITATION_TIMEOUT) {
+      throw new McpCallError("The operation was aborted due to timeout");
+    }
+    return this.factByUuid(uuid, groupId);
   }
 
   nodeByUuid(uuid: string, groupId: string): MemoryNode | null {

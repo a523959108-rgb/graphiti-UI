@@ -115,3 +115,19 @@ npx vite --config apps/web/vite.activity.config.ts
 别名写在 `source-aliases.json`，与 `settings.json`、`receipts.json` 同一目录。开发时是 `apps/server/data/source-aliases.json`，该目录已忽略，不进仓库，也不进浏览器本地存储。像密钥的来源说明或 Agent 名称会拒绝保存。规格在 [docs/PRD.md](docs/PRD.md) 第 18 节。
 
 样例演示：状态页改成样例模式，打开「设置」，把 `local-agent-migration import-ready` 和 `共享记忆-可导入事实草稿.md (2026-11-30)` 都填成同一个 Agent 名称并保存，再打开「活动」查看筛选和标签。
+
+## 派单前引用检查
+
+保存草稿时选定的事实，可以在派单前按原来的分组和事实 UUID 再读一遍。结果分成仍有效、已失效、当时主动选作历史背景、当前无法核实。已失效的引用单独列出；保存时就选成历史背景的，不放进这一类。核实使用 `get_entity_edge`，不用 `search_memory_facts` 的 Top K。跌出 Top K 的事实仍按 UUID 核实。
+
+暂时无法核实的引用保留旧快照。依据或来源有变化时，页面展示草稿和当前两边的原文、有效期和来源，由操作者勾选后才更新草稿。接口不保存任务草稿。
+
+`POST /api/task-citations/check` 做核实。`POST /api/task-citations/apply` 只更新请求里点名的、并且这次读到了的引用。任务预览页渲染 `apps/web/src/citation/CitationCheckPanel.tsx`，用 `onDraftChange` 写回自己的草稿。本功能不改左侧导航。规格在 [docs/PRD.md](docs/PRD.md) 第 21 节。
+
+样例页：
+
+```bash
+npx vite --config apps/web/vite.citation.config.ts
+```
+
+打开 `http://127.0.0.1:5175/citation.html`。先把模式改成「样例」。五条样例覆盖仍有效、后来失效、主动历史背景、服务超时，以及跌出 Top 4 仍能按 UUID 核实。云环境没有真实的 `127.0.0.1:8765`，用这页和样例接口验收。真实 MCP 上的 `get_entity_edge` 需要在本机再看一次。
