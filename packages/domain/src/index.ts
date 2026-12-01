@@ -215,6 +215,36 @@ export {
   timelineTraceRequest,
 } from "./entityTimeline.js";
 export type { EntityTimeline, TimelineEntry, TimelineGroup } from "./entityTimeline.js";
+export {
+  HANDOFF_DISPOSITION_LABEL,
+  HANDOFF_RULE,
+  HANDOFF_SAMPLE_IDS,
+  HANDOFF_SAMPLE_NOTE,
+  HandoffBook,
+  buildHandoffComparison,
+  buildHandoffMemoryDraft,
+  buildHandoffReviewPrompt,
+  createHandoffSample,
+  handoffCanDraft,
+  isHandoffScenario,
+  listHandoffSamples,
+  parseHandoffs,
+  presentHandoff,
+} from "./handoff.js";
+export type {
+  HandoffComparison,
+  HandoffComparisonRow,
+  HandoffDisposition,
+  HandoffMemoryDraft,
+  HandoffOpinion,
+  HandoffPromptInput,
+  HandoffQuestion,
+  HandoffReview,
+  HandoffSampleMeta,
+  HandoffScenario,
+  HandoffSheet,
+  HandoffWrite,
+} from "./handoff.js";
 export { DEFAULT_SETTINGS } from "./types.js";
 export type {
   ConsoleMode,

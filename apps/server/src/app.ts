@@ -29,6 +29,8 @@ import type { CodyncStore } from "./codyncStore.js";
 import { collectStatus } from "./collectStatus.js";
 import { loadSubgraph, traceEpisodes } from "./graphRequest.js";
 import { queryFacts } from "./factQuery.js";
+import { mountHandoffRoutes } from "./handoffRoutes.js";
+import { HandoffStore } from "./handoffStore.js";
 import { mountReceiptRoutes, submitMemory } from "./memoryReceipt.js";
 import type { LogBuffer } from "./logBuffer.js";
 import { ReceiptStore } from "./receiptStore.js";
@@ -52,6 +54,7 @@ export interface AppDeps {
   processes: ProcessControl;
   sample: SampleMemory;
   receipts?: ReceiptStore;
+  handoffs?: HandoffStore;
   retrievalTests?: RetrievalStore;
   sourceAliases?: SourceAliasStore;
   memoryReviews?: MemoryReviewStore;
@@ -87,6 +90,7 @@ function textField(body: Record<string, unknown>, key: string): string {
 
 export function createApp(deps: AppDeps): Hono {
   const receipts = deps.receipts ?? new ReceiptStore(null, deps.now);
+  const handoffs = deps.handoffs ?? new HandoffStore(null, deps.now);
   const retrievalTests = deps.retrievalTests ?? new RetrievalStore(null, deps.now);
   const sourceAliases = deps.sourceAliases ?? new SourceAliasStore(null);
   const memoryReviews = deps.memoryReviews ?? new MemoryReviewStore(null, deps.now);
@@ -272,6 +276,7 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   mountReceiptRoutes(app, memoryDeps);
+  mountHandoffRoutes(app, { ...memoryDeps, handoffs });
   mountSourceAliasRoutes(app, {
     settings: deps.settings,
     logs: deps.logs,

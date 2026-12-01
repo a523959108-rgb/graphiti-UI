@@ -4,6 +4,7 @@ import { SampleMemory, redact } from "@graphiti-ui/domain";
 import { createApp } from "./app.js";
 import { CodyncCaller } from "./codyncClient.js";
 import { CodyncStore } from "./codyncStore.js";
+import { HandoffStore } from "./handoffStore.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
 import { ReceiptStore } from "./receiptStore.js";
 import { RetrievalStore } from "./retrievalStore.js";
@@ -45,6 +46,8 @@ export async function createRuntime(dataFile?: string | null) {
   await memoryReviews.load();
   const codyncImports = new CodyncStore(file ? path.join(path.dirname(file), "codync-imports.json") : null);
   await codyncImports.load();
+  const handoffs = new HandoffStore(file ? path.join(path.dirname(file), "agent-handoffs.json") : null);
+  await handoffs.load();
   const logs = new LogBuffer();
   const mcp = new McpClient(fetchTransport(fetch), () => settings.current.mcpUrl);
   const app = createApp({
@@ -61,6 +64,7 @@ export async function createRuntime(dataFile?: string | null) {
     memoryReviews,
     codync: codyncCaller(settings),
     codyncImports,
+    handoffs,
     now: () => new Date(),
     readLogFile: readLogTail,
     staticRoot: existingDirectory(process.env.GRAPHITI_UI_STATIC),

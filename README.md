@@ -132,3 +132,24 @@ npx vite --config apps/web/vite.activity.config.ts
 5. 同一 Bot 的两条导入：写入后的来源说明是 `submission:<uuid> Codync <Bot 名>`。打开「设置」，出现过的来源说明里是去掉这段前缀后的 `Codync 纸样助手`。把 Agent 名称填成「纸样助手」并保存，`resolveSourceWithAliases` 和 `buildActivityFeed` 的来源 id 都是 `alias:纸样助手`，活动流收成一个筛选项。各自的 `submission:<uuid>` 仍留在活动项的来源说明里，并对上不同的任务和回执，不会串线。共用样例列表里每个 Bot 只有一条已完成任务；第二条纸样任务由验收测试追加，用来锁住这一条。
 
 本机有 Codync 2.55 的 stdio MCP，并且 Graphiti 在 `127.0.0.1:8765` 时，再复验这些：把模式改回实时，用一条真实已完成任务导入一次；Codync 断开时应看到「Codync 未连接」；写入超时后用「查一下是否已提交」核对，不要自动再提交；重启控制台后，活动流仍能对上 Bot 和任务。云端没有这些服务，上面这一段还没有在本环境做过。
+
+## 多 Agent 交接单
+
+一张交接单包含原始需求、验收标准、实现结论、提交 SHA 或 PR 链接、待评审问题。对照页左边是实现，右边是评审，两边都标出 Agent 和来源任务。意见可以标成采纳、需复查或暂缓。双方一致时可以直接生成记忆草稿；有分歧时草稿保留双方依据和最终选择；评审失败时显示失败，实现结果仍留在单子上。确认草稿复用现有 `add_memory` 和写入回执，`source_description` 以 `submission:<uuid>` 开头。规格在 [docs/PRD.md](docs/PRD.md) 第 22 节。
+
+本页没有接进工作台主导航。预览入口：
+
+```bash
+npx vite --config apps/web/vite.handoff.config.ts
+```
+
+预览页在 `http://127.0.0.1:5175/handoff.html`，`/api` 代理到 `127.0.0.1:4177`。交接单写在 `agent-handoffs.json`，与 `settings.json`、`receipts.json` 同一目录。开发时是 `apps/server/data/agent-handoffs.json`，该目录已忽略。像密钥的正文会拒绝保存。
+
+三份虚构样例用来验收，不连接 `127.0.0.1:8765`：
+
+1. 先把模式改成样例。预览页上有「改用样例模式做验收」，也可以 `PUT /api/settings`，只把 `mode` 设为 `sample`。
+2. 「载入双方一致」：实现方是 Cursor，任务 `cursor-task-beijing-time`。可以改实现结论、保存，并复制评审提示。提示要求逐条给出结论、代码依据和剩余问题。直接生成草稿后点「确认写入样例」。回执写明没有发送到 Graphiti，来源说明以 `submission:` 开头。
+3. 「载入双方分歧」：草稿先不出现。把意见标为采纳后，草稿同时显示实现依据、评审依据和可编辑的最终选择。
+4. 「载入评审失败」：页面显示失败。原始需求、实现结论和提交引用还在，没有确认按钮。可以改交接单，再复制评审提示。
+
+再次载入同一份样例会恢复原文。刷新页面后，从「已保存的交接单」打开，编辑过的内容还在。时间显示为北京时间（Asia/Shanghai）。
