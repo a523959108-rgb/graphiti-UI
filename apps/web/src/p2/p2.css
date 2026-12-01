@@ -1,66 +1,95 @@
 .p2-panel {
-  background: var(--card, #fcf9f2);
-  border: 1px solid var(--line, #dcd1bf);
-  border-radius: var(--radius, 16px);
-  box-shadow: var(--shadow-sm);
-  padding: 16px 18px;
-  margin: 0 0 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  padding: var(--space-4);
+  margin: 0 0 var(--space-3);
 }
 
 .p2-panel h3 {
-  margin: 0 0 6px;
-  font-family: var(--serif, "Iowan Old Style", Palatino, "Songti SC", serif);
-  font-size: 17px;
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 22px;
   font-weight: 600;
 }
 
 .p2-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 10px;
+  gap: var(--space-2) var(--space-3);
   align-items: flex-end;
-  margin-top: 10px;
+  margin-top: var(--space-3);
 }
 
 .p2-row label {
-  min-width: 180px;
+  min-width: min(180px, 100%);
+  flex: 1 1 180px;
 }
 
 .p2-note {
-  color: var(--muted, #6f665b);
-  font-size: 13px;
-  margin: 8px 0 0;
-  line-height: 1.5;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 16px;
+  margin: var(--space-2) 0 0;
 }
 
 .p2-status {
   font-weight: 600;
-  color: var(--ink, #1c1814);
+  color: var(--color-text);
 }
 
 .p2-list {
   list-style: none;
-  margin: 12px 0 0;
+  margin: var(--space-3) 0 0;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .p2-list li {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
   align-items: flex-start;
-  border-top: 1px dashed rgba(210, 198, 179, 0.75);
-  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
 }
 
 .p2-evidence {
   width: 100%;
   min-height: 150px;
-  margin-top: 10px;
+  margin-top: var(--space-3);
   white-space: pre-wrap;
-  font-family: var(--mono);
-  font-size: 12.5px;
-  background: var(--surface-recessed, #f3ede2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  background: var(--color-sidebar);
+}
+
+.p2-inline-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  width: 100%;
+  margin-top: var(--space-3);
+}
+
+.p2-inline-evidence .p2-evidence {
+  flex: 1 1 100%;
+  min-height: 120px;
+}
+
+@media (max-width: 720px) {
+  .p2-list li,
+  .p2-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .p2-list li .button-row,
+  .p2-inline-evidence {
+    width: 100%;
+  }
 }

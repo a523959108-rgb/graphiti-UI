@@ -15,7 +15,7 @@
     "dev": "npm run build -w @graphiti-ui/domain && concurrently -n server,web -c green,blue \"npm run dev -w @graphiti-ui/server\" \"npm run dev -w @graphiti-ui/web\"",
     "build": "npm run build -w @graphiti-ui/domain && npm run build -w @graphiti-ui/web && npm run build -w @graphiti-ui/server",
     "start": "npm run build -w @graphiti-ui/domain && GRAPHITI_UI_STATIC=${PWD}/apps/web/dist npm run start -w @graphiti-ui/server",
-    "test": "npm run build -w @graphiti-ui/domain && npm run test -w @graphiti-ui/domain && npm run test -w @graphiti-ui/server",
+    "test": "npm run build -w @graphiti-ui/domain && npm run test -w @graphiti-ui/domain && npm run test -w @graphiti-ui/server && npm run test -w @graphiti-ui/web",
     "typecheck": "npm run build -w @graphiti-ui/domain && npm run typecheck -w @graphiti-ui/domain && npm run typecheck -w @graphiti-ui/server && npm run typecheck -w @graphiti-ui/web",
     "pack:mac": "node apps/desktop/pack-mac.mjs",
     "project-memory": "npm run build -w @graphiti-ui/domain && npm run build -w @graphiti-ui/server && npm run start:project-memory -w @graphiti-ui/server",
