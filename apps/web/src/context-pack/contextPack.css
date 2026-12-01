@@ -25,8 +25,8 @@
 }
 
 .context-pack-dialog {
-  width: min(720px, 100%);
-  max-height: min(90vh, 860px);
+  width: min(1040px, 100%);
+  max-height: min(92vh, 920px);
   overflow: auto;
   display: grid;
   gap: var(--space-4);
@@ -54,6 +54,15 @@
   gap: var(--space-3);
 }
 
+.context-pack-head > div {
+  min-width: 0;
+}
+
+.context-pack-head .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
 .context-pack-head h2 {
   margin: 0;
   font-size: 22px;
@@ -65,6 +74,50 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+.context-pack-dialog .ui-workspace {
+  grid-template-columns: minmax(0, 1.15fr) minmax(240px, 0.85fr);
+}
+
+.context-pack-groups {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.context-pack-group {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  padding: var(--space-2) var(--space-3);
+}
+
+.context-pack-group summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.context-pack-group summary:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.context-pack-group .ui-list {
+  max-height: 240px;
+  margin-top: var(--space-2);
+}
+
+.context-pack-sources {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 .context-pack-field {
@@ -121,6 +174,19 @@
 
   .context-pack-preview {
     min-height: 180px;
+  }
+
+  .context-pack-dialog .ui-workspace,
+  .context-pack-dialog .ui-definition {
+    grid-template-columns: 1fr;
+  }
+
+  .context-pack-group .ui-list {
+    max-height: none;
+  }
+
+  .context-pack-dialog .button-row .btn {
+    width: 100%;
   }
 }
 

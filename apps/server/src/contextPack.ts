@@ -62,6 +62,41 @@ export interface ContextPackOmitted {
   total: number;
 }
 
+export interface ContextPackSource {
+  uuid: string;
+  createdAt: string | null;
+  createdAtText: string;
+}
+
+/** 一条已复核引用。交接勾选直接用这些字段，不从 Markdown 反解。 */
+export interface ContextPackCitation {
+  factUuid: string;
+  section: ContextPackSectionName;
+  mark: string;
+  note: string;
+  name: string;
+  text: string;
+  alternate: { label: string; text: string } | null;
+  savedValidity: string;
+  currentValidity: string;
+  savedSourceUuids: string[];
+  currentSourceUuids: string[] | null;
+  sources: ContextPackSource[];
+  /** 能否写入本次交接。已失效、离线、无法核实、分组不符和依据已变的当前事实为 false。 */
+  selectable: boolean;
+  blockReason: string | null;
+  /** 裁剪后需要出现在预览里的复核提示。 */
+  reviewHint: string | null;
+  /** 与全文相同的事实块，不含序号。 */
+  lead: string;
+  rest: string;
+}
+
+export interface ContextPackSection {
+  id: ContextPackSectionName;
+  title: string;
+}
+
 export interface ContextPackDocument {
   draftId: string;
   projectId: string;
@@ -72,6 +107,11 @@ export interface ContextPackDocument {
   markdown: string;
   counts: ContextPackCounts;
   omitted: ContextPackOmitted;
+  charLimit: number;
+  /** 小节之前的全文头部。裁剪时原样接上，不从 Markdown 截取。 */
+  preamble: string;
+  sections: ContextPackSection[];
+  citations: ContextPackCitation[];
 }
 
 interface PackFact {
@@ -87,6 +127,8 @@ interface PackFact {
   savedSourceUuids: string[];
   currentSourceUuids: string[] | null;
   sourceTimes: Array<{ uuid: string; createdAt: string | null }>;
+  evidenceChanged: boolean;
+  currentlyExpired: boolean;
 }
 
 export function contextFactSection(item: { bucket: CitationBucket; verdict: CitationVerdict; current?: CitationEvidence | null }): ContextPackSectionName {
@@ -173,7 +215,15 @@ export function buildContextPackMarkdown(input: {
     markdown,
     counts,
     omitted,
+    charLimit: limit,
+    preamble: prefix,
+    sections: contextPackSections(),
+    citations: facts.map((fact) => toCitation(fact)),
   };
+}
+
+export function contextPackSections(): ContextPackSection[] {
+  return SECTION_ORDER.map((id) => ({ id, title: SECTION_TITLE[id] }));
 }
 
 function unverifiableMark(detail: string): string {
@@ -221,6 +271,8 @@ function fromItem(item: CitationCheckItem): PackFact {
     savedSourceUuids: savedUuids,
     currentSourceUuids: currentUuids,
     sourceTimes: sourceTimes(savedUuids, currentUuids ?? [], [...item.previousSources, ...item.currentSources]),
+    evidenceChanged: item.textChanged || item.validityChanged || item.sourcesChanged,
+    currentlyExpired: item.verdict === "expired" || item.current?.temporal === "expired",
   };
 }
 
@@ -246,6 +298,8 @@ function snapshotFact(fact: TaskFactSnapshot, mark: string, currentValidity: str
     savedSourceUuids: [...fact.episodes],
     currentSourceUuids: null,
     sourceTimes: fact.episodes.map((uuid) => ({ uuid, createdAt: null })),
+    evidenceChanged: false,
+    currentlyExpired: false,
   };
 }
 
@@ -355,10 +409,73 @@ function renderSection(title: string, facts: PackFact[], omittedCount: number, f
 }
 
 function renderFact(fact: PackFact, index: number, fieldMax: number): string {
-  const lines = [
-    `${index}. 【${fact.mark}】${clipText(fact.text, fieldMax)}`,
-    `   标识说明：${fact.note}`,
-  ];
+  const parts = factParts(fact, fieldMax);
+  return `${index}. ${parts.lead}\n${parts.rest}`;
+}
+
+/** 交接资格只看复核分桶和依据是否还与快照一致，不读取已经生成的 Markdown。 */
+function handoffEligibility(fact: PackFact): { selectable: boolean; blockReason: string | null; reviewHint: string | null } {
+  if (fact.section === "unverifiable" || fact.mark.startsWith("无法核实")) {
+    return { selectable: false, blockReason: unverifiableBlock(fact.mark), reviewHint: null };
+  }
+  if (fact.section === "expired" || fact.mark === "已失效") {
+    return { selectable: false, blockReason: "这条引用已经失效，不能当作当前证据加入。", reviewHint: null };
+  }
+  if (fact.section === "current" && fact.evidenceChanged) {
+    return { selectable: false, blockReason: "依据或来源和保存时的快照不一致，不能当作当前证据加入。", reviewHint: null };
+  }
+  if (fact.section !== "current" && fact.section !== "historical" && fact.section !== "pending") {
+    return { selectable: false, blockReason: "这条引用不能加入交接。", reviewHint: null };
+  }
+  return {
+    selectable: true,
+    blockReason: null,
+    reviewHint:
+      fact.section === "historical" && fact.currentlyExpired
+        ? "选中的历史背景仍写在「历史背景」。即使当前已经失效，也不进入当前事实。"
+        : fact.section === "pending"
+          ? "尚未生效的引用写在「尚未生效」，不进入当前事实。"
+          : null,
+  };
+}
+
+function unverifiableBlock(mark: string): string {
+  if (mark === "无法核实·分组不符") return "这条引用的分组和草稿冻结分组不一致，不能加入交接。";
+  if (mark === "无法核实·离线") return "服务没有返回这条引用。离线不能当作当前证据加入。";
+  if (mark === "无法核实·超时") return "按事实 UUID 核实超时，不能加入交接。";
+  return "按原分组和事实 UUID 没有读到，不能加入交接。";
+}
+
+function toCitation(fact: PackFact): ContextPackCitation {
+  const parts = factParts(fact, FIELD_MAX);
+  const decision = handoffEligibility(fact);
+  return {
+    factUuid: fact.factUuid,
+    section: fact.section,
+    mark: fact.mark,
+    note: fact.note,
+    name: clipText(fact.name, 80),
+    text: clipText(fact.text, FIELD_MAX),
+    alternate: fact.alternate ? { label: fact.alternate.label, text: clipText(fact.alternate.text, FIELD_MAX) } : null,
+    savedValidity: fact.savedValidity,
+    currentValidity: fact.currentValidity,
+    savedSourceUuids: [...fact.savedSourceUuids],
+    currentSourceUuids: fact.currentSourceUuids ? [...fact.currentSourceUuids] : null,
+    sources: fact.sourceTimes.map((source) => ({
+      uuid: source.uuid,
+      createdAt: source.createdAt,
+      createdAtText: source.createdAt ? formatBeijingText(source.createdAt) : "没有读到入库时间",
+    })),
+    selectable: decision.selectable,
+    blockReason: decision.blockReason,
+    reviewHint: decision.reviewHint,
+    lead: parts.lead,
+    rest: parts.rest,
+  };
+}
+
+function factParts(fact: PackFact, fieldMax: number): { lead: string; rest: string } {
+  const lines = [`   标识说明：${fact.note}`];
   if (fact.alternate) lines.push(`   ${fact.alternate.label}：${clipText(fact.alternate.text, fieldMax)}`);
   lines.push(`   关系：${clipText(fact.name, 80)}`);
   lines.push(`   事实 UUID：${fact.factUuid}`);
@@ -373,7 +490,7 @@ function renderFact(fact: PackFact, index: number, fieldMax: number): string {
     const when = source.createdAt ? formatBeijingText(source.createdAt) : "没有读到入库时间";
     lines.push(`   来源时间：${source.uuid} · ${when}`);
   }
-  return lines.join("\n");
+  return { lead: `【${fact.mark}】${clipText(fact.text, fieldMax)}`, rest: lines.join("\n") };
 }
 
 function renderFooter(omitted: ContextPackOmitted, limit: number): string {

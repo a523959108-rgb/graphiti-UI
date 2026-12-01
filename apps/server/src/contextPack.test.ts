@@ -5,11 +5,16 @@ import { describe, expect, it } from "vitest";
 import {
   SAMPLE_CITATION_BACKGROUND_INVALID_AT,
   SAMPLE_CITATION_BACKGROUND_VALID_AT,
+  SAMPLE_CITATION_BURIED,
+  SAMPLE_CITATION_CURRENT,
   SAMPLE_CITATION_CURRENT_TEXT,
   SAMPLE_CITATION_EPISODE_BACKGROUND,
   SAMPLE_CITATION_EXPIRED_NOW,
   SAMPLE_CITATION_EXPIRED_THEN,
+  SAMPLE_CITATION_EXPIRED,
+  SAMPLE_CITATION_HISTORICAL,
   SAMPLE_CITATION_HISTORICAL_TEXT,
+  SAMPLE_CITATION_TIMEOUT,
   SAMPLE_CITATION_TIMEOUT_TEXT,
   TASK_PREP_CURRENT_VALID_AT,
   TASK_PREP_HISTORY_INVALID_AT,
@@ -56,6 +61,19 @@ interface PackBody {
   markdown: string;
   counts: { current: number; historical: number; expired: number; unverifiable: number; offline: number };
   omitted: { current: number; historical: number; expired: number; unverifiable: number; total: number };
+}
+
+interface StructuredPack {
+  preamble: string;
+  citations: Array<{
+    factUuid: string;
+    selectable: boolean;
+    section: string;
+    mark: string;
+    lead: string;
+    blockReason: string | null;
+    reviewHint: string | null;
+  }>;
 }
 
 function deps(partial: Partial<AppDeps> & { calls?: ToolCall[] } = {}): AppDeps {
@@ -378,6 +396,17 @@ describe("项目上下文包", () => {
     expect(body.counts.expired).toBe(1);
     expect(body.counts.offline).toBe(1);
     expect(body.counts.current).toBe(1);
+    const cited = body as PackBody & {
+      citations: Array<{ factUuid: string; selectable: boolean; section: string; mark: string; blockReason: string | null }>;
+    };
+    expect(cited.citations.find((item) => item.factUuid === offlineId)).toMatchObject({
+      selectable: false,
+      section: "unverifiable",
+      mark: "无法核实·离线",
+    });
+    expect(cited.citations.find((item) => item.factUuid === offlineId)?.blockReason).toContain("离线");
+    expect(cited.citations.find((item) => item.factUuid === expiredId)?.selectable).toBe(false);
+    expect(cited.citations.find((item) => item.factUuid === currentId)?.selectable).toBe(true);
     const current = section(body.markdown, "当前事实");
     const expired = section(body.markdown, "已失效");
     const unverifiable = section(body.markdown, "无法核实");
@@ -510,6 +539,108 @@ describe("项目上下文包", () => {
     expect(full.counts.pending).toBe(1);
     expect(section(full.markdown, "尚未生效")).toContain(ids[0]);
     expect(section(full.markdown, "当前事实")).not.toContain(ids[0]);
+    expect(full.citations.find((item) => item.factUuid === ids[0])).toMatchObject({ section: "pending", selectable: true });
+    expect(full.citations.find((item) => item.factUuid === expiredId)?.selectable).toBe(false);
+  });
+
+  it("样例历史引用可以交接，无法核实、离线和跨分组不能被加进当前事实", async () => {
+    const settings = new SettingsStore(null);
+    await settings.save({ mode: "sample" });
+    const store = new TaskPrepStore(null, () => NOW);
+    const app = createApp(deps({ settings, taskPrep: store }));
+    const project = await createProject(app, {
+      name: "引用复核样例",
+      groupId: "main",
+      codyncBot: "sample-bot",
+      workdir: "/tmp/citation",
+    });
+    const draft = await createDraft(app, {
+      projectId: project.id,
+      goal: "按条选择后再交给 Agent。",
+      acceptance: "取消一条历史引用后，复制和下载仍是同一份。",
+      constraints: "只读。",
+      facts: createCitationSampleDraft().map(savedCitation),
+    });
+    const before = JSON.stringify(store.book.listDrafts());
+    const response = await post(app, "/api/context-packs", { draftId: draft.id });
+    const body = (await response.json()) as PackBody & StructuredPack;
+    const forced = await post(app, "/api/context-packs", {
+      draftId: draft.id,
+      factUuids: [SAMPLE_CITATION_EXPIRED, SAMPLE_CITATION_TIMEOUT, SAMPLE_CITATION_BURIED],
+      markdown: "# 客户端伪造",
+    });
+    const forcedBody = (await forced.json()) as PackBody & StructuredPack;
+
+    expect(response.status).toBe(200);
+    expect(body.markdown.startsWith(body.preamble)).toBe(true);
+    expect(forcedBody.markdown).toBe(body.markdown);
+    expect(JSON.stringify(store.book.listDrafts())).toBe(before);
+    const historical = body.citations.find((item) => item.factUuid === SAMPLE_CITATION_HISTORICAL);
+    const current = body.citations.find((item) => item.factUuid === SAMPLE_CITATION_CURRENT);
+    const buried = body.citations.find((item) => item.factUuid === SAMPLE_CITATION_BURIED);
+    const expired = body.citations.find((item) => item.factUuid === SAMPLE_CITATION_EXPIRED);
+    const timeout = body.citations.find((item) => item.factUuid === SAMPLE_CITATION_TIMEOUT);
+    expect(historical).toMatchObject({ selectable: true, section: "historical", mark: "历史背景" });
+    expect(historical?.reviewHint).toContain("不进入当前事实");
+    expect(current).toMatchObject({ selectable: true, section: "current" });
+    expect(buried).toMatchObject({ selectable: true, section: "current" });
+    expect(expired).toMatchObject({ selectable: false, section: "expired", mark: "已失效" });
+    expect(expired?.blockReason).toContain("已经失效");
+    expect(timeout).toMatchObject({ selectable: false, section: "unverifiable", mark: "无法核实·超时" });
+    expect(timeout?.blockReason).toContain("不能加入");
+    expect(body.markdown).toContain(historical?.lead ?? "缺失的历史引用");
+    expect(section(body.markdown, "当前事实")).not.toContain(SAMPLE_CITATION_HISTORICAL_TEXT);
+    expect(section(body.markdown, "当前事实")).not.toContain(SAMPLE_CITATION_EXPIRED_NOW);
+    expect(section(body.markdown, "当前事实")).not.toContain(SAMPLE_CITATION_TIMEOUT_TEXT);
+
+    const suspiciousId = "cccccccc-cccc-4ccc-8ccc-cccccccccc71";
+    const foreignId = "cccccccc-cccc-4ccc-8ccc-cccccccccc72";
+    const suspicious = currentItem(suspiciousId, "复核后的新依据，和保存时不一样。");
+    const changed = {
+      ...suspicious,
+      textChanged: true,
+      changed: true,
+      previous: { ...suspicious.previous, fact: "保存时的旧依据。" },
+    };
+    const manual: TaskDraft = {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa71",
+      projectId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb71",
+      projectName: "长度探针",
+      groupId: "task-north",
+      codyncBot: "bot",
+      botId: "bot",
+      botName: "bot",
+      workdir: "/tmp/pack",
+      goal: "短目标",
+      acceptance: "短验收",
+      constraints: "短约束",
+      facts: [fact(suspiciousId, "保存时的旧依据。"), { ...fact(foreignId, "南窗事实不该进北窗。"), groupId: "task-south" }],
+      createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+    };
+    const report: CitationCheckReport = {
+      checkedAt: NOW.toISOString(),
+      scope: "可疑和跨分组",
+      items: [changed],
+      summary: { current: 1, expired: 0, historical: 0, unverifiable: 0 },
+    };
+    const pack = buildContextPackMarkdown({ draft: manual, report, generatedAt: NOW, mode: "sample" });
+    expect(pack.citations.find((item) => item.factUuid === suspiciousId)).toMatchObject({
+      selectable: false,
+      section: "current",
+      mark: "仍有效",
+    });
+    expect(pack.citations.find((item) => item.factUuid === suspiciousId)?.blockReason).toContain("快照不一致");
+    expect(pack.citations.find((item) => item.factUuid === foreignId)).toMatchObject({
+      selectable: false,
+      section: "unverifiable",
+      mark: "无法核实·分组不符",
+    });
+    expect(pack.citations.find((item) => item.factUuid === foreignId)?.blockReason).toContain("冻结分组");
+    expect(section(pack.markdown, "当前事实")).toContain("复核后的新依据");
+    expect(section(pack.markdown, "当前事实")).not.toContain("南窗事实不该进北窗");
+    expect(section(pack.markdown, "无法核实")).toContain("南窗事实不该进北窗");
+    expect(section(pack.markdown, "无法核实")).toContain(foreignId);
   });
 });
 
