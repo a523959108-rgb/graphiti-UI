@@ -1,12 +1,27 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { SettingsError, SourceAliasBook, parseSourceAliases, type SourceAlias } from "@graphiti-ui/domain";
+import {
+  SettingsError,
+  SourceAliasBook,
+  applySourceAliasImport,
+  parseSourceAliasInput,
+  parseSourceAliases,
+  presentSourceAlias,
+  sourceAliasExportText,
+  sourceAliasRevision,
+  type SourceAlias,
+  type SourceAliasImportResult,
+} from "@graphiti-ui/domain";
 
 export class SourceAliasStore {
   readonly book = new SourceAliasBook();
   private writeChain: Promise<void> = Promise.resolve();
 
   constructor(private readonly filePath: string | null) {}
+
+  revision(): string {
+    return sourceAliasRevision(this.book.list());
+  }
 
   async load(): Promise<void> {
     if (!this.filePath) return;
@@ -22,25 +37,59 @@ export class SourceAliasStore {
   }
 
   async save(input: unknown): Promise<SourceAlias> {
-    const saved = this.book.upsert(input);
-    await this.persist();
-    return saved;
+    const next = presentSourceAlias(parseSourceAliasInput(input));
+    return this.enqueue(async () => {
+      const saved = this.book.upsert(next);
+      await this.persistBody();
+      return saved;
+    });
   }
 
-  private async persist(): Promise<void> {
-    if (!this.filePath) return;
-    const filePath = this.filePath;
-    const payload = `${JSON.stringify({ version: 1, aliases: this.book.list() }, null, 2)}\n`;
-    const run = this.writeChain.then(async () => {
-      await mkdir(path.dirname(filePath), { recursive: true });
-      const temporary = `${filePath}.${process.pid}.tmp`;
-      await writeFile(temporary, payload, { encoding: "utf8", mode: 0o600 });
-      await rename(temporary, filePath);
+  /**
+   * 在写锁里对照版本再合并。文件路径不参与；调用方只传入已经在浏览器里读好的文档。
+   * 版本不一致、格式不对或合并后超出上限时，别名本保持原样。
+   */
+  async importDocument(input: {
+    baseRevision: string;
+    document: unknown;
+    overwrite: readonly unknown[];
+  }): Promise<SourceAliasImportResult> {
+    return this.enqueue(async () => {
+      const saved = this.book.list();
+      const result = applySourceAliasImport({
+        saved,
+        document: input.document,
+        overwrite: input.overwrite,
+        baseRevision: input.baseRevision,
+      });
+      if (!sameAliases(saved, result.aliases)) {
+        this.book.replaceAll(result.aliases);
+        await this.persistBody();
+      }
+      return result;
     });
+  }
+
+  private async enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.writeChain.then(work, work);
     this.writeChain = run.then(
       () => undefined,
       () => undefined,
     );
-    await run;
+    return run;
   }
+
+  private async persistBody(): Promise<void> {
+    if (!this.filePath) return;
+    const filePath = this.filePath;
+    const payload = sourceAliasExportText(this.book.list());
+    await mkdir(path.dirname(filePath), { recursive: true });
+    const temporary = `${filePath}.${process.pid}.tmp`;
+    await writeFile(temporary, payload, { encoding: "utf8", mode: 0o600 });
+    await rename(temporary, filePath);
+  }
+}
+
+function sameAliases(left: readonly SourceAlias[], right: readonly SourceAlias[]): boolean {
+  return JSON.stringify(left.map((item) => presentSourceAlias(item))) === JSON.stringify(right.map((item) => presentSourceAlias(item)));
 }

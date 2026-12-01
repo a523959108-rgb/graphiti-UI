@@ -3,11 +3,13 @@ import {
   listSourceAliasRows,
   normalizeGroupId,
   presentSourceAlias,
+  sourceAliasRevision,
   stripSensitive,
   type ConsoleMode,
   type MemoryEpisode,
   type SampleMemory,
   type SourceAlias,
+  type SourceAliasImportResult,
 } from "@graphiti-ui/domain";
 import { loadWindowEpisodes } from "./activityRequest.js";
 import type { LogBuffer } from "./logBuffer.js";
@@ -37,8 +39,10 @@ async function presentCatalog(
   deps: SourceAliasRouteDeps,
   groupId: string,
   alias?: SourceAlias,
+  restore?: SourceAliasImportResult,
 ): Promise<unknown> {
   const mode = deps.settings.current.mode;
+  const aliases = deps.sourceAliases.book.list().map((item) => presentSourceAlias(item));
   const episodes = [
     ...(await loadWindowEpisodes({
       mode,
@@ -52,10 +56,23 @@ async function presentCatalog(
     groupId,
     note: catalogNote(mode),
     ...(alias ? { alias: presentSourceAlias(alias) } : {}),
+    aliases,
+    revision: sourceAliasRevision(aliases),
+    ...(restore
+      ? {
+          restore: {
+            added: restore.added.length,
+            overwritten: restore.overwritten.length,
+            kept: restore.kept.length,
+            duplicates: restore.duplicates.length,
+            rejected: restore.rejected,
+          },
+        }
+      : {}),
     rows: listSourceAliasRows({
       episodes,
       groupId,
-      aliases: deps.sourceAliases.book.list(),
+      aliases,
     }),
   };
   return stripSensitive(body);
@@ -81,6 +98,23 @@ export function mountSourceAliasRoutes(app: Hono, deps: SourceAliasRouteDeps): v
     });
     deps.logs.push("来源别名", true, saved.agentName ? "已保存一条来源映射" : "已取消一条来源映射");
     return c.json(await presentCatalog(deps, groupId, saved));
+  });
+
+  app.post("/api/source-aliases/import", async (c) => {
+    const body = await readObject(c);
+    const overwrite = Array.isArray(body.overwrite) ? body.overwrite.filter((item): item is string => typeof item === "string") : [];
+    const groupId = normalizeGroupId(textField(body, "groupId") || deps.settings.current.groupId);
+    const restored = await deps.sourceAliases.importDocument({
+      baseRevision: typeof body.baseRevision === "string" ? body.baseRevision : "",
+      document: body.document,
+      overwrite,
+    });
+    deps.logs.push(
+      "来源别名",
+      true,
+      `已导入来源映射：新增 ${restored.added.length}，覆盖 ${restored.overwritten.length}，未写入 ${restored.rejected.length}`,
+    );
+    return c.json(await presentCatalog(deps, groupId, undefined, restored));
   });
 }
 

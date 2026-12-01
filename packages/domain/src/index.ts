@@ -193,15 +193,31 @@ export {
 } from "./sourceMap.js";
 export type { ResolvedSource, SourceKind, SourceRule } from "./sourceMap.js";
 export {
+  SOURCE_ALIAS_DOCUMENT_VERSION,
   SourceAliasBook,
+  SourceAliasRevisionError,
+  applySourceAliasImport,
   listSourceAliasRows,
   parseSourceAliasInput,
   parseSourceAliases,
   presentSourceAlias,
+  previewSourceAliasImport,
   resolveSourceWithAliases,
+  sourceAliasDocument,
+  sourceAliasExportText,
   sourceAliasId,
+  sourceAliasRevision,
 } from "./sourceAlias.js";
-export type { SourceAlias, SourceAliasEpisode, SourceAliasRow } from "./sourceAlias.js";
+export type {
+  SourceAlias,
+  SourceAliasConflict,
+  SourceAliasDocument,
+  SourceAliasEpisode,
+  SourceAliasImportPreview,
+  SourceAliasImportRejection,
+  SourceAliasImportResult,
+  SourceAliasRow,
+} from "./sourceAlias.js";
 export { buildActivityFeed, presentEpisodeTrace } from "./activity.js";
 export type {
   ActivityEndpoint,
