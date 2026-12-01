@@ -19,7 +19,8 @@
     "typecheck": "npm run build -w @graphiti-ui/domain && npm run typecheck -w @graphiti-ui/domain && npm run typecheck -w @graphiti-ui/server && npm run typecheck -w @graphiti-ui/web",
     "pack:mac": "node apps/desktop/pack-mac.mjs",
     "project-memory": "npm run build -w @graphiti-ui/domain && npm run build -w @graphiti-ui/server && npm run start:project-memory -w @graphiti-ui/server",
-    "accept:project-memory": "node scripts/accept-project-memory.mjs"
+    "accept:project-memory": "node scripts/accept-project-memory.mjs",
+    "accept:codync": "npm run build -w @graphiti-ui/domain && npm run build -w @graphiti-ui/server && node scripts/accept-codync.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
