@@ -5,8 +5,10 @@ import {
   presentRegressionReport,
   presentRetrievalBaseline,
   presentRetrievalCase,
+  presentRetrievalSuite,
   redact,
   retrievalConnectionIdentity,
+  selectRetrievalSuite,
   SettingsError,
   type RetrievalCase,
   type SampleMemory,
@@ -69,8 +71,32 @@ export function mountRetrievalRoutes(app: Hono, deps: RetrievalRouteDeps): void 
   });
 
   app.post("/api/retrieval-tests/run", async (c) => {
-    const cases = await runRetrievalCases(deps);
-    return c.json({ cases });
+    const body = await readObject(c);
+    const scope = selectRetrievalSuite(deps.retrievalTests.book.list(), body);
+    if (scope.mode === "all") {
+      const cases = await runRetrievalCases(deps);
+      return c.json({ cases });
+    }
+    const cases = await runRetrievalCases(deps, scope.caseIds);
+    const connection = retrievalConnectionIdentity(deps.settings.current);
+    const scopedCases = scope.caseIds.flatMap((id) => {
+      const item = deps.retrievalTests.book.get(id);
+      return item ? [item] : [];
+    });
+    const built = buildRegressionReports({
+      cases: scopedCases,
+      baselines: deps.baselines.list(),
+      connection,
+    });
+    await deps.baselines.remember(built.remembered);
+    const view = presentRetrievalSuite({
+      scope,
+      cases: scopedCases,
+      reports: built.reports,
+      summary: built.summary,
+      exportedAt: new Date().toISOString(),
+    });
+    return c.json({ cases, ...view });
   });
 
   app.get("/api/retrieval-tests/regression", async (c) => {
@@ -136,10 +162,10 @@ export function mountRetrievalRoutes(app: Hono, deps: RetrievalRouteDeps): void 
   });
 }
 
-export async function runRetrievalCases(deps: RetrievalRouteDeps) {
-  const ids = deps.retrievalTests.book.list().map((item) => item.id);
+export async function runRetrievalCases(deps: RetrievalRouteDeps, ids?: readonly string[]) {
+  const target = ids ?? deps.retrievalTests.book.list().map((item) => item.id);
   let failed = 0;
-  for (const id of ids) {
+  for (const id of target) {
     const item = deps.retrievalTests.book.get(id);
     if (!item) continue;
     try {
@@ -158,7 +184,8 @@ export async function runRetrievalCases(deps: RetrievalRouteDeps) {
       await deps.retrievalTests.fail(id, message);
     }
   }
-  deps.logs.push("检索测试", failed === 0, `重跑 ${ids.length} 条${failed ? `，${failed} 条请求失败` : ""}`);
+  const prefix = ids ? `分组内重跑 ${target.length} 条` : `重跑 ${target.length} 条`;
+  deps.logs.push("检索测试", failed === 0, `${prefix}${failed ? `，${failed} 条请求失败` : ""}`);
   return deps.retrievalTests.book.list().map((item) => presentRetrievalCase(item));
 }
 

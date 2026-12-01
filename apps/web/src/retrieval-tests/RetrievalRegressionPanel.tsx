@@ -94,14 +94,14 @@ export function RetrievalRegressionPanel({
               )}
             />
           }
-          detail={selected ? <RegressionDetail row={selected} saving={savingId === selected.item.id} onSave={() => onSave(selected.item)} /> : null}
+          detail={selected ? <RegressionCaseDetail row={selected} saving={savingId === selected.item.id} onSave={() => onSave(selected.item)} /> : null}
         />
       )}
     </section>
   );
 }
 
-function RegressionDetail({
+export function RegressionCaseDetail({
   row,
   saving,
   onSave,
