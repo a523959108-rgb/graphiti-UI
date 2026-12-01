@@ -17,6 +17,14 @@ const PROTOCOL_VERSIONS = ["2025-03-26", "2024-11-05"] as const;
 const MAX_FRAME_BYTES = 8 * 1024 * 1024;
 
 export type CodyncTransport = "stdio" | "sample" | "http";
+
+/** 导入侧只用这四个成员。测试里的假客户端可以不实现派单。 */
+export interface CodyncImportCaller {
+  readonly transport: CodyncTransport;
+  probe(): Promise<unknown>;
+  listDone(cursor?: string): Promise<unknown>;
+  read(botId: string, taskId: string): Promise<unknown>;
+}
 type CodyncTool = "thread_list" | "thread_read" | "worker_capabilities" | "thread_launch" | "thread_wait";
 
 const ALLOWED_TOOLS = new Set<string>(["thread_list", "thread_read", "worker_capabilities", "thread_launch", "thread_wait"]);

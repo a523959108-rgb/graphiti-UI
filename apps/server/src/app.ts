@@ -23,7 +23,7 @@ import {
 } from "@graphiti-ui/domain";
 import type { SampleMemory } from "@graphiti-ui/domain";
 import { loadActivity, loadActivityTrace } from "./activityRequest.js";
-import type { CodyncCaller } from "./codyncClient.js";
+import type { CodyncCaller, CodyncImportCaller } from "./codyncClient.js";
 import { attachCodyncMarks } from "./codyncProvenance.js";
 import { mountCodyncRoutes } from "./codyncRoutes.js";
 import type { CodyncStore } from "./codyncStore.js";
@@ -64,7 +64,7 @@ export interface AppDeps {
   sourceAliases?: SourceAliasStore;
   memoryReviews?: MemoryReviewStore;
   /** 两者都传入时才挂上 Codync 路由。验收测试会自己再 mount 一次。 */
-  codync?: CodyncCaller;
+  codync?: CodyncImportCaller;
   codyncImports?: CodyncStore;
   taskPrep?: TaskPrepStore;
   dispatch?: DispatchStore;

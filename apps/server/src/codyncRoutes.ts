@@ -13,7 +13,7 @@ import {
   stripSensitive,
 } from "@graphiti-ui/domain";
 import type { CodyncImportRecord, CodyncTaskDetail, CodyncTaskSummary } from "@graphiti-ui/domain";
-import type { CodyncCaller } from "./codyncClient.js";
+import type { CodyncImportCaller } from "./codyncClient.js";
 import { CodyncUnavailable } from "./codyncClient.js";
 import type { MemoryReceiptDeps } from "./memoryReceipt.js";
 import { submitMemory } from "./memoryReceipt.js";
@@ -24,7 +24,7 @@ const MISSING_MESSAGE = "没有这条已完成的任务";
 const PAGE_LIMIT = 50;
 
 export interface CodyncRouteDeps extends MemoryReceiptDeps {
-  codync: CodyncCaller;
+  codync: CodyncImportCaller;
   codyncImports: CodyncStore;
 }
 
@@ -117,7 +117,7 @@ export function mountCodyncRoutes(app: Hono, deps: CodyncRouteDeps): void {
   });
 }
 
-function connectedMessage(transport: CodyncCaller["transport"]): string {
+function connectedMessage(transport: CodyncImportCaller["transport"]): string {
   if (transport === "sample") return "样例模式，使用内置任务，没有启动 Codync。";
   return "已连接";
 }
@@ -167,7 +167,7 @@ async function loadDetail(
   }
 }
 
-async function findListedTask(codync: CodyncCaller, botId: string, taskId: string): Promise<CodyncTaskSummary | null> {
+async function findListedTask(codync: CodyncImportCaller, botId: string, taskId: string): Promise<CodyncTaskSummary | null> {
   let cursor: string | undefined;
   const seen = new Set<string>();
   for (let page = 0; page < PAGE_LIMIT; page += 1) {

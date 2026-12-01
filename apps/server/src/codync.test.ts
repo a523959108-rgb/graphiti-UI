@@ -22,7 +22,7 @@ import {
   stampSourceDescription,
 } from "@graphiti-ui/domain";
 import type { CodyncImportRecord } from "@graphiti-ui/domain";
-import { CodyncCaller, CodyncUnavailable } from "./codyncClient.js";
+import { CodyncCaller, CodyncUnavailable, type CodyncImportCaller } from "./codyncClient.js";
 import type { CodyncByteStream, CodyncChild, CodyncSpawn, CodyncSpawnOptions } from "./codyncClient.js";
 import { attachCodyncMarks } from "./codyncProvenance.js";
 import { mountCodyncRoutes } from "./codyncRoutes.js";
@@ -97,7 +97,7 @@ function memoryTransport(
 }
 
 function buildApp(options: {
-  codync: CodyncCaller;
+  codync: CodyncImportCaller;
   settings?: SettingsStore;
   codyncImports?: CodyncStore;
   receipts?: ReceiptStore;
@@ -142,7 +142,7 @@ function paperRecord(groupId: string, submissionId = PAPER_ID): CodyncImportReco
   };
 }
 
-function sampleCaller(counter?: { read: number; list: number }): CodyncCaller {
+function sampleCaller(counter?: { read: number; list: number }): CodyncImportCaller {
   return {
     transport: "sample",
     async probe() {},
@@ -465,7 +465,7 @@ describe("Codync 路由", () => {
   it("状态始终 200，失败时不带回令牌或参数", async () => {
     const settings = new SettingsStore(null);
     await settings.save({ mode: "sample" });
-    const disconnected: CodyncCaller = {
+    const disconnected: CodyncImportCaller = {
       transport: "stdio",
       async probe() {
         throw new CodyncUnavailable();
@@ -513,7 +513,7 @@ describe("Codync 路由", () => {
 
   it("任务列表丢掉未完成任务和未声明字段", async () => {
     let cursor: string | undefined;
-    const codync: CodyncCaller = {
+    const codync: CodyncImportCaller = {
       transport: "sample",
       async probe() {},
       async listDone(next) {
@@ -557,7 +557,7 @@ describe("Codync 路由", () => {
       botName: "墨线助手",
       title: "墨线对照的结论",
     });
-    const codync: CodyncCaller = {
+    const codync: CodyncImportCaller = {
       transport: "sample",
       async probe() {},
       async listDone() {
@@ -612,7 +612,7 @@ describe("Codync 路由", () => {
   });
 
   it("连不上时列表和详情都是 503", async () => {
-    const codync: CodyncCaller = {
+    const codync: CodyncImportCaller = {
       transport: "stdio",
       async probe() {
         throw new CodyncUnavailable();
@@ -803,7 +803,7 @@ describe("Codync 路由", () => {
 
   it("Codync 断开或任务未完成时不会调用 add_memory", async () => {
     const calls: string[] = [];
-    const disconnected: CodyncCaller = {
+    const disconnected: CodyncImportCaller = {
       transport: "stdio",
       async probe() {
         throw new CodyncUnavailable();
@@ -828,7 +828,7 @@ describe("Codync 路由", () => {
     expect(await unavailable.json()).toEqual({ error: "Codync 未连接", connected: false });
     expect(calls).toEqual([]);
 
-    const hidden: CodyncCaller = {
+    const hidden: CodyncImportCaller = {
       transport: "sample",
       async probe() {},
       async listDone() {
@@ -849,7 +849,7 @@ describe("Codync 路由", () => {
     expect(missed.status).toBe(404);
     expect(calls).toEqual([]);
 
-    const working: CodyncCaller = {
+    const working: CodyncImportCaller = {
       transport: "sample",
       async probe() {},
       async listDone() {
