@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { temporalPhase, type TaskCitationSnapshot, type TaskDraft, type TaskFactSnapshot } from "@graphiti-ui/domain";
+import { temporalPhase, type DispatchRunView, type TaskCitationSnapshot, type TaskDraft, type TaskFactSnapshot } from "@graphiti-ui/domain";
 import { api } from "../api";
 import { CitationCheckPanel } from "../citation/CitationCheckPanel";
 import { DispatchPage } from "../dispatch/DispatchPage";
@@ -23,33 +23,37 @@ export function WorkbenchPage({
   const located = useMemo(() => readLocation(), []);
   const [step, setStep] = useState<Step>(located.step);
   const [draft, setDraft] = useState<TaskDraft | null>(null);
-  const [runId, setRunId] = useState<string | null>(located.runId);
+  const [activeRun, setActiveRun] = useState(() => located.runId ? { id: located.runId, draftId: located.draftId } : null);
+  const runId = activeRun?.id;
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const initialDraftId = located.draftId;
   const stepRef = useRef(step);
-  const runRef = useRef(runId);
+  const runRef = useRef(activeRun);
   stepRef.current = step;
-  runRef.current = runId;
+  runRef.current = activeRun;
 
   const remember = useCallback((next: TaskDraft | null) => {
     setDraft(next);
     if (!next) return;
     sessionStorage.setItem(DRAFT_KEY, next.id);
-    writeLocation(next.id, stepRef.current === "handoff" ? runRef.current : null);
+    if (stepRef.current !== "handoff" && runRef.current && runRef.current.draftId !== next.id) {
+      setActiveRun(null);
+    }
+    writeLocation(next.id, stepRef.current === "handoff" ? runRef.current?.id ?? null : null);
   }, []);
 
-  function openHandoff(nextRunId: string) {
-    setRunId(nextRunId);
+  function openHandoff(nextRun: { id: string; draftId: string | null }) {
+    setActiveRun(nextRun);
     setStep("handoff");
-    const draftId = draft?.id ?? initialDraftId;
+    const draftId = nextRun.draftId;
     if (draftId) sessionStorage.setItem(DRAFT_KEY, draftId);
-    writeLocation(draftId, nextRunId);
+    writeLocation(draftId, nextRun.id);
   }
 
   function chooseStep(next: Step) {
     if (next === "handoff") {
-      if (runId) openHandoff(runId);
+      if (activeRun) openHandoff(activeRun);
       return;
     }
     setStep(next);
@@ -125,8 +129,8 @@ export function WorkbenchPage({
         <DispatchPage
           preferredDraftId={draft?.id ?? initialDraftId}
           onOpenTask={onOpenTask}
-          onActiveRun={(id) => {
-            if (stepRef.current !== "handoff") setRunId(id);
+          onActiveRun={(run: DispatchRunView | null) => {
+            if (stepRef.current !== "handoff") setActiveRun(run);
           }}
           onOpenHandoff={openHandoff}
           onOpenDiagnostic={onOpenDiagnostic}

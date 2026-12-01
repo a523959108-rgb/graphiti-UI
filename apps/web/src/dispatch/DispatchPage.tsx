@@ -51,8 +51,8 @@ export function DispatchPage({
 }: {
   preferredDraftId?: string | null;
   onOpenTask?: (botId: string, taskId: string, groupId: string) => void;
-  onActiveRun?: (runId: string) => void;
-  onOpenHandoff?: (runId: string) => void;
+  onActiveRun?: (run: DispatchRunView | null) => void;
+  onOpenHandoff?: (run: DispatchRunView) => void;
   onOpenDiagnostic?: (submissionId: string) => void;
 } = {}) {
   const [board, setBoard] = useState<DispatchBoard | null>(null);
@@ -95,15 +95,16 @@ export function DispatchPage({
       appliedDraft.current = preferredDraftId;
       applyDraft(preferredDraftId);
     }
-    if (saved && (!preferredDraftId || saved.draftId === preferredDraftId)) {
+    if (saved && saved.draftId === (preferredDraftId || draftId || board.drafts[0]?.id)) {
       const found = board.runs.find((item) => item.id === saved.runId);
       if (found) focusRun(found);
     }
   }, [board, preferredDraftId]);
 
   const draft = board?.drafts.find((item) => item.id === draftId) ?? board?.drafts[0] ?? null;
-  const handoff = board?.handoffs.find((item) => item.id === handoffId) ?? null;
-  const run = board?.runs.find((item) => item.id === activeRunId) ?? null;
+  const handoff = board?.handoffs.find((item) => item.id === handoffId && item.draft.id === draft?.id) ?? null;
+  const runs = board?.runs.filter((item) => item.draftId === draft?.id) ?? [];
+  const run = runs.find((item) => item.id === activeRunId) ?? null;
   const adoption = handoff?.adopted;
   const reviewRun = handoff?.reviewRunId ? board?.runs.find((item) => item.id === handoff.reviewRunId) ?? null : null;
 
@@ -122,10 +123,7 @@ export function DispatchPage({
           clientRequestId: requestId,
         }),
       });
-      setActiveRunId(result.run.id);
-      setHandoffId(result.handoff?.id ?? null);
-      onActiveRun?.(result.run.id);
-      rememberRun(draft.id, result.run.id, result.handoff?.id ?? null);
+      focusRun(result.run);
       setNotice(result.run.replayed ? "沿用了同一次派单，没有新建任务。" : "任务已创建。");
       await load();
     } catch (caught) {
@@ -187,7 +185,7 @@ export function DispatchPage({
         }),
       });
       setNotice("评审任务已创建。");
-      setActiveRunId(result.run.id);
+      focusRun(result.run);
       await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "发起评审失败");
@@ -250,7 +248,7 @@ export function DispatchPage({
       <div className="dispatch-grid">
         <section className="card">
           <h3>草稿</h3>
-          <p className="dispatch-kicker">{board?.draftSource === "task-projects" ? "来自项目任务准备" : "契约样例"}</p>
+          <p className="dispatch-kicker">{board?.draftSource === "task-prep" ? "来自项目任务准备" : "契约样例"}</p>
           <label>
             草稿
             <select value={draft?.id ?? ""} onChange={(event) => applyDraft(event.target.value)}>
@@ -333,7 +331,7 @@ export function DispatchPage({
                   刷新跟踪
                 </button>
                 {onOpenHandoff ? (
-                  <Button variant="secondary" disabled={busy} onClick={() => onOpenHandoff(run.id)}>
+                  <Button variant="secondary" disabled={busy} onClick={() => onOpenHandoff(run)}>
                     打开交接单
                   </Button>
                 ) : null}
@@ -344,7 +342,7 @@ export function DispatchPage({
           )}
           <h3 style={{ marginTop: 18 }}>已保存</h3>
           <ul className="quiet-list">
-            {(board?.runs ?? []).map((item) => (
+            {runs.map((item) => (
               <li key={item.id}>
                 <button className="btn btn-ghost btn-sm" type="button" onClick={() => focusRun(item)}>
                   {item.statusLabel} · {item.target.botName} · {item.taskId ?? "待编号"}
@@ -461,15 +459,26 @@ export function DispatchPage({
     const next = board?.drafts.find((item) => item.id === id);
     setDraftId(id);
     if (!next) return;
+    setActiveRunId(null);
+    setHandoffId(null);
+    onActiveRun?.(null);
+    resetDecision();
     setBotId(next.botId);
     setFolder(next.folder);
     setRequestId(crypto.randomUUID());
   }
 
+  function resetDecision() {
+    setDecision("");
+    setRationale("");
+    setScope("");
+  }
+
   function focusRun(item: DispatchRunView) {
+    if (item.handoffId !== handoffId) resetDecision();
     setActiveRunId(item.id);
     setHandoffId(item.handoffId);
-    onActiveRun?.(item.id);
+    onActiveRun?.(item);
     rememberRun(item.draftId, item.id, item.handoffId);
   }
 }
