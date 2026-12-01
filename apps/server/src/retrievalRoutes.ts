@@ -1,7 +1,19 @@
 import type { Hono } from "hono";
-import { presentRetrievalCase, redact, SettingsError, type RetrievalCase, type SampleMemory } from "@graphiti-ui/domain";
+import {
+  baselineFromRun,
+  buildRegressionReports,
+  presentRegressionReport,
+  presentRetrievalBaseline,
+  presentRetrievalCase,
+  redact,
+  retrievalConnectionIdentity,
+  SettingsError,
+  type RetrievalCase,
+  type SampleMemory,
+} from "@graphiti-ui/domain";
 import { queryFacts } from "./factQuery.js";
 import type { LogBuffer } from "./logBuffer.js";
+import type { RetrievalBaselineStore } from "./retrievalBaselineStore.js";
 import type { RetrievalStore } from "./retrievalStore.js";
 import type { SettingsStore } from "./settingsStore.js";
 
@@ -12,6 +24,7 @@ export interface RetrievalRouteDeps {
   logs: LogBuffer;
   sample: SampleMemory;
   retrievalTests: RetrievalStore;
+  baselines: RetrievalBaselineStore;
   callTool: ToolCaller;
 }
 
@@ -58,6 +71,36 @@ export function mountRetrievalRoutes(app: Hono, deps: RetrievalRouteDeps): void 
   app.post("/api/retrieval-tests/run", async (c) => {
     const cases = await runRetrievalCases(deps);
     return c.json({ cases });
+  });
+
+  app.get("/api/retrieval-tests/regression", async (c) => {
+    const connection = retrievalConnectionIdentity(deps.settings.current);
+    const built = buildRegressionReports({
+      cases: deps.retrievalTests.book.list(),
+      baselines: deps.baselines.list(),
+      connection,
+    });
+    await deps.baselines.remember(built.remembered);
+    return c.json({
+      connection,
+      reports: built.reports.map((item) => presentRegressionReport(item)),
+      summary: built.summary,
+    });
+  });
+
+  app.post("/api/retrieval-tests/:id/baseline", async (c) => {
+    const item = deps.retrievalTests.book.get(c.req.param("id"));
+    if (!item) return c.json({ error: "没有这条检索用例" }, 404);
+    const connection = retrievalConnectionIdentity(deps.settings.current);
+    const baseline = baselineFromRun({
+      item,
+      connection,
+      savedAt: new Date().toISOString(),
+      id: crypto.randomUUID(),
+    });
+    const saved = presentRetrievalBaseline(await deps.baselines.save(baseline));
+    deps.logs.push("检索测试", true, `保存检索基线，项目 ${saved.scope.project}，分组 ${saved.scope.groupId}`);
+    return c.json({ baseline: saved });
   });
 
   app.patch("/api/retrieval-tests/:id", async (c) => {

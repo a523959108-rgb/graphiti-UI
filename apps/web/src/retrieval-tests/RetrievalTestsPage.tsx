@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
+  REGRESSION_STATUS_LABEL,
   RETRIEVAL_ACCEPTANCE_RULE,
   RETRIEVAL_OUTCOME_LABEL,
   RETRIEVAL_VERDICT_LABEL,
@@ -19,6 +20,8 @@ import {
 import { api } from "../api";
 import { beijingInputToIso, formatBeijing } from "../format";
 import type { GraphIntent } from "../intent";
+import { Button, StatusLabel } from "../ui";
+import { RetrievalRegressionPanel, toneFor, type RegressionResponse } from "./RetrievalRegressionPanel";
 import "./retrieval.css";
 
 interface EpisodeTrace {
@@ -35,6 +38,8 @@ export function RetrievalTestsPage({
   onOpenGraph: (intent: Omit<GraphIntent, "nonce">) => void;
 }) {
   const [cases, setCases] = useState<RetrievalCase[]>([]);
+  const [regression, setRegression] = useState<RegressionResponse | null>(null);
+  const [savingId, setSavingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
@@ -58,8 +63,12 @@ export function RetrievalTestsPage({
   }, [settings?.groupId]);
 
   async function refresh() {
-    const body = await api<{ cases: RetrievalCase[] }>("/api/retrieval-tests");
+    const [body, compared] = await Promise.all([
+      api<{ cases: RetrievalCase[] }>("/api/retrieval-tests"),
+      api<RegressionResponse>("/api/retrieval-tests/regression"),
+    ]);
     setCases(body.cases);
+    setRegression(compared);
     setError(null);
   }
 
@@ -75,8 +84,8 @@ export function RetrievalTestsPage({
     setRunning(true);
     setError(null);
     try {
-      const body = await api<{ cases: RetrievalCase[] }>("/api/retrieval-tests/run", { method: "POST" });
-      setCases(body.cases);
+      await api<{ cases: RetrievalCase[] }>("/api/retrieval-tests/run", { method: "POST" });
+      await refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "重跑失败");
     } finally {
@@ -88,8 +97,8 @@ export function RetrievalTestsPage({
     setSeeding(true);
     setError(null);
     try {
-      const body = await api<{ cases: RetrievalCase[] }>("/api/retrieval-tests/samples", { method: "POST" });
-      setCases(body.cases);
+      await api<{ cases: RetrievalCase[] }>("/api/retrieval-tests/samples", { method: "POST" });
+      await refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "没能载入样例");
     } finally {
@@ -193,6 +202,19 @@ export function RetrievalTestsPage({
     }
   }
 
+  async function saveBaseline(item: RetrievalCase) {
+    setSavingId(item.id);
+    setError(null);
+    try {
+      await api(`/api/retrieval-tests/${item.id}/baseline`, { method: "POST" });
+      await refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "没能保存基线");
+    } finally {
+      setSavingId(null);
+    }
+  }
+
   async function removeCase(item: RetrievalCase) {
     setError(null);
     try {
@@ -252,7 +274,7 @@ export function RetrievalTestsPage({
       <div className="page-head">
         <h2>检索测试</h2>
         <p>
-          每个分组可以保存多条用例。一条用例记下查询词、Top K、预期命中、预期排除，以及可选的核对时间。重跑后分列原始检索和当时可作决策的结果。通过与否只看决策层。时间用北京时间。
+          每个分组可以保存多条用例。一条用例记下查询词、Top K、预期命中、预期排除，以及可选的核对时间。重跑后分列原始检索和当时可作决策的结果。通过与否只看决策层。跑完的结果可以存成基线，下一次按必要证据、有效和失效、Top K 排名、跨分组误召回对照。时间用北京时间。
         </p>
       </div>
       <p className="hint">{RETRIEVAL_ACCEPTANCE_RULE}</p>
@@ -267,6 +289,7 @@ export function RetrievalTestsPage({
           {seeding ? "载入中…" : "载入三套样例"}
         </button>
       </div>
+      <RetrievalRegressionPanel cases={cases} regression={regression} savingId={savingId} onSave={(item) => void saveBaseline(item)} />
       {error ? <div className="banner banner-danger">{error}</div> : null}
       {loading ? <p className="hint">正在读取用例…</p> : null}
       {!loading && cases.length === 0 ? (
@@ -285,10 +308,13 @@ export function RetrievalTestsPage({
               <CaseCard
                 key={item.id}
                 item={item}
+                report={regression?.reports.find((report) => report.caseId === item.id) ?? null}
+                saving={savingId === item.id}
                 traces={traces}
                 traceBusy={traceBusy}
                 onTopK={(next) => void changeTopK(item, next)}
                 onCheckedAt={(raw) => void changeCheckedAt(item, raw)}
+                onSave={() => void saveBaseline(item)}
                 onRemove={() => void removeCase(item)}
                 onCancel={(exp) => void cancelExpectation(item, exp)}
                 onOpenFact={(factUuid) => openFact(item, factUuid)}
@@ -404,10 +430,13 @@ export function RetrievalTestsPage({
 
 function CaseCard({
   item,
+  report,
+  saving,
   traces,
   traceBusy,
   onTopK,
   onCheckedAt,
+  onSave,
   onRemove,
   onCancel,
   onOpenFact,
@@ -415,10 +444,13 @@ function CaseCard({
   onTrace,
 }: {
   item: RetrievalCase;
+  report: RegressionResponse["reports"][number] | null;
+  saving: boolean;
   traces: Record<string, EpisodeTrace>;
   traceBusy: string | null;
   onTopK: (next: number) => void;
   onCheckedAt: (raw: string) => void;
+  onSave: () => void;
   onRemove: () => void;
   onCancel: (exp: RetrievalExpectation) => void;
   onOpenFact: (uuid: string) => void;
@@ -432,7 +464,10 @@ function CaseCard({
     <article className="card retrieval-case">
       <div className="split">
         <h3>{item.title || `「${item.query}」`}</h3>
-        <span className={verdictClass(verdict)}>{RETRIEVAL_VERDICT_LABEL[verdict]}</span>
+        <span className="regression-metrics">
+          <span className={verdictClass(verdict)}>{RETRIEVAL_VERDICT_LABEL[verdict]}</span>
+          {report ? <StatusLabel tone={toneFor(report.status)}>{REGRESSION_STATUS_LABEL[report.status]}</StatusLabel> : null}
+        </span>
       </div>
       {item.title ? <p className="hint">查询词「{item.query}」</p> : null}
       {item.demonstration === "pass" ? <div className="banner banner-green">这套样例按决策层可以通过。</div> : null}
@@ -519,6 +554,9 @@ function CaseCard({
         <p className="hint">重跑之后，这里会分列原始检索结果和当时可作决策的结果。</p>
       )}
       <div className="button-row">
+        <Button variant="secondary" disabled={verdict === "error" || item.lastRun == null} loading={saving} onClick={onSave}>
+          把这次运行存为基线
+        </Button>
         <button type="button" className="btn btn-quiet btn-sm" onClick={onRemove}>
           删除用例
         </button>

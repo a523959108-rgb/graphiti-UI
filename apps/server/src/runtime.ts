@@ -11,6 +11,7 @@ import { HandoffStore } from "./handoffStore.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
 import { TaskPrepStore } from "./taskPrepStore.js";
 import { ReceiptStore } from "./receiptStore.js";
+import { RetrievalBaselineStore } from "./retrievalBaselineStore.js";
 import { RetrievalStore } from "./retrievalStore.js";
 import { SourceAliasStore } from "./sourceAliasStore.js";
 import { fetchTransport, McpClient } from "./mcpClient.js";
@@ -44,6 +45,10 @@ export async function createRuntime(dataFile?: string | null) {
   await receipts.load();
   const retrievalTests = new RetrievalStore(file ? path.join(path.dirname(file), "retrieval-tests.json") : null);
   await retrievalTests.load();
+  const retrievalBaselines = new RetrievalBaselineStore(
+    file ? path.join(path.dirname(file), "retrieval-baselines.json") : null,
+  );
+  await retrievalBaselines.load();
   const sourceAliases = new SourceAliasStore(file ? path.join(path.dirname(file), "source-aliases.json") : null);
   await sourceAliases.load();
   const memoryReviews = new MemoryReviewStore(file ? path.join(path.dirname(file), "memory-reviews.json") : null);
@@ -75,6 +80,7 @@ export async function createRuntime(dataFile?: string | null) {
     sample: new SampleMemory(),
     receipts,
     retrievalTests,
+    retrievalBaselines,
     sourceAliases,
     memoryReviews,
     codync,
