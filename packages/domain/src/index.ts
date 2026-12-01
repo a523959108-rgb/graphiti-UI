@@ -184,6 +184,44 @@ export {
   timelineTraceRequest,
 } from "./entityTimeline.js";
 export type { EntityTimeline, TimelineEntry, TimelineGroup } from "./entityTimeline.js";
+export {
+  PROJECT_MEMORY_ARCHIVED_EPISODE,
+  PROJECT_MEMORY_BOUND_BODY,
+  PROJECT_MEMORY_BOUND_EPISODE,
+  PROJECT_MEMORY_BOUND_FACT,
+  PROJECT_MEMORY_BOUND_GROUP,
+  PROJECT_MEMORY_BOUND_TEXT,
+  PROJECT_MEMORY_EMPTY_QUERY,
+  PROJECT_MEMORY_EXPIRED_FACT,
+  PROJECT_MEMORY_EXPIRED_TEXT,
+  PROJECT_MEMORY_GROUP_ENV,
+  PROJECT_MEMORY_MODE_ENV,
+  PROJECT_MEMORY_NAME,
+  PROJECT_MEMORY_OTHER_BODY,
+  PROJECT_MEMORY_OTHER_EPISODE,
+  PROJECT_MEMORY_OTHER_FACT,
+  PROJECT_MEMORY_OTHER_GROUP,
+  PROJECT_MEMORY_OTHER_TEXT,
+  PROJECT_MEMORY_TOOLS,
+  PROJECT_MEMORY_URL_ENV,
+  createProjectMemorySample,
+  hasGroupOverride,
+  keepBoundEpisodes,
+  keepBoundFacts,
+  parseProjectMemoryStartup,
+  presentProjectEpisode,
+  presentProjectFact,
+  projectGroupOverrideMessage,
+  projectMemoryToolDefinitions,
+} from "./projectMemory.js";
+export type {
+  ProjectEpisodeView,
+  ProjectFactView,
+  ProjectMemoryStartup,
+  ProjectMemoryToolDefinition,
+  ProjectMemoryToolName,
+  ProjectSourceGap,
+} from "./projectMemory.js";
 export { DEFAULT_SETTINGS } from "./types.js";
 export type {
   ConsoleMode,
