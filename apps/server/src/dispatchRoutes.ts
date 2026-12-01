@@ -2,7 +2,6 @@ import type { Hono } from "hono";
 import {
   DISPATCH_APPROVAL_NOTE,
   DISPATCH_GAP_DIAGNOSTICS,
-  DISPATCH_GAP_HANDOFF,
   DISPATCH_GAP_TASK_PREP,
   DISPATCH_RETRIEVAL_QUERY,
   DISPATCH_REVIEW_FAIL_MARK,
@@ -86,7 +85,7 @@ async function loadBoard(deps: DispatchRouteDeps) {
   const caller = deps.codyncFor(mode);
   const loaded = await deps.readTaskDrafts();
   const drafts = loaded.drafts && loaded.drafts.length > 0 ? loaded.drafts : [DISPATCH_SAMPLE_DRAFT];
-  const gaps = [DISPATCH_GAP_HANDOFF, DISPATCH_GAP_DIAGNOSTICS];
+  const gaps = [DISPATCH_GAP_DIAGNOSTICS];
   if (!loaded.drafts || loaded.drafts.length === 0) gaps.unshift(loaded.gap ?? DISPATCH_GAP_TASK_PREP);
   let capabilities: WorkerCapabilities | null = null;
   let connected = false;

@@ -1,13 +1,15 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { temporalPhase, type TaskCitationSnapshot, type TaskDraft, type TaskFactSnapshot } from "@graphiti-ui/domain";
 import { api } from "../api";
 import { CitationCheckPanel } from "../citation/CitationCheckPanel";
 import { DispatchPage } from "../dispatch/DispatchPage";
+import { HandoffPage } from "../handoff/HandoffPage";
 import { TaskPrepPage } from "../tasks/TaskPrepPage";
 import "../tasks/tasks.css";
+import "../handoff/handoff.css";
 import "./workbench.css";
 
-type Step = "prep" | "cite" | "dispatch";
+type Step = "prep" | "cite" | "dispatch" | "handoff";
 
 const DRAFT_KEY = "graphiti-workbench-draft";
 
@@ -16,21 +18,41 @@ export function WorkbenchPage({
 }: {
   onOpenTask: (botId: string, taskId: string, groupId: string) => void;
 }) {
-  const [step, setStep] = useState<Step>("prep");
+  const located = useMemo(() => readLocation(), []);
+  const [step, setStep] = useState<Step>(located.step);
   const [draft, setDraft] = useState<TaskDraft | null>(null);
+  const [runId, setRunId] = useState<string | null>(located.runId);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const initialDraftId = useMemo(() => draftIdFromLocation(), []);
+  const initialDraftId = located.draftId;
+  const stepRef = useRef(step);
+  const runRef = useRef(runId);
+  stepRef.current = step;
+  runRef.current = runId;
 
   const remember = useCallback((next: TaskDraft | null) => {
     setDraft(next);
-    if (next) {
-      sessionStorage.setItem(DRAFT_KEY, next.id);
-      const url = new URL(window.location.href);
-      url.hash = `workbench/${next.id}`;
-      window.history.replaceState(null, "", url);
-    }
+    if (!next) return;
+    sessionStorage.setItem(DRAFT_KEY, next.id);
+    writeLocation(next.id, stepRef.current === "handoff" ? runRef.current : null);
   }, []);
+
+  function openHandoff(nextRunId: string) {
+    setRunId(nextRunId);
+    setStep("handoff");
+    const draftId = draft?.id ?? initialDraftId;
+    if (draftId) sessionStorage.setItem(DRAFT_KEY, draftId);
+    writeLocation(draftId, nextRunId);
+  }
+
+  function chooseStep(next: Step) {
+    if (next === "handoff") {
+      if (runId) openHandoff(runId);
+      return;
+    }
+    setStep(next);
+    writeLocation(draft?.id ?? initialDraftId, null);
+  }
 
   const snapshots = useMemo(() => (draft ? citationsOf(draft) : []), [draft]);
   const missingSource = draft?.facts.filter((fact) => fact.episodes.length === 0).length ?? 0;
@@ -59,14 +81,17 @@ export function WorkbenchPage({
         <p>从同一条任务走完：选择项目和分组，勾选有来源的事实，按 UUID 复核，确认后再派给样例 Codync。</p>
       </header>
       <div className="workbench-steps" role="tablist" aria-label="项目任务步骤">
-        <button type="button" className={step === "prep" ? "is-active" : ""} onClick={() => setStep("prep")}>
+        <button type="button" className={step === "prep" ? "is-active" : ""} onClick={() => chooseStep("prep")}>
           1. 准备草稿
         </button>
-        <button type="button" className={step === "cite" ? "is-active" : ""} disabled={!draft} onClick={() => setStep("cite")}>
+        <button type="button" className={step === "cite" ? "is-active" : ""} disabled={!draft} onClick={() => chooseStep("cite")}>
           2. 复核引用
         </button>
-        <button type="button" className={step === "dispatch" ? "is-active" : ""} disabled={!draft} onClick={() => setStep("dispatch")}>
+        <button type="button" className={step === "dispatch" ? "is-active" : ""} disabled={!draft} onClick={() => chooseStep("dispatch")}>
           3. 派单与回写
+        </button>
+        <button type="button" className={step === "handoff" ? "is-active" : ""} disabled={!runId} onClick={() => chooseStep("handoff")}>
+          4. 交接单
         </button>
       </div>
       {notice ? <p className="banner banner-green">{notice}</p> : null}
@@ -89,14 +114,22 @@ export function WorkbenchPage({
               });
             }}
           />
-          <button className="btn" type="button" onClick={() => setStep("dispatch")}>
+          <button className="btn" type="button" onClick={() => chooseStep("dispatch")}>
             引用已确认，去派单
           </button>
         </section>
       ) : null}
       {step === "dispatch" ? (
-        <DispatchPage preferredDraftId={draft?.id ?? initialDraftId} onOpenTask={onOpenTask} />
+        <DispatchPage
+          preferredDraftId={draft?.id ?? initialDraftId}
+          onOpenTask={onOpenTask}
+          onActiveRun={(id) => {
+            if (stepRef.current !== "handoff") setRunId(id);
+          }}
+          onOpenHandoff={openHandoff}
+        />
       ) : null}
+      {step === "handoff" && runId ? <HandoffPage runId={runId} /> : null}
     </div>
   );
 }
@@ -132,9 +165,26 @@ function factsFromCitations(previous: TaskFactSnapshot[], next: TaskCitationSnap
   });
 }
 
-function draftIdFromLocation(): string | null {
-  const hash = window.location.hash.replace(/^#/, "");
-  const fromHash = hash.startsWith("workbench/") ? hash.slice("workbench/".length) : "";
-  if (fromHash) return fromHash;
-  return sessionStorage.getItem(DRAFT_KEY);
+function readLocation(): { draftId: string | null; runId: string | null; step: Step } {
+  const parts = window.location.hash.replace(/^#/, "").split("/").filter(Boolean);
+  if (parts[0] !== "workbench") {
+    return { draftId: sessionStorage.getItem(DRAFT_KEY), runId: null, step: "prep" };
+  }
+  if (parts[1] === "handoff" && parts[2]) {
+    return { draftId: sessionStorage.getItem(DRAFT_KEY), runId: decodeURIComponent(parts[2]), step: "handoff" };
+  }
+  const draftId = parts[1] ? decodeURIComponent(parts[1]) : sessionStorage.getItem(DRAFT_KEY);
+  if (parts[2] === "handoff" && parts[3]) {
+    return { draftId, runId: decodeURIComponent(parts[3]), step: "handoff" };
+  }
+  return { draftId, runId: null, step: "prep" };
+}
+
+function writeLocation(draftId: string | null, runId: string | null): void {
+  const url = new URL(window.location.href);
+  if (draftId && runId) url.hash = `workbench/${draftId}/handoff/${runId}`;
+  else if (runId) url.hash = `workbench/handoff/${runId}`;
+  else if (draftId) url.hash = `workbench/${draftId}`;
+  else url.hash = "workbench";
+  window.history.replaceState(null, "", url);
 }
