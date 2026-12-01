@@ -2,6 +2,7 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { SampleMemory, redact } from "@graphiti-ui/domain";
 import { createApp } from "./app.js";
+import { HandoffStore } from "./handoffStore.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
 import { ReceiptStore } from "./receiptStore.js";
 import { RetrievalStore } from "./retrievalStore.js";
@@ -41,6 +42,8 @@ export async function createRuntime(dataFile?: string | null) {
   await sourceAliases.load();
   const memoryReviews = new MemoryReviewStore(file ? path.join(path.dirname(file), "memory-reviews.json") : null);
   await memoryReviews.load();
+  const handoffs = new HandoffStore(file ? path.join(path.dirname(file), "agent-handoffs.json") : null);
+  await handoffs.load();
   const logs = new LogBuffer();
   const mcp = new McpClient(fetchTransport(fetch), () => settings.current.mcpUrl);
   const app = createApp({
@@ -55,6 +58,7 @@ export async function createRuntime(dataFile?: string | null) {
     retrievalTests,
     sourceAliases,
     memoryReviews,
+    handoffs,
     now: () => new Date(),
     readLogFile: readLogTail,
     staticRoot: existingDirectory(process.env.GRAPHITI_UI_STATIC),
