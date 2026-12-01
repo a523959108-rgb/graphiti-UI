@@ -196,4 +196,22 @@ npx vite --config apps/web/vite.citation.config.ts
 
 ## 还没接进这条集成的部分
 
-多 Agent 交接单（#22，`cursor/agent-handoff-9857`）和本机集成诊断还没有并进来。派单页会标明这两处缺口。实现和评审的 `botId`、`taskId` 写在 `dispatch-runs.json` 的 handoffs 里。交接单落地后按这两个编号和草稿的 `groupId` 读取，不要再写一套任务编号。诊断落地后，用同一条回执的 `submissionId` 继续核对，不要重新提交。
+多 Agent 交接单（#22，`cursor/agent-handoff-9857`）还没有并进来。派单页会标明这一处缺口。实现和评审的 `botId`、`taskId` 写在 `dispatch-runs.json` 的 handoffs 里。交接单落地后按这两个编号和草稿的 `groupId` 读取，不要再写一套任务编号。
+
+## Graphiti 与 Codync 本机集成诊断
+
+左侧导航有「集成诊断」，渲染 `apps/web/src/diagnostic/IntegrationDiagnosticPage.tsx`。打开时默认是样例场景，不连接 `127.0.0.1:8765`，也不启动 `codync-host`。样例和本机结果用不同的状态标出来：样例、尚未接线、未配置、离线不会写成同一种「通过」。
+
+诊断只调用只读工具。它不派单，不调用 `add_memory`，也不创建任务。空任务列表、权限不足、凭证失效、命令不可用和服务断开仍然分开。页面和可复制摘要只含脱敏结果：令牌变为 `[已隐藏]`，家目录收成 `~`，不展示事实正文和线程正文。
+
+本机探测复用当前进程里的 Graphiti MCP 客户端和 Codync 只读客户端。命令沿用 `CODYNC_MCP_ARGV`，没有时用 `codync-host mcp`；若设置了回环的 `CODYNC_MCP_URL`，走同一条地址校验。找不到命令是「未配置」，命令在但握手失败是「离线」。没有注入探针时仍显示「尚未接线」，并且不会去连真实服务。
+
+写入页或任务导入遇到超时后，可以带着那条 `submissionId` 打开诊断。诊断页也可以粘贴一个已经存在的提交标识，调用现有的 `POST /api/receipts/:submissionId/check`。核对失败可以再查。这次请求不会重新提交。回执上的样例或实时，跟当前控制台模式一致，和上面选中的诊断场景不是同一件事。
+
+规格和 Mac 实测步骤在 [docs/INTEGRATION_DIAGNOSTIC.md](docs/INTEGRATION_DIAGNOSTIC.md)，契约在 [docs/PRD.md](docs/PRD.md) 第 27 节。云主机没有真实的 Graphiti 或 Codync，验收用样例场景。
+
+```bash
+npx vite --config apps/web/vite.diagnostic.config.ts
+```
+
+独立预览在 `http://127.0.0.1:5175/diagnostic.html`，需要本机 API `http://127.0.0.1:4177`。正常使用从主界面左侧导航进入。

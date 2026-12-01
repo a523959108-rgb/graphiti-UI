@@ -15,6 +15,7 @@ export default defineConfig({
         main: path.resolve(__dirname, "index.html"),
         citation: path.resolve(__dirname, "citation.html"),
         tasks: path.resolve(__dirname, "tasks.html"),
+        diagnostic: path.resolve(__dirname, "diagnostic.html"),
       },
     },
   },
