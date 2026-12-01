@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import type { TaskDraftSnapshot } from "@graphiti-ui/domain";
 import {
   buildActivityFeed,
   buildEpisodeQuery,
@@ -31,6 +32,8 @@ import { loadSubgraph, traceEpisodes } from "./graphRequest.js";
 import { queryFacts } from "./factQuery.js";
 import { mountHandoffRoutes } from "./handoffRoutes.js";
 import { HandoffStore } from "./handoffStore.js";
+import type { DispatchStore } from "./dispatchStore.js";
+import { mountDispatchRoutes } from "./dispatchRoutes.js";
 import { mountReceiptRoutes, submitMemory } from "./memoryReceipt.js";
 import type { LogBuffer } from "./logBuffer.js";
 import { ReceiptStore } from "./receiptStore.js";
@@ -64,6 +67,9 @@ export interface AppDeps {
   codync?: CodyncCaller;
   codyncImports?: CodyncStore;
   taskPrep?: TaskPrepStore;
+  dispatch?: DispatchStore;
+  codyncFor?: (mode: "sample" | "live") => CodyncCaller;
+  readTaskDrafts?: () => Promise<{ drafts: TaskDraftSnapshot[] | null; gap: string | null }>;
   now: () => Date;
   readLogFile: (filePath: string) => Promise<string>;
   staticRoot?: string | null;
@@ -309,6 +315,15 @@ export function createApp(deps: AppDeps): Hono {
     });
   }
   mountTaskPrepRoutes(app, { logs: deps.logs, taskPrep });
+  if (deps.dispatch && deps.codyncFor) {
+    mountDispatchRoutes(app, {
+      ...memoryDeps,
+      dispatch: deps.dispatch,
+      codyncFor: deps.codyncFor,
+      readTaskDrafts: deps.readTaskDrafts ?? (async () => ({ drafts: null, gap: null })),
+      retrievalTests,
+    });
+  }
 
   app.get("/api/logs", async (c) => {
     const filePath = deps.settings.current.logFilePath;

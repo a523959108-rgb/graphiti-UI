@@ -1,4 +1,5 @@
 import { normalizeGroupId } from "./args.js";
+import type { TaskDraft } from "./taskPrep.js";
 import { codyncConclusion, codyncReadKey, codyncTimeToIso, CODYNC_SAMPLE_THREAD_LIST, CODYNC_SAMPLE_THREAD_READ } from "./codync.js";
 import { SettingsError } from "./errors.js";
 import { isSubmissionId } from "./receipt.js";
@@ -18,7 +19,7 @@ export const DISPATCH_SAMPLE_FOLDER = "/Users/demo/paper-studio";
 export const DISPATCH_APPROVAL_NOTE = "请到 Codync 里处理这次审批。本控制台不能代你点批准。";
 
 export const DISPATCH_GAP_TASK_PREP =
-  "项目任务准备尚未交付。当前草稿按已定契约冻结，用来把派单跑通。对方的草稿接口落地后，这里改为读取那份草稿。";
+  "还没有已保存的任务草稿。下面这份是契约样例，用来把派单跑通。可以先在项目任务准备里保存草稿。";
 export const DISPATCH_GAP_HANDOFF =
   "多 Agent 交接单页面尚未交付。实现和评审两个任务的引用记在 dispatch-runs.json，没有改写对方的交接单。";
 export const DISPATCH_GAP_IMPORT_SERVER =
@@ -369,6 +370,32 @@ export function parseThreadSummary(payload: unknown): ReadView {
     lastReply,
     conclusion: statusText === "done" ? codyncConclusion(result, lastReply) : "",
     completedAt: codyncTimeToIso(thread.endedAt),
+  };
+}
+
+export function taskPrepDraftToSnapshot(draft: TaskDraft): TaskDraftSnapshot {
+  return {
+    id: draft.id,
+    projectId: draft.projectId,
+    projectName: draft.projectName,
+    groupId: draft.groupId,
+    botId: draft.codyncBot,
+    botName: draft.codyncBot,
+    folder: draft.workdir,
+    goal: draft.goal,
+    acceptance: draft.acceptance,
+    constraints: draft.constraints,
+    facts: draft.facts.map((fact) => ({
+      uuid: fact.uuid,
+      fact: fact.fact,
+      name: fact.name,
+      groupId: fact.groupId,
+      validAt: fact.validAt,
+      invalidAt: fact.invalidAt,
+      episodes: [...fact.episodes],
+      temporal: fact.temporal,
+      historical: fact.historical,
+    })),
   };
 }
 
