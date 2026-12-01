@@ -207,7 +207,7 @@ function toRow(
 
 /**
  * 列出当前窗口里出现过的来源说明，再加上还没出现的用户别名和内置规则。
- * 像密钥的说明不进入列表。
+ * 像密钥的说明不进入列表。归并前先剥掉开头的提交标识，片段原文不改。
  */
 export function listSourceAliasRows(input: {
   episodes: readonly SourceAliasEpisode[];
@@ -219,7 +219,10 @@ export function listSourceAliasRows(input: {
   const counts = new Map<string, number>();
   for (const episode of input.episodes) {
     if ((episode.group_id ?? "") !== input.groupId) continue;
-    const description = (episode.source_description ?? "").trim();
+    const raw = episode.source_description ?? "";
+    const seen = raw.trim();
+    if (!seen || looksSensitive(seen)) continue;
+    const description = stripLeadingSubmissionStamp(raw).trim();
     if (!description || looksSensitive(description)) continue;
     counts.set(description, (counts.get(description) ?? 0) + 1);
   }
