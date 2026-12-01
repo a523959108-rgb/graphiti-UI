@@ -1,15 +1,27 @@
 import { useEffect, useRef, useState } from "react";
-import type { CodyncTaskSummary, Settings } from "@graphiti-ui/domain";
+import {
+  CODYNC_BATCH_LIMIT,
+  codyncBotPermissionDenied,
+  prepareCodyncBatch,
+  toggleCodyncBatchKey,
+  type CodyncTaskSummary,
+  type Settings,
+} from "@graphiti-ui/domain";
 import { api } from "../api";
 import { formatBeijing } from "../format";
 import { Button, Feedback, SelectableList, StatusLabel, Workspace } from "../ui";
+import { CodyncBatchPanel, type CodyncBatchDraft } from "./CodyncBatchPanel";
 import {
+  batchRowFromImport,
   checkCodyncSubmission,
   CodyncDisconnectedError,
+  failedBatchRow,
   fetchCodyncStatus,
   fetchCodyncTask,
   fetchCodyncTasks,
+  submitCodyncBatch,
   submitCodyncImport,
+  type CodyncBatchRow,
   type CodyncImportResult,
   type CodyncTaskView,
 } from "./codyncClient";
@@ -46,7 +58,21 @@ export function CodyncPage({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitResult, setSubmitResult] = useState<CodyncImportResult | null>(null);
   const [checkBusy, setCheckBusy] = useState(false);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [limitNote, setLimitNote] = useState<string | null>(null);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchLoading, setBatchLoading] = useState(false);
+  const [batchDrafts, setBatchDrafts] = useState<Record<string, CodyncBatchDraft>>({});
+  const [batchGroup, setBatchGroup] = useState("main");
+  const [batchConfirmed, setBatchConfirmed] = useState(false);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchError, setBatchError] = useState<string | null>(null);
+  const [batchRows, setBatchRows] = useState<CodyncBatchRow[] | null>(null);
+  const [batchSummary, setBatchSummary] = useState<string | null>(null);
+  const [batchPartial, setBatchPartial] = useState(false);
+  const [rowBusyKey, setRowBusyKey] = useState<string | null>(null);
   const groupTouched = useRef(false);
+  const batchGroupTouched = useRef(false);
   const detailRequest = useRef(0);
 
   useEffect(() => {
@@ -58,6 +84,7 @@ export function CodyncPage({
         const nextGroup = settings.groupId || "main";
         setSettingsGroupId(nextGroup);
         if (!groupTouched.current) setGroupId(nextGroup);
+        if (!batchGroupTouched.current) setBatchGroup(nextGroup);
       } catch (caught) {
         if (!cancelled) setSettingsError(caught instanceof Error ? caught.message : "设置读取失败");
       }
@@ -108,6 +135,9 @@ export function CodyncPage({
     setSelectedKey(null);
     setDetailOpen(false);
     setSubmitResult(null);
+    setChecked([]);
+    setBatchOpen(false);
+    setBatchRows(null);
     setPhase("disconnected");
   }
 
@@ -210,6 +240,153 @@ export function CodyncPage({
     }
   }
 
+  function toggleChecked(task: CodyncTaskSummary, on: boolean) {
+    if (batchOpen || batchBusy) return;
+    const next = toggleCodyncBatchKey(checked, taskKey(task), on);
+    setChecked(next.selected);
+    setLimitNote(next.limited ? `一次最多选择 ${CODYNC_BATCH_LIMIT} 条已完成任务` : null);
+  }
+
+  async function openBatch() {
+    if (checked.length === 0 || batchBusy) return;
+    const request = detailRequest.current + 1;
+    detailRequest.current = request;
+    setBatchOpen(true);
+    setDetailOpen(true);
+    setBatchLoading(true);
+    setBatchError(null);
+    setBatchRows(null);
+    setBatchSummary(null);
+    setBatchPartial(false);
+    setBatchConfirmed(false);
+    const next: Record<string, CodyncBatchDraft> = {};
+    for (const key of checked) {
+      const task = tasks.find((item) => taskKey(item) === key);
+      if (!task) continue;
+      try {
+        const loaded = await fetchCodyncTask(task.botId, task.taskId);
+        if (detailRequest.current !== request) return;
+        next[key] = {
+          name: loaded.draft.name,
+          body: loaded.draft.body,
+          title: task.title,
+          botName: task.botName,
+          error: "",
+        };
+      } catch (caught) {
+        if (detailRequest.current !== request) return;
+        if (caught instanceof CodyncDisconnectedError) {
+          disconnect();
+          return;
+        }
+        next[key] = {
+          name: task.title,
+          body: "",
+          title: task.title,
+          botName: task.botName,
+          error: caught instanceof Error ? caught.message : "结论读取失败",
+        };
+      }
+    }
+    if (detailRequest.current !== request) return;
+    setBatchDrafts(next);
+    setBatchLoading(false);
+  }
+
+  function editBatch(key: string, patch: { name?: string; body?: string }) {
+    setBatchDrafts((current) => {
+      const draft = current[key];
+      if (!draft) return current;
+      return { ...current, [key]: { ...draft, ...patch } };
+    });
+  }
+
+  async function submitBatch() {
+    if (batchBusy || batchLoading) return;
+    setBatchError(null);
+    const selectedTasks = tasks.filter((task) => checked.includes(taskKey(task)));
+    const items = selectedTasks.flatMap((task) => {
+      const draft = batchDrafts[taskKey(task)];
+      if (!draft || draft.error) return [];
+      return [{ botId: task.botId, taskId: task.taskId, name: draft.name, body: draft.body }];
+    });
+    try {
+      prepareCodyncBatch({ groupId: batchGroup, confirmed: batchConfirmed, items });
+    } catch (caught) {
+      setBatchError(caught instanceof Error ? caught.message : "批量导入无法开始");
+      return;
+    }
+    if (items.length !== selectedTasks.length) {
+      setBatchError("有任务的结论没有读出来。取消这一条，或重新打开批量导入。");
+      return;
+    }
+    setBatchBusy(true);
+    setBatchRows(null);
+    try {
+      const result = await submitCodyncBatch({ groupId: batchGroup.trim(), items });
+      setBatchRows(result.rows);
+      setBatchSummary(result.summary);
+      setBatchPartial(result.partial);
+    } catch (caught) {
+      if (caught instanceof CodyncDisconnectedError) {
+        disconnect();
+        return;
+      }
+      setBatchError(caught instanceof Error ? caught.message : "批量导入没有完成");
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
+  function replaceBatchRow(next: CodyncBatchRow) {
+    setBatchRows((current) => current?.map((row) => (row.botId === next.botId && row.taskId === next.taskId ? next : row)) ?? current);
+  }
+
+  async function retryBatchRow(row: CodyncBatchRow) {
+    if (!row.retryable || rowBusyKey || batchBusy) return;
+    const key = taskKey(row);
+    const draft = batchDrafts[key];
+    if (!draft) return;
+    setRowBusyKey(key);
+    setBatchError(null);
+    const item = { botId: row.botId, taskId: row.taskId, name: draft.name, body: draft.body };
+    try {
+      const result = await submitCodyncImport({ ...item, groupId: batchGroup.trim(), source: "text" });
+      replaceBatchRow(batchRowFromImport(item, result, result.unconfirmed ? 504 : 200));
+    } catch (caught) {
+      if (caught instanceof CodyncDisconnectedError) {
+        disconnect();
+        return;
+      }
+      const message = caught instanceof Error ? caught.message : "写入失败";
+      replaceBatchRow(failedBatchRow(item, message, codyncBotPermissionDenied(message)));
+    } finally {
+      setRowBusyKey(null);
+    }
+  }
+
+  async function checkBatchRow(row: CodyncBatchRow) {
+    const submissionId = row.receipt?.submissionId || row.import?.submissionId;
+    if (!submissionId || rowBusyKey) return;
+    const key = taskKey(row);
+    setRowBusyKey(key);
+    setBatchError(null);
+    try {
+      const receipt = await checkCodyncSubmission(submissionId);
+      replaceBatchRow({
+        ...row,
+        receipt,
+        unconfirmed: receipt.status === "unconfirmed",
+        reconcile: receipt.status === "unconfirmed",
+        checkHint: receipt.status === "unconfirmed" ? row.checkHint || "查一下是否已提交" : "",
+      });
+    } catch (caught) {
+      setBatchError(caught instanceof Error ? caught.message : "核对失败");
+    } finally {
+      setRowBusyKey(null);
+    }
+  }
+
   async function checkSubmission() {
     const submissionId = submitResult?.receipt?.submissionId || submitResult?.import?.submissionId;
     if (!submissionId || checkBusy) return;
@@ -238,7 +415,7 @@ export function CodyncPage({
     <section className="page codync-page">
       <div className="page-head">
         <h2>任务</h2>
-        <p>选择一条已完成的任务，核对结论后写入分组。</p>
+        <p>选择一条已完成的任务核对后写入，或一次选最多 {CODYNC_BATCH_LIMIT} 条，确认同一个分组后按顺序导入。</p>
       </div>
       {phase === "loading" ? <Feedback tone="loading" title="正在读取已完成的任务" /> : null}
       {phase === "disconnected" ? (
@@ -265,9 +442,16 @@ export function CodyncPage({
           listLabel="已完成任务"
           detailLabel="任务详情"
           listTitle="任务"
-          detailTitle="导入"
+          detailTitle={batchOpen ? "批量导入" : "导入"}
           detailOpen={detailOpen}
-          onCloseDetail={() => setDetailOpen(false)}
+          onCloseDetail={() => {
+            if (batchBusy) return;
+            if (batchOpen) {
+              setBatchOpen(false);
+              return;
+            }
+            setDetailOpen(false);
+          }}
           list={
             <>
               {tasks.length > 0 ? (
@@ -275,8 +459,27 @@ export function CodyncPage({
                   items={tasks}
                   getKey={taskKey}
                   selectedKey={selectedKey}
-                  onSelect={(task) => void selectTask(task)}
+                  onSelect={(task) => {
+                    if (batchBusy) return;
+                    if (batchOpen) setBatchOpen(false);
+                    void selectTask(task);
+                  }}
                   label="已完成任务"
+                  renderLeading={(task) => {
+                    const key = taskKey(task);
+                    const selected = checked.includes(key);
+                    return (
+                      <label className="check ui-row-leading">
+                        <input
+                          type="checkbox"
+                          checked={selected}
+                          disabled={batchOpen || batchBusy || (!selected && checked.length >= CODYNC_BATCH_LIMIT)}
+                          aria-label={`选择${task.title}`}
+                          onChange={(event) => toggleChecked(task, event.target.checked)}
+                        />
+                      </label>
+                    );
+                  }}
                   renderItem={(task) => (
                     <>
                       <span className="ui-row-title">{task.title}</span>
@@ -297,14 +500,56 @@ export function CodyncPage({
                   {listError}
                 </Feedback>
               ) : null}
-              {nextCursor ? (
-                <Button variant="secondary" disabled={listBusy} onClick={() => void loadMore()}>
-                  {listBusy ? "读取中" : "继续加载"}
+              <div className="codync-batch-bar">
+                <p className="ui-meta">
+                  已选 {checked.length}/{CODYNC_BATCH_LIMIT}
+                </p>
+                <Button variant="secondary" disabled={checked.length === 0 || batchBusy || batchOpen} onClick={() => void openBatch()}>
+                  批量导入
                 </Button>
+                {nextCursor ? (
+                  <Button variant="secondary" disabled={listBusy} onClick={() => void loadMore()}>
+                    {listBusy ? "读取中" : "继续加载"}
+                  </Button>
+                ) : null}
+              </div>
+              {limitNote ? (
+                <Feedback tone="empty" title={limitNote}>
+                  先取消一条，再选择别的任务。
+                </Feedback>
               ) : null}
             </>
           }
           detail={
+            batchOpen ? (
+              <CodyncBatchPanel
+                tasks={tasks.filter((task) => checked.includes(taskKey(task)))}
+                drafts={batchDrafts}
+                loading={batchLoading}
+                groupId={batchGroup}
+                confirmed={batchConfirmed}
+                busy={batchBusy}
+                error={batchError}
+                summary={batchSummary}
+                partial={batchPartial}
+                rows={batchRows}
+                rowBusyKey={rowBusyKey}
+                onGroupId={(value) => {
+                  batchGroupTouched.current = true;
+                  setBatchGroup(value);
+                  setBatchConfirmed(false);
+                }}
+                onConfirmed={setBatchConfirmed}
+                onEdit={editBatch}
+                onSubmit={() => void submitBatch()}
+                onClose={() => {
+                  if (!batchBusy) setBatchOpen(false);
+                }}
+                onRetry={(row) => void retryBatchRow(row)}
+                onCheck={(row) => void checkBatchRow(row)}
+                onOpenDiagnostic={onOpenDiagnostic}
+              />
+            ) : (
             <>
               {!selectedKey ? (
                 <Feedback tone="empty" title="先选一条已完成的任务">
@@ -382,6 +627,7 @@ export function CodyncPage({
                 </Feedback>
               ) : null}
             </>
+            )
           }
         />
       ) : null}

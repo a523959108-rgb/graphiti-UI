@@ -7,6 +7,7 @@ export function SelectableList<T>({
   onSelect,
   renderItem,
   label,
+  renderLeading,
 }: {
   items: T[];
   getKey: (item: T) => string;
@@ -14,6 +15,8 @@ export function SelectableList<T>({
   onSelect: (item: T) => void;
   renderItem: (item: T) => ReactNode;
   label: string;
+  /** 行首控件，放在选项按钮外面，例如批量选择。 */
+  renderLeading?: (item: T) => ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const focusIndex = Math.max(0, items.findIndex((item) => getKey(item) === selectedKey));
@@ -43,9 +46,9 @@ export function SelectableList<T>({
       {items.map((item, index) => {
         const key = getKey(item);
         const selected = key === selectedKey;
-        return (
+        const option = (
           <button
-            key={key}
+            key={renderLeading ? undefined : key}
             type="button"
             role="option"
             aria-selected={selected}
@@ -55,6 +58,13 @@ export function SelectableList<T>({
           >
             {renderItem(item)}
           </button>
+        );
+        if (!renderLeading) return option;
+        return (
+          <div key={key} className="ui-row-line">
+            {renderLeading(item)}
+            {option}
+          </div>
         );
       })}
     </div>

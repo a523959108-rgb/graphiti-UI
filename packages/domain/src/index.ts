@@ -229,6 +229,23 @@ export {
   parseThreadList,
   parseThreadRead,
 } from "./codync.js";
+export {
+  CODYNC_BATCH_LIMIT,
+  CODYNC_BATCH_OUTCOME_LABEL,
+  CODYNC_BOT_REVOKED_MESSAGE,
+  assertCodyncBotAuthorized,
+  classifyCodyncImportResult,
+  codyncBotPermissionDenied,
+  prepareCodyncBatch,
+  summarizeCodyncBatch,
+  toggleCodyncBatchKey,
+} from "./codyncBatch.js";
+export type {
+  CodyncBatchDraft,
+  CodyncBatchOutcome,
+  CodyncBatchSelection,
+  CodyncImportClassification,
+} from "./codyncBatch.js";
 export type {
   CodyncImportRecord,
   CodyncMemoryDraft,
