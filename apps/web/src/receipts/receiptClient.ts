@@ -70,6 +70,48 @@ export interface ReceiptHistoryPage {
   nextCursor: string | null;
 }
 
+/** 回执历史正在看的连接模式和分组。模式还没读到时不发详情和溯源。 */
+export interface ReceiptScope {
+  mode: "sample" | "live" | null;
+  groupId: string;
+}
+
+export function receiptListInScope(
+  page: Pick<ReceiptHistoryPage, "mode" | "groupId">,
+  scope: ReceiptScope,
+): boolean {
+  return scope.mode != null && page.mode === scope.mode && page.groupId === scope.groupId;
+}
+
+/**
+ * 只有当前这一页里的提交才读详情。
+ * 分组或模式刚切换、列表还是上一范围或是空的时，返回 null，避免用旧编号打到新范围。
+ */
+export function receiptDetailRequestId(
+  page: Pick<ReceiptHistoryPage, "mode" | "groupId" | "receipts"> | null,
+  selectedId: string | null,
+  scope: ReceiptScope,
+): string | null {
+  if (!selectedId || !page || !receiptListInScope(page, scope)) return null;
+  return page.receipts.some((item) => item.submissionId === selectedId) ? selectedId : null;
+}
+
+/** 溯源只跟着已经落在当前模式和分组里的详情走。 */
+export function receiptTraceTarget(
+  detail: Pick<PublicReceipt, "mode" | "groupId" | "submissionId" | "episodeUuid"> | null,
+  selectedId: string | null,
+  scope: ReceiptScope,
+): { groupId: string; episodeUuid: string } | null {
+  if (!detail?.episodeUuid || detail.submissionId !== selectedId) return null;
+  if (scope.mode == null || detail.mode !== scope.mode || detail.groupId !== scope.groupId) return null;
+  return { groupId: detail.groupId, episodeUuid: detail.episodeUuid };
+}
+
+/** 范围已经变过的响应不能再写回界面。切回原分组也算一次新的请求。 */
+export function receiptResponseCurrent(requestId: number, currentId: number): boolean {
+  return requestId === currentId;
+}
+
 /** 历史列表始终带上分组。搜索词只在这个分组里匹配名称或提交标识。 */
 export function receiptHistoryPath(input: ReceiptHistoryQuery): string {
   const params = new URLSearchParams();
