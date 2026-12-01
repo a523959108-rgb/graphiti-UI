@@ -44,6 +44,7 @@ import { mountMemoryReviewRoutes } from "./memoryReviewRoutes.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
 import { mountDispatchRoutes } from "./dispatchRoutes.js";
 import type { DispatchStore } from "./dispatchStore.js";
+import { mountContextPackRoutes } from "./contextPackRoutes.js";
 import { mountTaskPrepRoutes } from "./taskPrepRoutes.js";
 import { TaskPrepStore } from "./taskPrepStore.js";
 import { mountRetrievalRoutes } from "./retrievalRoutes.js";
@@ -355,6 +356,14 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   mountTaskPrepRoutes(app, { logs: deps.logs, taskPrep });
+  mountContextPackRoutes(app, {
+    logs: deps.logs,
+    taskPrep,
+    settings: deps.settings,
+    sample: deps.sample,
+    callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
+    now: deps.now,
+  });
   if (deps.dispatch && deps.codyncFor && deps.readTaskDrafts) {
     mountDispatchRoutes(app, {
       ...memoryDeps,
