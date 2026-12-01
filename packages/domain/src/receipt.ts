@@ -161,6 +161,132 @@ export function presentReceipt(receipt: WriteReceipt): PublicReceipt {
   return { ...copy, statusLabel: RECEIPT_STATUS_LABEL[copy.status] };
 }
 
+/** 历史页默认条数。再大的请求也会被收进上限，避免一次把全部回执倒出去。 */
+export const RECEIPT_HISTORY_DEFAULT_LIMIT = 20;
+export const RECEIPT_HISTORY_MAX_LIMIT = 50;
+
+export interface ReceiptHistoryQuery {
+  mode: ConsoleMode;
+  groupId: string;
+  status?: string;
+  kind?: string;
+  query?: string;
+  limit?: number;
+  cursor?: string | null;
+}
+
+export interface ReceiptHistoryPage {
+  mode: ConsoleMode;
+  groupId: string;
+  receipts: PublicReceipt[];
+  total: number;
+  limit: number;
+  nextCursor: string | null;
+}
+
+const HISTORY_STATUS = new Set<ReceiptStatus>(["queued", "matched", "unconfirmed"]);
+const HISTORY_KIND = new Set<WriteReceipt["kind"]>(["write", "correction"]);
+const CURSOR_PATTERN =
+  /^(.*)~([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i;
+
+/**
+ * 只读列出当前模式和指定分组里的回执。不改传入的记录，也不把状态推进到已匹配。
+ * 同名提交靠提交标识和时间分开，新的在前。
+ */
+export function queryReceiptHistory(
+  receipts: readonly WriteReceipt[],
+  input: ReceiptHistoryQuery,
+): ReceiptHistoryPage {
+  const mode = assertMode(input.mode);
+  const groupId = normalizeGroupId(input.groupId);
+  const status = optionalToken(input.status, HISTORY_STATUS, "回执状态不合法");
+  const kind = optionalToken(input.kind, HISTORY_KIND, "回执种类不合法");
+  const query = (input.query ?? "").trim().toLowerCase();
+  const limit = normalizeHistoryLimit(input.limit);
+  const cursor = decodeCursor(input.cursor);
+  const matched = receipts.filter((receipt) => {
+    if (receipt.mode !== mode || receipt.groupId !== groupId) return false;
+    if (status && receipt.status !== status) return false;
+    if (kind && receipt.kind !== kind) return false;
+    if (!query) return true;
+    return receipt.name.toLowerCase().includes(query) || receipt.submissionId.toLowerCase().includes(query);
+  });
+  const sorted = [...matched].sort(compareNewest);
+  const start = cursor ? sorted.findIndex((receipt) => isOlderThan(receipt, cursor)) : 0;
+  if (cursor && start < 0) {
+    return { mode, groupId, receipts: [], total: sorted.length, limit, nextCursor: null };
+  }
+  const page = sorted.slice(Math.max(0, start), Math.max(0, start) + limit);
+  const last = page[page.length - 1];
+  const hasMore = start + page.length < sorted.length;
+  return {
+    mode,
+    groupId,
+    receipts: page.map((receipt) => presentReceipt(receipt)),
+    total: sorted.length,
+    limit,
+    nextCursor: hasMore && last ? encodeCursor(last) : null,
+  };
+}
+
+/** 详情和核对都要同时落在当前模式和指定分组里。对不上就当没有这条。 */
+export function receiptInScope(
+  receipt: WriteReceipt | null,
+  scope: { mode: ConsoleMode; groupId: string },
+): WriteReceipt | null {
+  if (!receipt) return null;
+  const mode = assertMode(scope.mode);
+  const groupId = normalizeGroupId(scope.groupId);
+  if (receipt.mode !== mode || receipt.groupId !== groupId) return null;
+  return receipt;
+}
+
+function assertMode(mode: string): ConsoleMode {
+  if (mode !== "sample" && mode !== "live") throw new SettingsError("模式只能是 live 或 sample");
+  return mode;
+}
+
+function optionalToken<T extends string>(value: string | undefined, allowed: Set<T>, message: string): T | "" {
+  const text = (value ?? "").trim();
+  if (!text || text === "all") return "";
+  if (!allowed.has(text as T)) throw new SettingsError(message);
+  return text as T;
+}
+
+function normalizeHistoryLimit(value: number | undefined): number {
+  if (value == null) return RECEIPT_HISTORY_DEFAULT_LIMIT;
+  if (!Number.isInteger(value) || value < 1) throw new SettingsError("回执页大小不合法");
+  return Math.min(value, RECEIPT_HISTORY_MAX_LIMIT);
+}
+
+function encodeCursor(receipt: Pick<WriteReceipt, "submittedAt" | "submissionId">): string {
+  return `${receipt.submittedAt}~${receipt.submissionId}`;
+}
+
+function decodeCursor(value: string | null | undefined): { submittedAt: string; submissionId: string } | null {
+  const text = (value ?? "").trim();
+  if (!text) return null;
+  const match = CURSOR_PATTERN.exec(text);
+  const submittedAt = match?.[1];
+  const submissionId = match?.[2];
+  if (!submittedAt || !submissionId || !isSubmissionId(submissionId)) throw new SettingsError("回执分页位置不合法");
+  return { submittedAt, submissionId: submissionId.toLowerCase() };
+}
+
+function compareNewest(left: WriteReceipt, right: WriteReceipt): number {
+  if (left.submittedAt !== right.submittedAt) return left.submittedAt < right.submittedAt ? 1 : -1;
+  if (left.submissionId !== right.submissionId) return left.submissionId < right.submissionId ? 1 : -1;
+  return 0;
+}
+
+function isOlderThan(
+  receipt: WriteReceipt,
+  cursor: { submittedAt: string; submissionId: string },
+): boolean {
+  if (receipt.submittedAt !== cursor.submittedAt) return receipt.submittedAt < cursor.submittedAt;
+  return receipt.submissionId < cursor.submissionId;
+}
+
 export class ReceiptBook {
   private items: WriteReceipt[] = [];
 

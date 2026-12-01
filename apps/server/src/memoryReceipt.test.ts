@@ -1,4 +1,4 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -492,5 +492,219 @@ describe("更正记忆", () => {
     expect(calls).not.toContain("clear_graph");
     expect(calls).not.toContain("delete_episode");
     expect(calls).not.toContain("delete_entity_edge");
+  });
+});
+
+describe("回执历史", () => {
+  const SAME_OLD = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12";
+  const SAME_NEW = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11";
+  const OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb13";
+  const LIVE = "cccccccc-cccc-4ccc-8ccc-cccccccccc14";
+  const FIX = "dddddddd-dddd-4ddd-8ddd-dddddddddd15";
+  const EXTRA = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee16";
+  const LATER = new Date("2026-11-30T07:00:00.000Z");
+
+  function storedReceipt(input: Record<string, unknown>) {
+    return {
+      name: "同名备忘",
+      groupId: "main",
+      status: "queued",
+      source: "text",
+      sourceDescription: "graphiti-console",
+      bodyExcerpt: "同名备忘",
+      episodeUuid: null,
+      episodeName: null,
+      kind: "write",
+      original: null,
+      mode: "sample",
+      ...input,
+    };
+  }
+
+  it("按分组、状态和种类找回，样例与实时分开，失败和空结果分开", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "graphiti-receipt-history-"));
+    const file = path.join(dir, "receipts.json");
+    const calls: string[] = [];
+    const settings = new SettingsStore(null);
+    await settings.save({ mode: "sample" });
+    const sample = new SampleMemory(NOW);
+    const receipts = new ReceiptStore(file, () => LATER);
+    await writeFile(
+      file,
+      `${JSON.stringify(
+        {
+          receipts: [
+            storedReceipt({
+              submissionId: SAME_OLD,
+              submittedAt: "2026-11-30T01:00:00.000Z",
+              status: "matched",
+              bodyExcerpt: "早的一件 OPENAI_API_KEY=sk-old-secret",
+              episodeUuid: "ep-old",
+              episodeName: "同名备忘",
+            }),
+            storedReceipt({
+              submissionId: FIX,
+              name: "更正备忘",
+              submittedAt: "2026-11-30T02:00:00.000Z",
+              status: "unconfirmed",
+              kind: "correction",
+              bodyExcerpt: "更正后的说法",
+              original: {
+                uuid: "fact-old",
+                name: "更正备忘",
+                fact: "更正前的事实",
+                groupId: "main",
+                source: "text",
+                sourceDescription: "手工",
+                validAt: null,
+                invalidAt: null,
+              },
+            }),
+            storedReceipt({
+              submissionId: EXTRA,
+              name: "分页备忘",
+              submittedAt: "2026-11-30T03:00:00.000Z",
+              bodyExcerpt: "用来翻页",
+            }),
+            storedReceipt({
+              submissionId: OTHER,
+              submittedAt: "2026-11-30T04:00:00.000Z",
+              groupId: "lab",
+              bodyExcerpt: "另一个分组的同名备忘",
+            }),
+            storedReceipt({
+              submissionId: LIVE,
+              submittedAt: "2026-11-30T05:00:00.000Z",
+              mode: "live",
+              bodyExcerpt: "实时模式的同名备忘",
+            }),
+            storedReceipt({
+              submissionId: SAME_NEW,
+              submittedAt: "2026-11-30T06:00:00.000Z",
+              bodyExcerpt: "新的一件",
+            }),
+          ],
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    await receipts.load();
+    const before = await readFile(file, "utf8");
+    const queuedBefore = receipts.book.get(EXTRA);
+    const app = createApp(deps({ calls, settings, sample, receipts, now: () => LATER }));
+
+    const sameName = await app.request(`/api/receipts?groupId=main&kind=write&q=${encodeURIComponent("同名备忘")}`);
+    expect(sameName.status).toBe(200);
+    const sameBody = (await sameName.json()) as {
+      mode: string;
+      groupId: string;
+      total: number;
+      receipts: Array<{ submissionId: string; bodyExcerpt: string; episodeUuid: string | null }>;
+    };
+    expect(sameBody.mode).toBe("sample");
+    expect(sameBody.groupId).toBe("main");
+    expect(sameBody.receipts.map((item) => item.submissionId)).toEqual([SAME_NEW, SAME_OLD]);
+    expect(sameBody.receipts[0]?.submissionId).not.toBe(sameBody.receipts[1]?.submissionId);
+    expect(JSON.stringify(sameBody)).not.toContain("sk-old-secret");
+    expect(sameBody.receipts[1]?.bodyExcerpt).toContain("[已隐藏]");
+    expect(sameBody.receipts[1]?.episodeUuid).toBe("ep-old");
+
+    const byId = await app.request(`/api/receipts?groupId=main&q=${SAME_OLD}`);
+    const byIdBody = (await byId.json()) as { receipts: Array<{ submissionId: string }> };
+    expect(byIdBody.receipts.map((item) => item.submissionId)).toEqual([SAME_OLD]);
+    const otherGroup = await app.request(`/api/receipts?groupId=lab&q=${encodeURIComponent("同名备忘")}`);
+    const otherBody = (await otherGroup.json()) as { receipts: Array<{ submissionId: string }> };
+    expect(otherBody.receipts.map((item) => item.submissionId)).toEqual([OTHER]);
+    const corrections = await app.request("/api/receipts?groupId=main&kind=correction");
+    const correctionBody = (await corrections.json()) as { receipts: Array<{ submissionId: string; kind: string }> };
+    expect(correctionBody.receipts).toEqual([expect.objectContaining({ submissionId: FIX, kind: "correction" })]);
+    const queued = await app.request("/api/receipts?groupId=main&status=queued&kind=write");
+    const queuedBody = (await queued.json()) as { receipts: Array<{ submissionId: string; status: string }> };
+    expect(queuedBody.receipts.map((item) => item.submissionId)).toEqual([SAME_NEW, EXTRA]);
+    expect(queuedBody.receipts.every((item) => item.status === "queued")).toBe(true);
+
+    const firstPage = await app.request("/api/receipts?groupId=main&limit=2");
+    const firstBody = (await firstPage.json()) as { total: number; nextCursor: string; receipts: Array<{ submissionId: string }> };
+    expect(firstBody.total).toBe(4);
+    expect(firstBody.receipts.map((item) => item.submissionId)).toEqual([SAME_NEW, EXTRA]);
+    const secondPage = await app.request(
+      `/api/receipts?groupId=main&limit=2&cursor=${encodeURIComponent(firstBody.nextCursor)}`,
+    );
+    const secondBody = (await secondPage.json()) as { nextCursor: string | null; receipts: Array<{ submissionId: string }> };
+    expect(secondBody.receipts.map((item) => item.submissionId)).toEqual([FIX, SAME_OLD]);
+    expect(secondBody.nextCursor).toBeNull();
+
+    const empty = await app.request("/api/receipts?groupId=unused&q=同名备忘");
+    expect(empty.status).toBe(200);
+    expect(await empty.json()).toMatchObject({ receipts: [], total: 0, nextCursor: null, mode: "sample" });
+    const failed = await app.request(`/api/receipts?groupId=${encodeURIComponent("有空格")}`);
+    expect(failed.status).toBe(400);
+    const failedBody = (await failed.json()) as { error?: string; receipts?: unknown };
+    expect(failedBody.error).toBeTruthy();
+    expect(failedBody.receipts).toBeUndefined();
+
+    const detail = await app.request(`/api/receipts/${SAME_OLD}?groupId=main`);
+    expect(detail.status).toBe(200);
+    const detailBody = (await detail.json()) as { receipt: { episodeUuid: string; status: string; bodyExcerpt: string } };
+    expect(detailBody.receipt.episodeUuid).toBe("ep-old");
+    expect(detailBody.receipt.status).toBe("matched");
+    expect(JSON.stringify(detailBody)).not.toContain("sk-old-secret");
+    expect((await app.request(`/api/receipts/${SAME_OLD}?groupId=lab`)).status).toBe(404);
+    expect((await app.request(`/api/receipts/${SAME_OLD}`)).status).toBe(400);
+    expect(await readFile(file, "utf8")).toBe(before);
+    expect(receipts.book.get(EXTRA)).toEqual(queuedBefore);
+    expect(calls).toEqual([]);
+
+    await settings.save({ mode: "live" });
+    const liveList = (await (await app.request("/api/receipts?groupId=main")).json()) as {
+      receipts: Array<{ submissionId: string }>;
+    };
+    expect(liveList.receipts.map((item) => item.submissionId)).toEqual([LIVE]);
+    expect((await app.request(`/api/receipts/${SAME_OLD}?groupId=main`)).status).toBe(404);
+    expect((await app.request(`/api/receipts/${SAME_OLD}/check?groupId=main`, { method: "POST" })).status).toBe(404);
+    expect((await app.request(`/api/receipts/${SAME_OLD}/comparison`)).status).toBe(404);
+    expect(calls).toEqual([]);
+    expect(receipts.book.get(SAME_OLD)?.status).toBe("matched");
+    expect(receipts.book.get(SAME_OLD)?.bodyExcerpt).toContain("sk-old-secret");
+
+    await settings.save({ mode: "sample" });
+    const plain = (await (await app.request("/api/receipts")).json()) as { receipts: Array<{ submissionId: string }> };
+    expect(plain.receipts.map((item) => item.submissionId)).not.toContain(LIVE);
+    expect((await app.request(`/api/receipts/${EXTRA}/check?groupId=lab`, { method: "POST" })).status).toBe(404);
+    expect(receipts.book.get(EXTRA)?.status).toBe("queued");
+
+    const posted = await postMemory(app, {
+      name: "同名备忘",
+      body: "刷新后仍要找回的一件",
+      source: "text",
+      groupId: "main",
+    });
+    expect(posted.status).toBe(200);
+    const recovered = await app.request(`/api/receipts?groupId=main&kind=write&q=${encodeURIComponent("同名备忘")}`);
+    const recoveredBody = (await recovered.json()) as { receipts: Array<{ submissionId: string; bodyExcerpt: string }> };
+    const fresh = recoveredBody.receipts.find((item) => item.bodyExcerpt.includes("刷新后仍要找回"));
+    expect(fresh).toBeTruthy();
+    expect(recoveredBody.receipts.filter((item) => item.bodyExcerpt === "新的一件" || item.bodyExcerpt.includes("早的一件"))).toHaveLength(2);
+    expect(recoveredBody.receipts.some((item) => item.submissionId === OTHER)).toBe(false);
+
+    sample.episodes.unshift({
+      uuid: "decoy-episode",
+      name: "同名备忘",
+      content: "只是同名，没有提交标识",
+      created_at: LATER.toISOString(),
+      source: "text",
+      source_description: "graphiti-console",
+      group_id: "main",
+    });
+    const checked = await app.request(`/api/receipts/${fresh?.submissionId}/check?groupId=main`, { method: "POST" });
+    const checkedBody = (await checked.json()) as { resubmitted: boolean; receipt: { status: string; episodeUuid: string } };
+    expect(checked.status).toBe(200);
+    expect(checkedBody.resubmitted).toBe(false);
+    expect(checkedBody.receipt.status).toBe("matched");
+    expect(checkedBody.receipt.episodeUuid).not.toBe("decoy-episode");
+    expect(calls).not.toContain("add_memory");
+    expect(receipts.book.get(SAME_OLD)?.bodyExcerpt).toContain("sk-old-secret");
+    expect(receipts.book.get(SAME_NEW)?.bodyExcerpt).toBe("新的一件");
   });
 });

@@ -4,14 +4,19 @@ import { buildAddMemoryArgs } from "./args.js";
 import { unwrapToolResult } from "./mcpParse.js";
 import { SampleMemory } from "./sample.js";
 import { buildComparison, buildCorrectionDraft } from "./correction.js";
+import { stripSensitive } from "./redact.js";
 import {
   CHECK_SUBMISSION_LABEL,
+  RECEIPT_HISTORY_MAX_LIMIT,
   ReceiptBook,
   classifyWriteError,
   matchReceiptEpisode,
+  queryReceiptHistory,
+  receiptInScope,
   stampSourceDescription,
   textCarriesSubmission,
   type EpisodeCandidate,
+  type WriteReceipt,
 } from "./receipt.js";
 
 const NOW = new Date("2026-11-30T04:00:00.000Z");
@@ -367,5 +372,168 @@ describe("更正记忆", () => {
     expect(view.matched?.facts[0]?.temporal).toBe("current");
     expect(JSON.stringify(view)).not.toContain("fact_embedding");
     expect(view.note).toContain("不会删除或覆盖");
+  });
+});
+
+describe("回执历史", () => {
+  const SAME_OLD = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12";
+  const SAME_NEW = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11";
+  const OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb13";
+  const LIVE = "cccccccc-cccc-4ccc-8ccc-cccccccccc14";
+  const FIX = "dddddddd-dddd-4ddd-8ddd-dddddddddd15";
+  const EXTRA = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee16";
+
+  function saved(partial: Partial<WriteReceipt> & Pick<WriteReceipt, "submissionId" | "submittedAt">): WriteReceipt {
+    return {
+      name: "同名备忘",
+      groupId: "main",
+      status: "queued",
+      source: "text",
+      sourceDescription: "graphiti-console",
+      bodyExcerpt: partial.name ?? "同名备忘",
+      episodeUuid: null,
+      episodeName: null,
+      kind: "write",
+      original: null,
+      mode: "sample",
+      ...partial,
+    };
+  }
+
+  function history() {
+    return [
+      saved({
+        submissionId: SAME_OLD,
+        submittedAt: "2026-11-30T01:00:00.000Z",
+        status: "matched",
+        bodyExcerpt: "早的一件 OPENAI_API_KEY=sk-old-secret",
+        episodeUuid: "ep-old",
+        episodeName: "同名备忘",
+      }),
+      saved({
+        submissionId: FIX,
+        name: "更正备忘",
+        submittedAt: "2026-11-30T02:00:00.000Z",
+        status: "unconfirmed",
+        kind: "correction",
+        bodyExcerpt: "更正后的说法",
+        original: {
+          uuid: "fact-old",
+          name: "更正备忘",
+          fact: "更正前的事实",
+          groupId: "main",
+          source: "text",
+          sourceDescription: "手工",
+          validAt: null,
+          invalidAt: null,
+        },
+      }),
+      saved({
+        submissionId: EXTRA,
+        name: "分页备忘",
+        submittedAt: "2026-11-30T03:00:00.000Z",
+        bodyExcerpt: "用来翻页",
+      }),
+      saved({
+        submissionId: OTHER,
+        submittedAt: "2026-11-30T04:00:00.000Z",
+        groupId: "lab",
+        bodyExcerpt: "另一个分组的同名备忘",
+      }),
+      saved({
+        submissionId: LIVE,
+        submittedAt: "2026-11-30T05:00:00.000Z",
+        mode: "live",
+        bodyExcerpt: "实时模式的同名备忘",
+      }),
+      saved({
+        submissionId: SAME_NEW,
+        submittedAt: "2026-11-30T06:00:00.000Z",
+        bodyExcerpt: "新的一件",
+      }),
+    ];
+  }
+
+  it("同名提交、另一分组和样例实时都分开，旧记录保持原样", () => {
+    const items = history();
+    const before = structuredClone(items);
+    const byName = queryReceiptHistory(items, { mode: "sample", groupId: "main", query: "同名备忘", kind: "write" });
+    expect(byName.receipts.map((item) => item.submissionId)).toEqual([SAME_NEW, SAME_OLD]);
+    expect(byName.total).toBe(2);
+    expect(byName.receipts[0]?.bodyExcerpt).toBe("新的一件");
+    expect(byName.receipts[1]?.episodeUuid).toBe("ep-old");
+    expect(byName.receipts[0]?.submissionId).not.toBe(byName.receipts[1]?.submissionId);
+
+    const byId = queryReceiptHistory(items, { mode: "sample", groupId: "main", query: SAME_OLD.toUpperCase() });
+    expect(byId.receipts.map((item) => item.submissionId)).toEqual([SAME_OLD]);
+    expect(queryReceiptHistory(items, { mode: "sample", groupId: "main", query: "早的一件" }).receipts).toEqual([]);
+    expect(queryReceiptHistory(items, { mode: "sample", groupId: "main", query: "sk-old-secret" }).receipts).toEqual([]);
+    expect(queryReceiptHistory(items, { mode: "sample", groupId: "main", query: OTHER }).receipts).toEqual([]);
+    expect(queryReceiptHistory(items, { mode: "sample", groupId: "lab" }).receipts.map((item) => item.submissionId)).toEqual([
+      OTHER,
+    ]);
+    expect(queryReceiptHistory(items, { mode: "live", groupId: "main" }).receipts.map((item) => item.submissionId)).toEqual([
+      LIVE,
+    ]);
+    expect(queryReceiptHistory(items, { mode: "sample", groupId: "main", status: "matched" }).receipts).toEqual([
+      expect.objectContaining({ submissionId: SAME_OLD, statusLabel: "已找到对应片段" }),
+    ]);
+    expect(queryReceiptHistory(items, { mode: "sample", groupId: "main", kind: "correction" }).receipts).toEqual([
+      expect.objectContaining({
+        submissionId: FIX,
+        kind: "correction",
+        original: expect.objectContaining({ fact: "更正前的事实" }),
+      }),
+    ]);
+
+    const safe = stripSensitive(byName);
+    expect(JSON.stringify(safe)).not.toContain("sk-old-secret");
+    expect(JSON.stringify(safe)).toContain("[已隐藏]");
+    expect(items).toEqual(before);
+    expect(receiptInScope(items[0] ?? null, { mode: "live", groupId: "main" })).toBeNull();
+    expect(receiptInScope(items[0] ?? null, { mode: "sample", groupId: "lab" })).toBeNull();
+    expect(receiptInScope(items[0] ?? null, { mode: "sample", groupId: "main" })?.episodeUuid).toBe("ep-old");
+  });
+
+  it("按提交时间从新到旧分页，页大小有上限", () => {
+    const items = history();
+    const first = queryReceiptHistory(items, { mode: "sample", groupId: "main", limit: 2 });
+    expect(first.receipts.map((item) => item.submissionId)).toEqual([SAME_NEW, EXTRA]);
+    expect(first.total).toBe(4);
+    expect(first.nextCursor).toBeTruthy();
+    const second = queryReceiptHistory(items, {
+      mode: "sample",
+      groupId: "main",
+      limit: 2,
+      cursor: first.nextCursor,
+    });
+    expect(second.receipts.map((item) => item.submissionId)).toEqual([FIX, SAME_OLD]);
+    expect(second.nextCursor).toBeNull();
+    expect(first.receipts.map((item) => item.submissionId)).not.toEqual(
+      expect.arrayContaining(second.receipts.map((item) => item.submissionId)),
+    );
+    const capped = queryReceiptHistory(items, { mode: "sample", groupId: "main", limit: 1000 });
+    expect(capped.limit).toBe(RECEIPT_HISTORY_MAX_LIMIT);
+    expect(capped.receipts).toHaveLength(4);
+    expect(queryReceiptHistory(items, { mode: "sample", groupId: "unused" })).toMatchObject({
+      receipts: [],
+      total: 0,
+      nextCursor: null,
+    });
+  });
+
+  it("空结果和非法请求是两回事，查询不会改状态", () => {
+    const items = history();
+    expect(queryReceiptHistory(items, { mode: "sample", groupId: "main", query: "没有这件" }).receipts).toEqual([]);
+    expect(() => queryReceiptHistory(items, { mode: "sample", groupId: "有空格" })).toThrow("group_id");
+    expect(() => queryReceiptHistory(items, { mode: "sample", groupId: "main", status: "done" })).toThrow("回执状态");
+    expect(() => queryReceiptHistory(items, { mode: "sample", groupId: "main", cursor: "not-a-cursor" })).toThrow(
+      "分页位置",
+    );
+    const page = queryReceiptHistory(items, { mode: "sample", groupId: "main", status: "queued" });
+    const shown = page.receipts[0];
+    if (!shown) throw new Error("缺少已入队回执");
+    shown.status = "matched";
+    expect(items.find((item) => item.submissionId === shown.submissionId)?.status).toBe("queued");
   });
 });
