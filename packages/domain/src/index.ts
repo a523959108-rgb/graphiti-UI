@@ -152,6 +152,37 @@ export type {
   ActivitySourceOption,
 } from "./activity.js";
 export { ACTIVITY_SAMPLE_IDS, createActivitySample } from "./activitySample.js";
+export {
+  CODYNC_SAMPLE_INK_COMPLETED_AT,
+  CODYNC_SAMPLE_INK_COMPLETED_MS,
+  CODYNC_SAMPLE_PAPER_COMPLETED_AT,
+  CODYNC_SAMPLE_PAPER_COMPLETED_MS,
+  CODYNC_SAMPLE_PAPER_STARTED_MS,
+  CODYNC_SAMPLE_TASKS,
+  CODYNC_SAMPLE_THREAD_LIST,
+  CODYNC_SAMPLE_THREAD_READ,
+  CODYNC_SOURCE_PREFIX,
+  CODYNC_UNNAMED_BOT,
+  buildCodyncDraft,
+  codyncConclusion,
+  codyncImportKey,
+  codyncMarkForSource,
+  codyncReadKey,
+  codyncSourceDescription,
+  codyncTimeToIso,
+  findCodyncImport,
+  parseCodyncImports,
+  parseThreadList,
+  parseThreadRead,
+} from "./codync.js";
+export type {
+  CodyncImportRecord,
+  CodyncMemoryDraft,
+  CodyncTaskDetail,
+  CodyncTaskStatus,
+  CodyncTaskSummary,
+  CodyncThreadPage,
+} from "./codync.js";
 export { RetrievalBook, parseRetrievalCases, presentRetrievalCase, RETRIEVAL_OUTCOME_LABEL } from "./retrieval.js";
 export type { ExpectFactInput, RetrievalCase, RetrievalExpectation, RetrievalOutcome } from "./retrieval.js";
 export {
