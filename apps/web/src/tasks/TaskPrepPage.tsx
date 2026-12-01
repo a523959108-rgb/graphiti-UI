@@ -682,7 +682,7 @@ export function TaskPrepPage({
                 {projectDrafts.length > 0 ? (
                   <>
                     <p className="hint-inline" id="context-pack-entry-hint">
-                      已保存的草稿可以生成项目上下文包。请求只提交草稿编号，项目和分组以服务端保存的为准。页面上还没保存的修改不会进入预览。
+                      上下文包使用已保存的目标、约束和引用。
                     </p>
                     <ul className="task-drafts">
                       {projectDrafts.map((item) => (

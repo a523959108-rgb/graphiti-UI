@@ -487,10 +487,29 @@ describe("项目上下文包", () => {
     expect(written.length).toBeGreaterThan(0);
     expect(written.length + pack.omitted.total).toBe(ids.length + 1);
     expect(pack.markdown).toContain(
-      `当前事实 ${pack.omitted.current}，历史背景 ${pack.omitted.historical}，已失效 ${pack.omitted.expired}，无法核实 ${pack.omitted.unverifiable}，合计 ${pack.omitted.total}。`,
+      `当前事实 ${pack.omitted.current}，历史背景 ${pack.omitted.historical}，尚未生效 ${pack.omitted.pending}，已失效 ${pack.omitted.expired}，无法核实 ${pack.omitted.unverifiable}，合计 ${pack.omitted.total}。`,
     );
     expect(section(pack.markdown, "当前事实")).not.toContain("这条已经失效，不能进当前事实。");
     expect(section(pack.markdown, "当前事实")).not.toContain(expiredId);
+    const pending = items[0]!;
+    const revised = {
+      ...report,
+      items: [
+        { ...pending, current: { ...pending.current!, temporal: "pending" as const, validAt: "2027-01-01T00:00:00Z" } },
+        ...items.slice(1),
+      ],
+    };
+    const acceptance = "完整验收".repeat(950);
+    const full = buildContextPackMarkdown({
+      draft: { ...draft, acceptance },
+      report: revised,
+      generatedAt: NOW,
+      mode: "sample",
+    });
+    expect(full.markdown).toContain(acceptance);
+    expect(full.counts.pending).toBe(1);
+    expect(section(full.markdown, "尚未生效")).toContain(ids[0]);
+    expect(section(full.markdown, "当前事实")).not.toContain(ids[0]);
   });
 });
 

@@ -27,8 +27,9 @@ export function mountContextPackRoutes(app: Hono, deps: ContextPackRouteDeps): v
     const draft = deps.taskPrep.book.listDrafts().find((item) => item.id === draftId);
     if (!draft) return c.json({ error: "没有这份已保存的任务草稿" }, 404);
     const now = deps.now();
+    const { mode } = deps.settings.current;
     const report = await loadCitationReport({
-      mode: deps.settings.current.mode,
+      mode,
       sample: deps.sample,
       callTool: deps.callTool,
       snapshots: draftCitations(draft),
@@ -38,7 +39,7 @@ export function mountContextPackRoutes(app: Hono, deps: ContextPackRouteDeps): v
       draft,
       report,
       generatedAt: now,
-      mode: deps.settings.current.mode,
+      mode,
     });
     deps.logs.push(
       "上下文包",

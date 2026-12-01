@@ -1,6 +1,7 @@
 export interface ContextPackCounts {
   current: number;
   historical: number;
+  pending: number;
   expired: number;
   unverifiable: number;
   offline: number;
@@ -9,6 +10,7 @@ export interface ContextPackCounts {
 export interface ContextPackOmitted {
   current: number;
   historical: number;
+  pending: number;
   expired: number;
   unverifiable: number;
   total: number;

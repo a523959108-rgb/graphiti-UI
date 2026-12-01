@@ -6,6 +6,7 @@ import {
   type CitationBucket,
   type CitationCheckItem,
   type CitationCheckReport,
+  type CitationEvidence,
   type CitationSourceRow,
   type CitationVerdict,
   type TaskCitationSnapshot,
@@ -14,18 +15,20 @@ import {
 } from "@graphiti-ui/domain";
 
 /** 全文上限。超出后整条省略，并在文末保留被省略的条数。 */
-export const CONTEXT_PACK_CHAR_LIMIT = 12_000;
+export const CONTEXT_PACK_CHAR_LIMIT = 16_000;
 
 const FIELD_MAX = 480;
+const TASK_FIELD_MAX = 4_000;
 const FOOTER_RESERVE = 240;
 
-const SECTION_ORDER = ["current", "historical", "expired", "unverifiable"] as const;
+const SECTION_ORDER = ["current", "historical", "pending", "expired", "unverifiable"] as const;
 
 export type ContextPackSectionName = (typeof SECTION_ORDER)[number];
 
 const SECTION_TITLE: Record<ContextPackSectionName, string> = {
   current: "当前事实",
   historical: "历史背景",
+  pending: "尚未生效",
   expired: "已失效",
   unverifiable: "无法核实",
 };
@@ -33,6 +36,7 @@ const SECTION_TITLE: Record<ContextPackSectionName, string> = {
 const MARK_NOTE: Record<string, string> = {
   仍有效: "按分组和事实 UUID 读到，目前可以放进当前事实。",
   历史背景: "保存草稿时主动选作历史背景。即使现在已经失效，也留在历史背景，不进入当前事实或已失效。",
+  尚未生效: "已读到这条事实，生效时间尚未到达。",
   已失效: "已经读到这条事实，失效时间已到。它只出现在已失效，不进入当前事实。",
   "无法核实·离线": "服务没有返回这条事实。这是离线或服务无响应，不是事实失效。旧快照保留。",
   "无法核实·超时": "按事实 UUID 核实超时。这不是事实失效，也不是服务无响应。旧快照保留。",
@@ -43,6 +47,7 @@ const MARK_NOTE: Record<string, string> = {
 export interface ContextPackCounts {
   current: number;
   historical: number;
+  pending: number;
   expired: number;
   unverifiable: number;
   offline: number;
@@ -51,6 +56,7 @@ export interface ContextPackCounts {
 export interface ContextPackOmitted {
   current: number;
   historical: number;
+  pending: number;
   expired: number;
   unverifiable: number;
   total: number;
@@ -83,16 +89,17 @@ interface PackFact {
   sourceTimes: Array<{ uuid: string; createdAt: string | null }>;
 }
 
-export function contextFactSection(item: { bucket: CitationBucket; verdict: CitationVerdict }): ContextPackSectionName {
+export function contextFactSection(item: { bucket: CitationBucket; verdict: CitationVerdict; current?: CitationEvidence | null }): ContextPackSectionName {
   if (item.bucket === "historical") return "historical";
   if (item.bucket === "expired" || item.verdict === "expired") return "expired";
   if (item.bucket === "unverifiable" || item.verdict === "unverifiable") return "unverifiable";
-  return "current";
+  return item.current?.temporal === "pending" ? "pending" : "current";
 }
 
-export function contextFactMark(item: { bucket: CitationBucket; verdict: CitationVerdict; detail: string }): string {
+export function contextFactMark(item: { bucket: CitationBucket; verdict: CitationVerdict; detail: string; current?: CitationEvidence | null }): string {
   const section = contextFactSection(item);
   if (section === "historical") return "历史背景";
+  if (section === "pending") return "尚未生效";
   if (section === "expired") return "已失效";
   if (section === "unverifiable") return unverifiableMark(item.detail);
   return "仍有效";
@@ -124,11 +131,11 @@ export function buildContextPackMarkdown(input: {
   const limit = input.charLimit ?? CONTEXT_PACK_CHAR_LIMIT;
   const facts = packFacts(input.draft, input.report);
   const counts = countFacts(facts);
-  let fieldMax = FIELD_MAX;
-  let prefix = renderPrefix(input.draft, counts, input.generatedAt, input.mode, fieldMax);
-  while (prefix.length + FOOTER_RESERVE > limit && fieldMax > 60) {
-    fieldMax = Math.floor(fieldMax / 2);
-    prefix = renderPrefix(input.draft, counts, input.generatedAt, input.mode, fieldMax);
+  let taskFieldMax = TASK_FIELD_MAX;
+  let prefix = renderPrefix(input.draft, counts, input.generatedAt, input.mode, taskFieldMax);
+  while (prefix.length + FOOTER_RESERVE > limit && taskFieldMax > 60) {
+    taskFieldMax = Math.floor(taskFieldMax / 2);
+    prefix = renderPrefix(input.draft, counts, input.generatedAt, input.mode, taskFieldMax);
   }
   const budget = Math.max(0, limit - prefix.length - FOOTER_RESERVE);
   const ordered = SECTION_ORDER.flatMap((section) => facts.filter((fact) => fact.section === section));
@@ -136,7 +143,7 @@ export function buildContextPackMarkdown(input: {
   const omitted = emptyOmitted();
   let used = 0;
   for (const fact of ordered) {
-    const block = renderFact(fact, 1, fieldMax);
+    const block = renderFact(fact, 1, FIELD_MAX);
     if (used + block.length > budget) {
       omit(omitted, fact.section);
       continue;
@@ -144,12 +151,12 @@ export function buildContextPackMarkdown(input: {
     chosen.push(fact);
     used += block.length;
   }
-  let markdown = renderDocument(prefix, chosen, omitted, limit, fieldMax);
+  let markdown = renderDocument(prefix, chosen, omitted, limit, FIELD_MAX);
   while (markdown.length > limit && chosen.length > 0) {
     const dropped = chosen.pop();
     if (!dropped) break;
     omit(omitted, dropped.section);
-    markdown = renderDocument(prefix, chosen, omitted, limit, fieldMax);
+    markdown = renderDocument(prefix, chosen, omitted, limit, FIELD_MAX);
   }
   if (markdown.length > limit) {
     const footer = renderFooter(omitted, limit);
@@ -265,7 +272,7 @@ function validity(validAt: string | null, invalidAt: string | null, label: strin
 }
 
 function countFacts(facts: PackFact[]): ContextPackCounts {
-  const counts: ContextPackCounts = { current: 0, historical: 0, expired: 0, unverifiable: 0, offline: 0 };
+  const counts: ContextPackCounts = { current: 0, historical: 0, pending: 0, expired: 0, unverifiable: 0, offline: 0 };
   for (const fact of facts) {
     counts[fact.section] += 1;
     if (fact.mark === "无法核实·离线") counts.offline += 1;
@@ -274,7 +281,7 @@ function countFacts(facts: PackFact[]): ContextPackCounts {
 }
 
 function emptyOmitted(): ContextPackOmitted {
-  return { current: 0, historical: 0, expired: 0, unverifiable: 0, total: 0 };
+  return { current: 0, historical: 0, pending: 0, expired: 0, unverifiable: 0, total: 0 };
 }
 
 function omit(omitted: ContextPackOmitted, section: ContextPackSectionName): void {
@@ -317,7 +324,7 @@ function renderPrefix(
     "## 约束",
     clipText(draft.constraints, fieldMax),
     "",
-    `复核结果：当前事实 ${counts.current}，历史背景 ${counts.historical}，已失效 ${counts.expired}，无法核实 ${counts.unverifiable}，其中离线 ${counts.offline}。`,
+    `复核结果：当前事实 ${counts.current}，历史背景 ${counts.historical}，尚未生效 ${counts.pending}，已失效 ${counts.expired}，无法核实 ${counts.unverifiable}，其中离线 ${counts.offline}。`,
     "已失效表示已经读到事实且失效时间已到。离线表示服务没有返回。已失效的事实写在「已失效」，不写入「当前事实」。",
   ].join("\n");
 }
@@ -372,7 +379,7 @@ function renderFact(fact: PackFact, index: number, fieldMax: number): string {
 function renderFooter(omitted: ContextPackOmitted, limit: number): string {
   return [
     "## 省略条数",
-    `当前事实 ${omitted.current}，历史背景 ${omitted.historical}，已失效 ${omitted.expired}，无法核实 ${omitted.unverifiable}，合计 ${omitted.total}。`,
+    `当前事实 ${omitted.current}，历史背景 ${omitted.historical}，尚未生效 ${omitted.pending}，已失效 ${omitted.expired}，无法核实 ${omitted.unverifiable}，合计 ${omitted.total}。`,
     `全文上限 ${limit} 字。超出后整条省略，并保留上面的条数。被省略的事实不会挪进当前事实。`,
   ].join("\n");
 }

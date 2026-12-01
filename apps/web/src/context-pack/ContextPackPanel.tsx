@@ -103,18 +103,18 @@ export function ContextPackPanel({ draftId, onClose }: { draftId: string; onClos
         <div className="context-pack-head">
           <div>
             <h2 id="context-pack-title">项目上下文包</h2>
-            <p className="ui-meta">把已复核的任务和引用抄成 Markdown，交给任意 Agent。</p>
+            <p className="ui-meta">把任务和引用整理成 Markdown，交给其他 Agent。</p>
           </div>
           <Button variant="text" onClick={onClose}>
             关闭
           </Button>
         </div>
         <p id="context-pack-hint" className="hint-inline">
-          Tab 可到达关闭、预览和复制。Escape 关闭。复制写入剪贴板的文字与预览框相同，只读取已保存草稿。
+          内容来自已保存草稿和本次引用复核。
         </p>
         {phase === "loading" ? (
           <Feedback tone="loading" title="正在生成上下文包">
-            按服务端保存的草稿和冻结分组复核引用。这一步只读取事实和来源。
+            正在按草稿的冻结分组核对引用和来源。
           </Feedback>
         ) : null}
         {phase === "error" ? (
@@ -136,12 +136,13 @@ export function ContextPackPanel({ draftId, onClose }: { draftId: string; onClos
               <StatusLabel tone="neutral">{pack.mode === "sample" ? "样例" : "实时"}</StatusLabel>
               <StatusLabel tone="success">当前事实 {pack.counts.current}</StatusLabel>
               <StatusLabel tone="warning">历史背景 {pack.counts.historical}</StatusLabel>
+              <StatusLabel tone="neutral">尚未生效 {pack.counts.pending}</StatusLabel>
               <StatusLabel tone="danger">已失效 {pack.counts.expired}</StatusLabel>
               <StatusLabel tone="neutral">无法核实 {pack.counts.unverifiable}</StatusLabel>
               <StatusLabel tone="neutral">离线 {pack.counts.offline}</StatusLabel>
             </div>
             <p className="hint-inline">
-              分组 {pack.groupId} · 项目 {pack.projectName}。已失效是读到事实且失效时间已到。离线是服务没有返回。当前事实只收录仍有效的引用。
+              分组 {pack.groupId} · 项目 {pack.projectName}。
               {pack.omitted.total > 0 ? ` 预览末尾记着省略 ${pack.omitted.total} 条。` : ""}
             </p>
             <label className="context-pack-field" htmlFor="context-pack-preview">
