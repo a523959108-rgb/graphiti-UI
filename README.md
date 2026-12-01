@@ -115,3 +115,17 @@ npx vite --config apps/web/vite.activity.config.ts
 别名写在 `source-aliases.json`，与 `settings.json`、`receipts.json` 同一目录。开发时是 `apps/server/data/source-aliases.json`，该目录已忽略，不进仓库，也不进浏览器本地存储。像密钥的来源说明或 Agent 名称会拒绝保存。规格在 [docs/PRD.md](docs/PRD.md) 第 18 节。
 
 样例演示：状态页改成样例模式，打开「设置」，把 `local-agent-migration import-ready` 和 `共享记忆-可导入事实草稿.md (2026-11-30)` 都填成同一个 Agent 名称并保存，再打开「活动」查看筛选和标签。
+
+## Graphiti 与 Codync 本机集成诊断
+
+独立样例页检查 Graphiti MCP 握手和一次只读查询，以及 Codync 本机 stdio 命令、MCP 握手、`worker_capabilities` 返回的授权 Bot、工作目录、读取能力和派单能力。诊断只调用只读工具。空任务列表、权限不足、凭证失效和服务断开是四种不同结果，每种都有下一步。
+
+页面和可复制摘要只含脱敏结果：令牌变为 `[已隐藏]`，家目录收成 `~`，不展示事实正文和线程正文。公共导航尚未接入，留给最终集成者。本机 Codync 客户端通过 `IntegrationProbe` 以后再接；未接入时「本机探测」会说明尚未接线，不会去连真实服务。
+
+规格和 Mac 实测步骤在 [docs/INTEGRATION_DIAGNOSTIC.md](docs/INTEGRATION_DIAGNOSTIC.md)，契约在 [docs/PRD.md](docs/PRD.md) 第 21 节。云主机没有真实的 Graphiti 或 Codync，验收用样例场景。
+
+```bash
+npx vite --config apps/web/vite.diagnostic.config.ts
+```
+
+预览页在 `http://127.0.0.1:5175/diagnostic.html`，需要本机 API `http://127.0.0.1:4177`。

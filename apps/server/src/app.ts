@@ -12,6 +12,7 @@ import {
   stripSensitive,
   ToolDeniedError,
   assertAllowedTool,
+  type IntegrationProbe,
   type ListenerInfo,
   type MemoryEpisode,
   type MemoryFact,
@@ -31,6 +32,7 @@ import { mountRetrievalRoutes } from "./retrievalRoutes.js";
 import { RetrievalStore } from "./retrievalStore.js";
 import { mountSourceAliasRoutes } from "./sourceAliasRoutes.js";
 import { SourceAliasStore } from "./sourceAliasStore.js";
+import { mountIntegrationRoutes } from "./integrationRoutes.js";
 import type { McpClient } from "./mcpClient.js";
 import type { ProcessControl } from "./processControl.js";
 import { mountStatic } from "./static.js";
@@ -48,6 +50,8 @@ export interface AppDeps {
   retrievalTests?: RetrievalStore;
   sourceAliases?: SourceAliasStore;
   memoryReviews?: MemoryReviewStore;
+  /** 未传入时，本机诊断返回「尚未接线」。样例诊断不使用它。 */
+  integrationProbe?: IntegrationProbe | null;
   now: () => Date;
   readLogFile: (filePath: string) => Promise<string>;
   staticRoot?: string | null;
@@ -251,6 +255,11 @@ export function createApp(deps: AppDeps): Hono {
     callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
   });
   mountMemoryReviewRoutes(app, { logs: deps.logs, memoryReviews });
+  mountIntegrationRoutes(app, {
+    logs: deps.logs,
+    probe: deps.integrationProbe ?? null,
+    now: deps.now,
+  });
 
   app.get("/api/logs", async (c) => {
     const filePath = deps.settings.current.logFilePath;

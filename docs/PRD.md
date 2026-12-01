@@ -809,3 +809,42 @@ Graphiti 维护者对字段的定义（v0.32 讨论，PR 2175）是：
 
 查询页搜索「待核对样例」后，点一条事实的「出发实体时间线」，看到的是同一份样例项目时间线，已失效的陈宁、赵青仍在。搜索节点「林夏」或「样例项目」后点「查看时间线」，缺的邻域由上面的图谱接口补上。
 
+## 21. Graphiti 与 Codync 本机集成诊断
+
+这一节判断两件事：本机 Graphiti MCP 能否握手并完成一次只读查询，以及 Codync 的本机 stdio 命令、MCP 握手、`worker_capabilities` 授权 Bot、工作目录、读取能力和派单能力。诊断只调用只读工具。它不派单，不写入记忆，不把公共导航接进来。导航、结论导入、任务准备、交接单和派单集成留给最终集成者。
+
+Mac 上的实机步骤写在 [INTEGRATION_DIAGNOSTIC.md](INTEGRATION_DIAGNOSTIC.md)。云主机只用样例探测验收。
+
+### 21.1 只读边界
+
+Graphiti 侧只做 `initialize` 和 `search_memory_facts`（查询词固定为「集成诊断」）。Codync 侧只检查 `codync-host mcp network` 是否可解析，再做 `initialize`、`worker_capabilities` 和 `thread_list`。`add_memory`、`clear_graph`、`thread_launch`、`thread_send` 以及其他未列入 `DIAGNOSTIC_READ_ONLY_TOOLS` 的工具一旦出现在 `toolsCalled` 里，整次诊断作废，页面不再把条目显示成通过。
+
+握手或 `worker_capabilities` 失败时，不再调用后面的工具。因此凭证失效和服务断开不会被显示成空任务列表。
+
+### 21.2 四种结果
+
+| 观察 | 结论 | 下一步 |
+| --- | --- | --- |
+| `thread_list` 成功且条数为 0 | 空任务列表。若其余项目都通过，总结论仍是全部就绪 | 有新的派单之后再查看 |
+| 已握手，但目标 Bot 不在 `worker_capabilities` 的授权列表里，或 `thread_list` 返回 403 | 权限不足 | 在 Codync 的 MCP access 里授权该 Bot |
+| HTTP 401、令牌无效或被吊销 | 凭证失效 | 重新签发令牌，只写入本机环境。不要把令牌贴进页面或仓库 |
+| 命令不存在，或 MCP 握手出现连接失败 | 服务断开 | 确认 `codync-host` 已安装且服务在运行。诊断不会替你启动它 |
+
+级别 `read` 可以读取线程，不能派单。派单需要 `ask`、`auto` 或 `allow`。诊断本身在任何级别下都不会派单。
+
+### 21.3 脱敏与可替换探针
+
+页面和可复制摘要只使用诊断结果。令牌、`cdy_mcp_…`、Bearer 和密钥赋值会变成 `[已隐藏]`。`/Users/<名字>` 与 `/home/<名字>` 会收成 `~`。事实正文和线程正文不进入结果，只保留条数。
+
+`IntegrationProbe.collect` 是以后和派单 Agent 的 Codync 客户端对接的接口。`createApp` 的 `integrationProbe` 留空时，`source=live` 返回「本机探测尚未接线」，不会连接本机服务。样例页使用 `source=sample`，场景是 `ready`、`codync-offline`、`bot-permission`、`tasks-empty`、`credential` 和 `read-only`。
+
+### 21.4 样例页
+
+不修改 `App.tsx`。预览页是 `apps/web/diagnostic.html`，组件是 `apps/web/src/diagnostic/IntegrationDiagnosticPage.tsx`。集成者挂导航时看 `apps/web/src/diagnostic/handoff.ts`。
+
+```bash
+npx vite --config apps/web/vite.diagnostic.config.ts
+```
+
+预览在 `http://127.0.0.1:5175/diagnostic.html`，`/api` 代理到 `127.0.0.1:4177`。先打开「全部就绪」「Codync 离线」「可连但无目标 Bot 权限」，再看空任务列表和凭证失效是否彼此不同。复制摘要里不应出现令牌或 `/Users/`。
+
