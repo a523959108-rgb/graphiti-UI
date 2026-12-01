@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import {
   CODYNC_SAMPLE_THREAD_LIST,
   CODYNC_SAMPLE_THREAD_READ,
   SampleMemory,
+  codyncMarkForSource,
   codyncReadKey,
   isSubmissionId,
   type CodyncImportRecord,
@@ -18,6 +19,7 @@ import { McpClient, type McpTransport, type TransportResponse } from "./mcpClien
 import { ProcessControl } from "./processControl.js";
 import { ReceiptStore } from "./receiptStore.js";
 import { SettingsStore } from "./settingsStore.js";
+import { attachCodyncMarks } from "./codyncProvenance.js";
 import { CodyncCaller, CodyncUnavailable } from "./codyncClient.js";
 import { mountCodyncRoutes } from "./codyncRoutes.js";
 import { CodyncStore } from "./codyncStore.js";
@@ -234,6 +236,25 @@ async function postImport(app: ReturnType<typeof createApp>, body: Record<string
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+function activityItem(uuid: string, groupId: string, sourceDescription: string) {
+  return {
+    uuid,
+    name: "整理纸样柜的结论",
+    groupId,
+    createdAt: CODYNC_SAMPLE_PAPER_COMPLETED_AT,
+    sourceType: "text",
+    content: PAPER_BODY,
+    contentAvailable: true,
+    contentScope: "正文来自这次读到的片段。",
+    source: {
+      id: "unknown",
+      label: "来源未知",
+      kind: "unknown" as const,
+      sourceDescription,
+    },
+  };
 }
 
 function expectPaperImport(record: CodyncImportRecord, submissionId: string): void {
@@ -454,4 +475,49 @@ describe("Codync 任务结论导入", () => {
     expect(calls).not.toContain("clear_graph");
   });
 
+  it("重启后从导入文件和回执文件找回 Bot、任务和来源", async () => {
+    const { app, memoryArgs, importsFile, receiptsFile } = await harness();
+    const response = await postImport(app);
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as ImportPayload;
+    const stamped = textOf(memoryArgs[0]?.source_description);
+    expect(stamped.startsWith(`submission:${payload.receipt.submissionId}`)).toBe(true);
+    expect(stamped).toContain("Codync 纸样助手");
+
+    const revivedImports = new CodyncStore(importsFile);
+    await revivedImports.load();
+    const revivedReceipts = new ReceiptStore(receiptsFile, () => NOW);
+    await revivedReceipts.load();
+    const imports = revivedImports.list();
+    const mark = codyncMarkForSource(stamped, "main", imports);
+    expect(mark?.botId).toBe("bot-paper");
+    expect(mark?.taskId).toBe("task-paper-001");
+    expect(mark?.botName).toBe("纸样助手");
+    expect(mark?.groupId).toBe("main");
+    expect(mark?.submissionId).toBe(payload.receipt.submissionId);
+    expect(codyncMarkForSource(stamped, "lab", imports)).toBeNull();
+    expect(revivedReceipts.book.get(payload.receipt.submissionId)?.groupId).toBe("main");
+    expect(revivedReceipts.book.get(payload.receipt.submissionId)?.submittedAt).toBe(NOW.toISOString());
+
+    const marked = attachCodyncMarks(
+      [activityItem("ep-paper", "main", stamped), activityItem("ep-lab", "lab", stamped)],
+      imports,
+    );
+    expect(marked[0]?.codync).toMatchObject({
+      botId: "bot-paper",
+      taskId: "task-paper-001",
+      botName: "纸样助手",
+    });
+    expect(marked[0]?.codync?.submissionId).toBe(payload.receipt.submissionId);
+    expect(marked[1]?.codync ?? null).toBeNull();
+
+    const importText = await readFile(importsFile, "utf8");
+    const receiptText = await readFile(receiptsFile, "utf8");
+    expect(importText).toContain(payload.receipt.submissionId);
+    expect(receiptText).toContain(payload.receipt.submissionId);
+    expect(importText).not.toContain("sk-sample");
+    expect(importText).not.toContain("cdy_mcp");
+    expect(receiptText).not.toContain("sk-sample");
+    expect(receiptText).not.toContain("cdy_mcp");
+  });
 });
