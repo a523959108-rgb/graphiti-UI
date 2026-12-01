@@ -4,11 +4,16 @@ import { buildActivityFeed } from "./activity.js";
 import { stampSourceDescription } from "./receipt.js";
 import {
   SourceAliasBook,
+  SourceAliasRevisionError,
+  applySourceAliasImport,
   listSourceAliasRows,
   parseSourceAliasInput,
   parseSourceAliases,
+  previewSourceAliasImport,
   resolveSourceWithAliases,
+  sourceAliasExportText,
   sourceAliasId,
+  sourceAliasRevision,
   type SourceAlias,
 } from "./sourceAlias.js";
 import {
@@ -303,5 +308,195 @@ describe("来源别名", () => {
       label: "纸样助手",
     });
     expect(rows.some((row) => row.sourceDescription === first || row.sourceDescription === second)).toBe(false);
+  });
+});
+
+describe("来源别名备份", () => {
+  const secret = "sk-abcdefghij";
+
+  it("导出的文件只有版本和映射，并接受当前 source-aliases.json", () => {
+    const saved: SourceAlias[] = [
+      { sourceDescription: "desk-note", agentName: "书房助手" },
+      { sourceDescription: "other", agentName: null },
+    ];
+    const text = sourceAliasExportText([
+      ...saved,
+      { sourceDescription: "desk-note", agentName: "书房助手", token: secret } as SourceAlias,
+    ]);
+    expect(text).not.toContain(secret);
+    expect(text).not.toContain("token");
+    expect(text).not.toContain("apiKey");
+    const document = JSON.parse(text) as { version: number; aliases: SourceAlias[] };
+    expect(document).toEqual({
+      version: 1,
+      aliases: [
+        { sourceDescription: "desk-note", agentName: "书房助手" },
+        { sourceDescription: "other", agentName: null },
+        { sourceDescription: "desk-note", agentName: "书房助手" },
+      ],
+    });
+    const currentFile = {
+      version: 1,
+      apiKey: secret,
+      startCommand: ["drop-me"],
+      aliases: [{ sourceDescription: "desk-note", agentName: "书房助手", token: secret, password: "hidden" }],
+    };
+    const preview = previewSourceAliasImport([], currentFile);
+    expect(preview.additions).toEqual([{ sourceDescription: "desk-note", agentName: "书房助手" }]);
+    expect(JSON.stringify(preview)).not.toContain(secret);
+    expect(JSON.stringify(preview)).not.toContain("password");
+    expect(previewSourceAliasImport(parseSourceAliases(currentFile), currentFile).duplicates).toEqual([
+      { sourceDescription: "desk-note", agentName: "书房助手" },
+    ]);
+    expect(previewSourceAliasImport([], [{ sourceDescription: "  desk-note  ", agentName: "  书房助手  " }]).additions).toEqual([
+      { sourceDescription: "desk-note", agentName: "书房助手" },
+    ]);
+  });
+
+  it("预览区分新增、重复和冲突，拒绝无效或像密钥的行", () => {
+    const saved: SourceAlias[] = [
+      { sourceDescription: "desk-note", agentName: "书房助手" },
+      { sourceDescription: "keep-me", agentName: "留着" },
+    ];
+    const preview = previewSourceAliasImport(saved, {
+      version: 1,
+      aliases: [
+        { sourceDescription: "  desk-note  ", agentName: "  书房助手  " },
+        { sourceDescription: "desk-note-extra", agentName: "别人" },
+        { sourceDescription: "ori", agentName: "别人" },
+        { sourceDescription: "keep-me", agentName: "改掉" },
+        { sourceDescription: secret, agentName: "助手" },
+        { sourceDescription: "plain", agentName: secret },
+        { sourceDescription: "broken\nline", agentName: "助手" },
+        { agentName: "助手" },
+        { sourceDescription: "submission:11111111-1111-4111-8111-111111111111 desk-note", agentName: "书房助手" },
+      ],
+    });
+    expect(preview.duplicates).toEqual([{ sourceDescription: "desk-note", agentName: "书房助手" }]);
+    expect(preview.additions.map((item) => item.sourceDescription)).toEqual([
+      "desk-note-extra",
+      "ori",
+      "submission:11111111-1111-4111-8111-111111111111 desk-note",
+    ]);
+    expect(preview.conflicts).toEqual([
+      { sourceDescription: "keep-me", savedAgentName: "留着", incomingAgentName: "改掉" },
+    ]);
+    expect(preview.rejected.map((item) => item.index)).toEqual([5, 6, 7, 8]);
+    expect(preview.rejected.every((item) => /密钥|换行|字符串|空的/.test(item.reason))).toBe(true);
+    expect(JSON.stringify(preview)).not.toContain(secret);
+    expect(preview.limitExceeded).toBe(false);
+
+    const lastWins = previewSourceAliasImport([{ sourceDescription: "desk-note", agentName: "甲" }], {
+      version: 1,
+      aliases: [
+        { sourceDescription: "desk-note", agentName: "乙" },
+        { sourceDescription: "desk-note", agentName: "甲" },
+      ],
+    });
+    expect(lastWins.duplicates).toEqual([{ sourceDescription: "desk-note", agentName: "甲" }]);
+    expect(lastWins.conflicts).toEqual([]);
+
+    expect(() => previewSourceAliasImport(saved, { version: 2, aliases: [] })).toThrow(/版本/);
+    expect(() => previewSourceAliasImport(saved, { aliases: "nope" })).toThrow(/格式/);
+    expect(() => previewSourceAliasImport(saved, null)).toThrow(/格式/);
+    expect(() => previewSourceAliasImport(saved, { version: 1, aliases: Array.from({ length: 201 }, () => ({})) })).toThrow(/过多/);
+  });
+
+  it("默认保留已保存的值，只有点名的冲突才覆盖", () => {
+    const saved: SourceAlias[] = [
+      { sourceDescription: "desk-note", agentName: "书房助手" },
+      { sourceDescription: "keep-me", agentName: "留着" },
+    ];
+    const document = {
+      version: 1,
+      aliases: [
+        { sourceDescription: "desk-note", agentName: "归档助手" },
+        { sourceDescription: "keep-me", agentName: null },
+        { sourceDescription: "added", agentName: "新的" },
+        { sourceDescription: secret, agentName: "助手" },
+      ],
+    };
+    const revision = sourceAliasRevision(saved);
+    const kept = applySourceAliasImport({ saved, document, overwrite: [], baseRevision: revision });
+    expect(kept.aliases).toEqual([
+      { sourceDescription: "desk-note", agentName: "书房助手" },
+      { sourceDescription: "keep-me", agentName: "留着" },
+      { sourceDescription: "added", agentName: "新的" },
+    ]);
+    expect(kept.kept.map((item) => item.sourceDescription)).toEqual(["desk-note", "keep-me"]);
+    expect(kept.rejected).toHaveLength(1);
+    expect(JSON.stringify(kept)).not.toContain(secret);
+    expect(saved).toEqual([
+      { sourceDescription: "desk-note", agentName: "书房助手" },
+      { sourceDescription: "keep-me", agentName: "留着" },
+    ]);
+
+    const overwritten = applySourceAliasImport({
+      saved,
+      document,
+      overwrite: [" desk-note ", "不存在"],
+      baseRevision: revision,
+    });
+    expect(overwritten.aliases).toEqual([
+      { sourceDescription: "desk-note", agentName: "归档助手" },
+      { sourceDescription: "keep-me", agentName: "留着" },
+      { sourceDescription: "added", agentName: "新的" },
+    ]);
+    expect(overwritten.overwritten).toEqual([{ sourceDescription: "desk-note", agentName: "归档助手" }]);
+
+    const cleared = applySourceAliasImport({
+      saved,
+      document,
+      overwrite: ["keep-me"],
+      baseRevision: revision,
+    });
+    expect(cleared.aliases.find((item) => item.sourceDescription === "keep-me")).toEqual({
+      sourceDescription: "keep-me",
+      agentName: null,
+    });
+
+    expect(() =>
+      applySourceAliasImport({ saved, document, overwrite: [], baseRevision: "stale" }),
+    ).toThrow(SourceAliasRevisionError);
+    expect(() => applySourceAliasImport({ saved, document: { version: 2, aliases: [] }, overwrite: [], baseRevision: "stale" })).toThrow(
+      /版本/,
+    );
+
+    const onlyRejected = applySourceAliasImport({
+      saved,
+      document: { version: 1, aliases: [{ sourceDescription: secret, agentName: "助手" }] },
+      overwrite: [],
+      baseRevision: revision,
+    });
+    expect(onlyRejected.aliases).toEqual(saved);
+    expect(onlyRejected.added).toEqual([]);
+    expect(onlyRejected.revision).toBe(revision);
+
+    expect(sourceAliasRevision([saved[1], saved[0]])).toBe(revision);
+    expect(sourceAliasRevision([{ sourceDescription: "desk-note", agentName: "另一个" }])).not.toBe(
+      sourceAliasRevision([{ sourceDescription: "desk-note", agentName: "书房助手" }]),
+    );
+  });
+
+  it("合并后超过上限时拒绝，不返回截断结果", () => {
+    const saved = Array.from({ length: 200 }, (_, index) => ({
+      sourceDescription: `saved-${index}`,
+      agentName: "甲",
+    }));
+    const revision = sourceAliasRevision(saved);
+    const preview = previewSourceAliasImport(saved, {
+      version: 1,
+      aliases: [{ sourceDescription: "one-more", agentName: "乙" }],
+    });
+    expect(preview.limitExceeded).toBe(true);
+    expect(preview.additions).toHaveLength(1);
+    expect(() =>
+      applySourceAliasImport({
+        saved,
+        document: { version: 1, aliases: [{ sourceDescription: "one-more", agentName: "乙" }] },
+        overwrite: [],
+        baseRevision: revision,
+      }),
+    ).toThrow(/过多/);
   });
 });

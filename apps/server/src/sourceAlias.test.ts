@@ -2,7 +2,13 @@ import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
-import { ACTIVITY_SAMPLE_IDS, IMPORT_MIGRATION_SOURCE_ID, SampleMemory, UNKNOWN_SOURCE_LABEL } from "@graphiti-ui/domain";
+import {
+  ACTIVITY_SAMPLE_IDS,
+  IMPORT_MIGRATION_SOURCE_ID,
+  SampleMemory,
+  UNKNOWN_SOURCE_LABEL,
+  sourceAliasRevision,
+} from "@graphiti-ui/domain";
 import { createApp, type AppDeps } from "./app.js";
 import { LogBuffer } from "./logBuffer.js";
 import { McpClient, type McpTransport, type TransportResponse } from "./mcpClient.js";
@@ -339,3 +345,198 @@ describe("来源别名", () => {
     expect(calls.some((call) => call.name === "clear_graph")).toBe(false);
   });
 });
+
+describe("来源别名备份", () => {
+  it("导入当前文件格式，默认保留冲突，活动流只反映写入后的映射", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "source-alias-backup-"));
+    const settingsFile = path.join(dir, "settings.json");
+    const aliasFile = path.join(dir, "source-aliases.json");
+    const planted = path.join(dir, "planted.json");
+    await writeFile(
+      planted,
+      JSON.stringify({ version: 1, aliases: [{ sourceDescription: "planted-from-path", agentName: "不该出现" }] }),
+      "utf8",
+    );
+    const settings = new SettingsStore(settingsFile);
+    await settings.save({ mode: "sample" });
+    const sourceAliases = new SourceAliasStore(aliasFile);
+    await sourceAliases.load();
+    const calls: ToolCall[] = [];
+    const app = createApp(
+      deps({
+        settings,
+        sourceAliases,
+        mcp: new McpClient(refusingTransport(calls), () => settings.current.mcpUrl),
+      }),
+    );
+
+    const seeded = await putAlias(app, MIGRATION, "旧助手");
+    expect(seeded.status).toBe(200);
+    const seededBody = (await seeded.json()) as CatalogBody & { revision: string; aliases: Array<{ sourceDescription: string; agentName: string | null }> };
+    expect(seededBody.revision).toBe(sourceAliasRevision(seededBody.aliases));
+    const beforeSecret = await readFile(aliasFile, "utf8");
+
+    const secretOnly = await postImport(app, {
+      baseRevision: seededBody.revision,
+      path: planted,
+      filePath: planted,
+      document: { version: 1, apiKey: SECRET, aliases: [{ sourceDescription: SECRET, agentName: "助手", token: SECRET }] },
+    });
+    expect(secretOnly.status).toBe(200);
+    expect(await readFile(aliasFile, "utf8")).toBe(beforeSecret);
+    expect(sourceAliases.book.list()).toEqual([{ sourceDescription: MIGRATION, agentName: "旧助手" }]);
+    expect(JSON.stringify(await secretOnly.json())).not.toContain(SECRET);
+
+    const mixed = await postImport(app, {
+      baseRevision: seededBody.revision,
+      path: planted,
+      filePath: planted,
+      groupId: "main",
+      overwrite: [],
+      document: {
+        version: 1,
+        apiKey: SECRET,
+        startCommand: ["drop-me"],
+        aliases: [
+          { sourceDescription: `  ${MIGRATION}  `, agentName: "  新助手  ", token: SECRET },
+          { sourceDescription: DRAFT, agentName: "导入助手", password: "hidden" },
+          { sourceDescription: "desk-note", agentName: "书房助手" },
+          { sourceDescription: "desk-note-extra", agentName: "别人" },
+          { sourceDescription: SECRET, agentName: "助手" },
+          { sourceDescription: "broken\nline", agentName: "助手" },
+          { sourceDescription: "plain", agentName: SECRET },
+        ],
+      },
+    });
+    expect(mixed.status).toBe(200);
+    const mixedBody = (await mixed.json()) as CatalogBody & {
+      revision: string;
+      aliases: Array<{ sourceDescription: string; agentName: string | null }>;
+      restore: { added: number; overwritten: number; kept: number; duplicates: number; rejected: Array<{ index: number; reason: string }> };
+    };
+    expect(mixedBody.restore).toMatchObject({ added: 3, overwritten: 0, kept: 1, duplicates: 0 });
+    expect(mixedBody.restore.rejected).toHaveLength(3);
+    expect(mixedBody.aliases).toEqual([
+      { sourceDescription: MIGRATION, agentName: "旧助手" },
+      { sourceDescription: DRAFT, agentName: "导入助手" },
+      { sourceDescription: "desk-note", agentName: "书房助手" },
+      { sourceDescription: "desk-note-extra", agentName: "别人" },
+    ]);
+    expect(JSON.stringify(mixedBody)).not.toContain(SECRET);
+    expect(JSON.stringify(mixedBody)).not.toContain("planted-from-path");
+    expect(JSON.stringify(mixedBody)).not.toContain("password");
+    const stored = await readFile(aliasFile, "utf8");
+    expect(stored).not.toContain(SECRET);
+    expect(stored).not.toContain("planted-from-path");
+    expect(stored).not.toContain("apiKey");
+    expect(stored).toContain("旧助手");
+    expect((await stat(aliasFile)).mode & 0o777).toBe(0o600);
+
+    const keptMigration = (await (await postJson(app, "/api/activity", { groupId: "main", sourceId: "alias:旧助手" })).json()) as FeedBody;
+    expect(keptMigration.sources.filter((source) => source.label === "旧助手")).toEqual([
+      expect.objectContaining({ id: "alias:旧助手", count: 2 }),
+    ]);
+    expect(keptMigration.items.every((item) => item.source.sourceDescription === MIGRATION)).toBe(true);
+    const draftFeed = (await (await postJson(app, "/api/activity", { groupId: "main", sourceId: "alias:导入助手" })).json()) as FeedBody;
+    expect(draftFeed.items).toHaveLength(1);
+    expect(draftFeed.items[0]?.source).toMatchObject({ label: "导入助手", sourceDescription: DRAFT });
+    const untouched = (await (await postJson(app, "/api/activity", { groupId: "main" })).json()) as FeedBody;
+    expect(untouched.sources.find((source) => source.label === "自检")?.count).toBe(1);
+    expect(calls).toEqual([]);
+
+    const stale = await postImport(app, {
+      baseRevision: seededBody.revision,
+      document: { version: 1, aliases: [{ sourceDescription: "lost", agentName: "丢失" }] },
+      overwrite: [],
+    });
+    expect(stale.status).toBe(409);
+    expect(sourceAliases.book.list().some((item) => item.sourceDescription === "lost")).toBe(false);
+
+    const malformed = await postImport(app, {
+      baseRevision: mixedBody.revision,
+      document: { version: 2, aliases: [{ sourceDescription: "lost", agentName: "丢失" }] },
+    });
+    expect(malformed.status).toBe(400);
+    expect(sourceAliases.book.list().some((item) => item.sourceDescription === "lost")).toBe(false);
+
+    const pathOnly = await postImport(app, { baseRevision: mixedBody.revision, path: planted, filePath: planted });
+    expect(pathOnly.status).toBe(400);
+    expect(sourceAliases.book.list().some((item) => item.sourceDescription === "planted-from-path")).toBe(false);
+
+    const overwritten = await postImport(app, {
+      baseRevision: mixedBody.revision,
+      overwrite: [MIGRATION],
+      document: {
+        version: 1,
+        aliases: [
+          { sourceDescription: MIGRATION, agentName: "新助手" },
+          { sourceDescription: DRAFT, agentName: "导入助手" },
+        ],
+      },
+    });
+    expect(overwritten.status).toBe(200);
+    const renamed = (await (await postJson(app, "/api/activity", { groupId: "main" })).json()) as FeedBody;
+    expect(renamed.sources.find((source) => source.label === "新助手")).toMatchObject({ id: "alias:新助手", count: 2 });
+    expect(renamed.sources.find((source) => source.label === "导入助手")).toMatchObject({ count: 1 });
+    expect(renamed.sources.find((source) => source.label === "旧助手")).toBeUndefined();
+    expect(renamed.items.filter((item) => item.source.sourceDescription === MIGRATION).every((item) => item.source.label === "新助手")).toBe(true);
+    expect(JSON.stringify(renamed)).not.toContain(SECRET);
+
+    const bare = await postImport(app, {
+      baseRevision: sourceAliases.revision(),
+      document: [{ sourceDescription: "bare-array", agentName: "数组" }],
+      overwrite: [],
+    });
+    expect(bare.status).toBe(200);
+    expect(sourceAliases.book.list().find((item) => item.sourceDescription === "bare-array")).toEqual({
+      sourceDescription: "bare-array",
+      agentName: "数组",
+    });
+  });
+
+  it("同一对照版本的两次导入只有先排队的那次写入", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "source-alias-race-"));
+    const file = path.join(dir, "source-aliases.json");
+    const store = new SourceAliasStore(file);
+    await store.load();
+    const revision = store.revision();
+    const first = store.importDocument({
+      baseRevision: revision,
+      document: { version: 1, aliases: [{ sourceDescription: "from-import", agentName: "导入" }] },
+      overwrite: [],
+    });
+    const saved = store.save({ sourceDescription: "from-save", agentName: "保存" });
+    await first;
+    await saved;
+    expect(store.book.list()).toEqual([
+      { sourceDescription: "from-import", agentName: "导入" },
+      { sourceDescription: "from-save", agentName: "保存" },
+    ]);
+
+    const current = store.revision();
+    const winner = store.importDocument({
+      baseRevision: current,
+      document: { version: 1, aliases: [{ sourceDescription: "a-row", agentName: "甲" }] },
+      overwrite: [],
+    });
+    const loser = store.importDocument({
+      baseRevision: current,
+      document: { version: 1, aliases: [{ sourceDescription: "b-row", agentName: "乙" }] },
+      overwrite: [],
+    });
+    await winner;
+    await expect(loser).rejects.toThrow(/没有写入/);
+    const text = await readFile(file, "utf8");
+    expect(text).toContain("a-row");
+    expect(text).not.toContain("b-row");
+    expect(store.book.list().map((item) => item.sourceDescription)).toEqual(["from-import", "from-save", "a-row"]);
+  });
+});
+
+async function postImport(app: RequestApp, body: unknown) {
+  return app.request("/api/source-aliases/import", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
