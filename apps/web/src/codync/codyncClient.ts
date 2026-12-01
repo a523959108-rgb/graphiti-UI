@@ -1,0 +1,251 @@
+import {
+  RECEIPT_STATUS_LABEL,
+  type CodyncImportRecord,
+  type CodyncMemoryDraft,
+  type CodyncTaskDetail,
+  type CodyncTaskSummary,
+  type PublicReceipt,
+  type ReceiptStatus,
+} from "@graphiti-ui/domain";
+import { ApiError } from "../api";
+
+/**
+ * Codync 任务页的接口。只请求相对路径 /api，不写主机名。
+ * 核对走已有的回执接口，不新开写入通道。
+ */
+
+export type CodyncTransport = "stdio" | "sample" | "http";
+
+export interface CodyncStatus {
+  connected: boolean;
+  mode: "live" | "sample";
+  transport: CodyncTransport;
+  message: string;
+}
+
+export interface CodyncTaskPage {
+  tasks: CodyncTaskSummary[];
+  next: string | null;
+}
+
+export interface CodyncTaskView {
+  task: CodyncTaskDetail;
+  draft: CodyncMemoryDraft;
+  imports: CodyncImportRecord[];
+}
+
+export interface CodyncImportInput {
+  botId: string;
+  taskId: string;
+  groupId: string;
+  name: string;
+  body: string;
+  source: "text";
+}
+
+export interface CodyncImportResult {
+  duplicate: boolean;
+  receipt: PublicReceipt | null;
+  import: CodyncImportRecord | null;
+  message: string;
+  unconfirmed: boolean;
+  checkHint: string;
+}
+
+export class CodyncDisconnectedError extends Error {
+  constructor() {
+    super("Codync 未连接");
+    this.name = "CodyncDisconnectedError";
+  }
+}
+
+export async function fetchCodyncStatus(): Promise<CodyncStatus> {
+  const { response, body } = await request("/api/codync/status");
+  if (response.status === 503) {
+    return { connected: false, mode: modeOf(body.mode), transport: transportOf(body.transport), message: "Codync 未连接" };
+  }
+  if (!response.ok) throw new ApiError(text(body.error) || `请求失败（${response.status}）`);
+  const connected = body.connected === true;
+  return {
+    connected,
+    mode: modeOf(body.mode),
+    transport: transportOf(body.transport),
+    message: connected ? text(body.message) : "Codync 未连接",
+  };
+}
+
+export async function fetchCodyncTasks(cursor?: string | null): Promise<CodyncTaskPage> {
+  const params = new URLSearchParams();
+  if (cursor) params.set("cursor", cursor);
+  const query = params.toString();
+  const { response, body } = await request(query ? `/api/codync/tasks?${query}` : "/api/codync/tasks");
+  if (response.status === 503) throw new CodyncDisconnectedError();
+  if (!response.ok) throw new ApiError(text(body.error) || `请求失败（${response.status}）`);
+  const tasks = Array.isArray(body.tasks) ? body.tasks.map(asTaskSummary).filter((task) => task !== null) : [];
+  return { tasks, next: text(body.next) || null };
+}
+
+export async function fetchCodyncTask(botId: string, taskId: string): Promise<CodyncTaskView> {
+  const path = `/api/codync/tasks/${encodeURIComponent(botId)}/${encodeURIComponent(taskId)}`;
+  const { response, body } = await request(path);
+  if (response.status === 503) throw new CodyncDisconnectedError();
+  if (!response.ok) throw new ApiError(text(body.error) || `请求失败（${response.status}）`);
+  const task = asTaskDetail(body.task);
+  const draft = asDraft(body.draft);
+  if (!task || !draft) throw new ApiError("任务详情不完整");
+  const imports = Array.isArray(body.imports) ? body.imports.map(asImport).filter((item) => item !== null) : [];
+  return { task, draft, imports };
+}
+
+export async function submitCodyncImport(input: CodyncImportInput): Promise<CodyncImportResult> {
+  const { response, body } = await request("/api/codync/imports", {
+    method: "POST",
+    body: JSON.stringify({
+      botId: input.botId,
+      taskId: input.taskId,
+      groupId: input.groupId,
+      name: input.name,
+      body: input.body,
+      source: "text",
+    }),
+  });
+  if (response.status === 503) throw new CodyncDisconnectedError();
+  if (response.status === 504) {
+    return {
+      duplicate: body.duplicate === true,
+      receipt: asReceipt(body.receipt),
+      import: asImport(body.import),
+      message: text(body.message) || text(body.error) || "请求超时，尚未确认是否入队。",
+      unconfirmed: true,
+      checkHint: text(body.checkHint) || "查一下是否已提交",
+    };
+  }
+  if (!response.ok) throw new ApiError(text(body.error) || `请求失败（${response.status}）`);
+  return {
+    duplicate: body.duplicate === true,
+    receipt: asReceipt(body.receipt),
+    import: asImport(body.import),
+    message: text(body.message),
+    unconfirmed: body.unconfirmed === true,
+    checkHint: text(body.checkHint),
+  };
+}
+
+/** 核对用已有的 POST /api/receipts/:submissionId/check，不会再次写入。 */
+export async function checkCodyncSubmission(submissionId: string): Promise<PublicReceipt> {
+  const { response, body } = await request(`/api/receipts/${encodeURIComponent(submissionId)}/check`, {
+    method: "POST",
+  });
+  if (!response.ok) throw new ApiError(text(body.error) || `请求失败（${response.status}）`);
+  const receipt = asReceipt(body.receipt);
+  if (!receipt) throw new ApiError("没有这条回执");
+  return receipt;
+}
+
+async function request(path: string, init?: RequestInit): Promise<{ response: Response; body: Record<string, unknown> }> {
+  if (!path.startsWith("/api/")) throw new ApiError("Codync 客户端只请求 /api");
+  const response = await fetch(path, {
+    ...init,
+    headers: {
+      accept: "application/json",
+      ...(init?.body ? { "content-type": "application/json" } : {}),
+      ...init?.headers,
+    },
+  });
+  return { response, body: await readObject(response) };
+}
+
+async function readObject(response: Response): Promise<Record<string, unknown>> {
+  const value = (await response.json().catch(() => ({}))) as unknown;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return value as Record<string, unknown>;
+}
+
+function asTaskSummary(value: unknown): CodyncTaskSummary | null {
+  const row = asRecord(value);
+  const botId = text(row.botId);
+  const taskId = text(row.taskId);
+  if (!botId || !taskId || row.status !== "done") return null;
+  return {
+    botId,
+    botName: text(row.botName) || "无 Bot",
+    taskId,
+    title: text(row.title) || taskId,
+    status: "done",
+    completedAt: text(row.completedAt) || null,
+    resultExcerpt: text(row.resultExcerpt),
+  };
+}
+
+function asTaskDetail(value: unknown): CodyncTaskDetail | null {
+  const summary = asTaskSummary(value);
+  if (!summary) return null;
+  const row = asRecord(value);
+  return {
+    ...summary,
+    result: text(row.result),
+    lastReply: text(row.lastReply),
+    startedAt: text(row.startedAt) || null,
+  };
+}
+
+function asDraft(value: unknown): CodyncMemoryDraft | null {
+  const row = asRecord(value);
+  if (!text(row.name) && !text(row.body) && !text(row.sourceDescription)) return null;
+  return {
+    name: text(row.name),
+    body: text(row.body),
+    source: "text",
+    sourceDescription: text(row.sourceDescription),
+    groupId: text(row.groupId),
+    referenceTime: text(row.referenceTime),
+  };
+}
+
+function asImport(value: unknown): CodyncImportRecord | null {
+  const row = asRecord(value);
+  const botId = text(row.botId);
+  const taskId = text(row.taskId);
+  const submissionId = text(row.submissionId);
+  if (!botId || !taskId || !submissionId) return null;
+  return {
+    botId,
+    taskId,
+    botName: text(row.botName) || "无 Bot",
+    completedAt: text(row.completedAt),
+    groupId: text(row.groupId),
+    submissionId,
+    title: text(row.title),
+  };
+}
+
+function asReceipt(value: unknown): PublicReceipt | null {
+  const row = asRecord(value);
+  const submissionId = text(row.submissionId);
+  const status = row.status;
+  if (!submissionId || !isReceiptStatus(status)) return null;
+  const statusLabel = text(row.statusLabel) || RECEIPT_STATUS_LABEL[status];
+  return { ...(row as unknown as PublicReceipt), submissionId, status, statusLabel };
+}
+
+function isReceiptStatus(value: unknown): value is ReceiptStatus {
+  return value === "queued" || value === "matched" || value === "unconfirmed";
+}
+
+function modeOf(value: unknown): "live" | "sample" {
+  return value === "sample" ? "sample" : "live";
+}
+
+function transportOf(value: unknown): CodyncTransport {
+  if (value === "stdio" || value === "sample" || value === "http") return value;
+  return "stdio";
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return value as Record<string, unknown>;
+}
