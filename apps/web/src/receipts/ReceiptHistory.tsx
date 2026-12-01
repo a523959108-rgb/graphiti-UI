@@ -14,7 +14,12 @@ import {
   checkReceipt,
   loadReceiptDetail,
   loadReceiptHistory,
+  receiptDetailRequestId,
+  receiptListInScope,
+  receiptResponseCurrent,
+  receiptTraceTarget,
   type ReceiptHistoryPage,
+  type ReceiptScope,
 } from "./receiptClient";
 import "./receiptHistory.css";
 
@@ -71,6 +76,31 @@ export function ReceiptHistory({
   const [traceLoading, setTraceLoading] = useState(false);
   const cursor = pageCursors[pageIndex] ?? null;
   const seenRefresh = useRef(refreshKey);
+  const mode = settings?.mode ?? null;
+  const scope: ReceiptScope = { mode, groupId: applied.groupId };
+  const scopeKey = `${mode ?? ""}:${applied.groupId}`;
+  const [requestScope, setRequestScope] = useState({ key: scopeKey, id: 0 });
+  if (requestScope.key !== scopeKey) {
+    setRequestScope({ key: scopeKey, id: requestScope.id + 1 });
+    setSelectedId(null);
+    setDetail(null);
+    setDetailError(null);
+    setDetailLoading(false);
+    setDetailOpen(false);
+    setCheckNote(null);
+    setCheckBusy(false);
+    setCopied(false);
+    setTrace(null);
+    setTraceError(null);
+    setTraceLoading(false);
+    setPage(null);
+    setListError(null);
+    setLoading(true);
+    setPageCursors([null]);
+    setPageIndex(0);
+  }
+  const requestIdRef = useRef(requestScope.id);
+  requestIdRef.current = requestScope.id;
 
   useEffect(() => {
     if (seenRefresh.current === refreshKey) return;
@@ -88,8 +118,17 @@ export function ReceiptHistory({
     );
   }, [settings?.groupId, groupTouched]);
 
+  const detailId = receiptDetailRequestId(page, selectedId, scope);
+  const traceTarget = receiptTraceTarget(detail, selectedId, scope);
+
   useEffect(() => {
+    if (!mode) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
+    const requestedId = requestScope.id;
+    const requested = scope;
     setLoading(true);
     setListError(null);
     loadReceiptHistory({
@@ -100,7 +139,8 @@ export function ReceiptHistory({
       cursor,
     })
       .then((body) => {
-        if (cancelled) return;
+        if (cancelled || !receiptResponseCurrent(requestedId, requestIdRef.current)) return;
+        if (!receiptListInScope(body, requested)) return;
         setPage(body);
         setSelectedId((current) =>
           current && body.receipts.some((item) => item.submissionId === current)
@@ -109,81 +149,91 @@ export function ReceiptHistory({
         );
       })
       .catch((caught: unknown) => {
-        if (cancelled) return;
+        if (cancelled || !receiptResponseCurrent(requestedId, requestIdRef.current)) return;
         setPage(null);
         setSelectedId(null);
+        setDetail(null);
+        setDetailError(null);
+        setDetailLoading(false);
+        setTrace(null);
+        setTraceError(null);
+        setTraceLoading(false);
         setListError(caught instanceof Error ? caught.message : "回执历史没有读到");
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled && receiptResponseCurrent(requestedId, requestIdRef.current)) setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [applied, cursor, refreshKey, attempt]);
+  }, [applied, cursor, refreshKey, attempt, mode, requestScope.id]);
 
   useEffect(() => {
-    if (!selectedId) {
+    if (!detailId) {
       setDetail(null);
       setDetailError(null);
       setDetailLoading(false);
       return;
     }
     let cancelled = false;
+    const requestedId = requestScope.id;
+    const requested = scope;
     setDetailLoading(true);
     setDetailError(null);
     setCopied(false);
-    loadReceiptDetail(selectedId, applied.groupId)
+    loadReceiptDetail(detailId, applied.groupId)
       .then((receipt) => {
-        if (cancelled) return;
-        if (receipt.groupId !== applied.groupId) {
-          setDetail(null);
-          setDetailError("这条回执不在当前分组里");
+        if (cancelled || !receiptResponseCurrent(requestedId, requestIdRef.current)) return;
+        if (receipt.submissionId !== detailId || receipt.groupId !== requested.groupId || receipt.mode !== requested.mode) {
           return;
         }
         setDetail(receipt);
       })
       .catch((caught: unknown) => {
-        if (cancelled) return;
+        if (cancelled || !receiptResponseCurrent(requestedId, requestIdRef.current)) return;
         setDetail(null);
         setDetailError(caught instanceof Error ? caught.message : "这条回执没有读到");
       })
       .finally(() => {
-        if (!cancelled) setDetailLoading(false);
+        if (!cancelled && receiptResponseCurrent(requestedId, requestIdRef.current)) setDetailLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [selectedId, applied.groupId, refreshKey, attempt]);
+  }, [detailId, applied.groupId, refreshKey, attempt, requestScope.id]);
 
   useEffect(() => {
-    if (!detail?.episodeUuid) {
+    if (!traceTarget) {
       setTrace(null);
       setTraceError(null);
       setTraceLoading(false);
       return;
     }
     let cancelled = false;
+    const requestedId = requestScope.id;
+    const episodeUuid = traceTarget.episodeUuid;
     setTrace(null);
     setTraceError(null);
     setTraceLoading(true);
     api<EpisodeTraceBody>("/api/episodes/trace", {
       method: "POST",
-      body: JSON.stringify({ groupId: detail.groupId, uuids: [detail.episodeUuid] }),
+      body: JSON.stringify({ groupId: traceTarget.groupId, uuids: [episodeUuid] }),
     })
       .then((body) => {
-        if (!cancelled) setTrace(body);
+        if (cancelled || !receiptResponseCurrent(requestedId, requestIdRef.current)) return;
+        setTrace(body);
       })
       .catch((caught: unknown) => {
-        if (!cancelled) setTraceError(caught instanceof Error ? caught.message : "片段证据没有读到");
+        if (cancelled || !receiptResponseCurrent(requestedId, requestIdRef.current)) return;
+        setTraceError(caught instanceof Error ? caught.message : "片段证据没有读到");
       })
       .finally(() => {
-        if (!cancelled) setTraceLoading(false);
+        if (!cancelled && receiptResponseCurrent(requestedId, requestIdRef.current)) setTraceLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [detail?.submissionId, detail?.episodeUuid, detail?.groupId]);
+  }, [traceTarget?.groupId, traceTarget?.episodeUuid, detail?.submissionId, requestScope.id]);
 
   function commit(next?: Partial<AppliedFilters>) {
     const groupId = (next?.groupId ?? groupDraft).trim() || settings?.groupId || "main";
@@ -210,14 +260,25 @@ export function ReceiptHistory({
 
   async function checkSelected() {
     if (!detail || detail.status === "matched") return;
+    const requestedId = requestScope.id;
+    const requested = scope;
+    const submissionId = detail.submissionId;
     setCheckBusy(true);
     setDetailError(null);
     setCheckNote(null);
     try {
-      const result = await checkReceipt(detail.submissionId, detail.groupId);
+      const result = await checkReceipt(submissionId, requested.groupId);
+      if (!receiptResponseCurrent(requestedId, requestIdRef.current)) return;
+      if (
+        result.receipt.submissionId !== submissionId ||
+        result.receipt.groupId !== requested.groupId ||
+        result.receipt.mode !== requested.mode
+      ) {
+        return;
+      }
       setDetail(result.receipt);
       setPage((current) =>
-        current
+        current && receiptListInScope(current, requested)
           ? {
               ...current,
               receipts: current.receipts.map((item) =>
@@ -228,9 +289,10 @@ export function ReceiptHistory({
       );
       setCheckNote("这次只做了核对，没有重新提交。");
     } catch (caught) {
+      if (!receiptResponseCurrent(requestedId, requestIdRef.current)) return;
       setDetailError(caught instanceof Error ? caught.message : "核对失败");
     } finally {
-      setCheckBusy(false);
+      if (receiptResponseCurrent(requestedId, requestIdRef.current)) setCheckBusy(false);
     }
   }
 
