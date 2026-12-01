@@ -9,7 +9,9 @@ import {
   type SavedQuery,
   type SavedQueryDraft,
   type SavedQueryStore,
+  type SavedQueryTarget,
 } from "@graphiti-ui/domain";
+import { Button } from "../ui";
 import "./p2.css";
 
 function browserStore(): { store: SavedQueryStore; persistent: boolean } {
@@ -48,9 +50,11 @@ function browserStore(): { store: SavedQueryStore; persistent: boolean } {
 export function SavedQueryList({
   draft,
   onRerun,
+  targets,
 }: {
   draft: SavedQueryDraft;
   onRerun: (saved: SavedQuery) => void;
+  targets?: readonly SavedQueryTarget[];
 }) {
   const [holder] = useState(browserStore);
   const [items, setItems] = useState<SavedQuery[]>([]);
@@ -69,6 +73,8 @@ export function SavedQueryList({
     setItems(loadSavedQueries(holder.store));
   }
 
+  const visible = targets ? items.filter((item) => targets.includes(item.target)) : items;
+
   return (
     <section className="p2-panel" aria-label="收藏的查询">
       <h3>收藏的查询</h3>
@@ -81,9 +87,7 @@ export function SavedQueryList({
           收藏名称
           <input aria-label="收藏名称" value={name} placeholder="可留空，用查询词命名" onChange={(event) => setName(event.target.value)} />
         </label>
-        <button
-          className="btn"
-          type="button"
+        <Button
           onClick={() => {
             setError(null);
             try {
@@ -95,10 +99,9 @@ export function SavedQueryList({
           }}
         >
           收藏当前查询
-        </button>
-        <button
-          className="btn btn-ghost"
-          type="button"
+        </Button>
+        <Button
+          variant="secondary"
           onClick={() => {
             saveSavedQueries(holder.store, []);
             setItems([]);
@@ -106,12 +109,12 @@ export function SavedQueryList({
           }}
         >
           清除本机收藏
-        </button>
+        </Button>
       </div>
       {error ? <div className="banner banner-danger">{error}</div> : null}
-      {items.length === 0 ? <p className="hint">还没有收藏。</p> : null}
+      {visible.length === 0 ? <p className="hint">还没有收藏。</p> : null}
       <ul className="p2-list">
-        {items.map((item) => (
+        {visible.map((item) => (
           <li key={item.id}>
             <div>
               <strong>{item.name}</strong>
@@ -121,22 +124,21 @@ export function SavedQueryList({
                 {item.filters.asOfDate
                   ? ` · 截至 ${item.filters.asOfDate}（${item.filters.phases.map((phase) => AS_OF_LABEL[phase]).join("、")}）`
                   : " · 不按日期筛选"}
+                {item.filters.showInactive ? " · 显示已失效边" : ""}
+                {item.filters.disabledLabels.length > 0 ? ` · 关掉 ${item.filters.disabledLabels.join("、")}` : ""}
               </p>
             </div>
             <div className="button-row">
-              <button className="btn" type="button" onClick={() => onRerun(item)}>
-                重跑
-              </button>
-              <button
-                className="btn btn-ghost"
-                type="button"
+              <Button onClick={() => onRerun(item)}>重跑</Button>
+              <Button
+                variant="secondary"
                 onClick={() => {
                   forgetSavedQuery(holder.store, item.id);
                   refresh();
                 }}
               >
                 删除
-              </button>
+              </Button>
             </div>
           </li>
         ))}

@@ -23,6 +23,7 @@ import {
   SavedQueryList,
   type AsOfSelection,
 } from "../p2";
+import { evidenceEpisodes, planSavedReplay, projectFacts, syncSelection } from "../p2/viewState";
 import { CorrectionForm, CorrectionLaunchButton } from "../receipts";
 import type { ReviewHandoff } from "../review/handoff";
 import type { TimelineEntityRef, TimelineHandoff } from "../timeline/handoff";
@@ -193,31 +194,53 @@ export function QueryPage({
   }
 
   function handleRerunSaved(saved: SavedQuery) {
-    const nextAsOf: AsOfSelection = {
-      asOfDate: saved.filters.asOfDate,
-      phases: saved.filters.phases,
-    };
-    setAsOf(nextAsOf);
-    if (saved.target === "graph") {
+    let plan;
+    try {
+      plan = planSavedReplay(saved);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "无法重跑收藏");
+      return;
+    }
+    if (plan.saved.target === "graph") {
       onOpenGraph({
         kind: "search",
-        query: saved.query,
+        query: plan.request.query,
         highlight: null,
-        groupId: saved.groupId,
-        limit: saved.limit,
-        asOf: nextAsOf,
+        groupId: plan.request.groupId,
+        limit: plan.request.limit,
+        asOf: plan.view.asOf,
+        showInactive: plan.view.showInactive,
+        disabledLabels: plan.view.disabledLabels,
+        ...(plan.request.centerNodeUuid ? { centerNodeUuid: plan.request.centerNodeUuid } : {}),
       });
       return;
     }
-    setTab(saved.target);
-    setQuery(saved.query);
-    setGroupId(saved.groupId);
-    setLimit(saved.limit);
+    const target = plan.saved.target;
+    const meta = lastMeta[target];
+    const requestChanged =
+      !meta ||
+      meta.query !== plan.request.query ||
+      meta.groupId !== plan.request.groupId ||
+      meta.limit !== plan.request.limit;
+    setError(null);
+    setAsOf(plan.view.asOf);
+    setTab(target);
+    setQuery(plan.request.query);
+    setGroupId(plan.request.groupId);
+    setLimit(plan.request.limit);
+    setDetailOpen(false);
+    if (requestChanged) {
+      setBusy(true);
+      if (target === "facts") setFacts(null);
+      else if (target === "nodes") setNodes(null);
+      else setEpisodes(null);
+      setLastMeta((prev) => ({ ...prev, [target]: null }));
+    }
     void runSearch({
-      tab: saved.target,
-      query: saved.query,
-      groupId: saved.groupId,
-      limit: saved.limit,
+      tab: target,
+      query: plan.request.query,
+      groupId: plan.request.groupId,
+      limit: plan.request.limit,
     });
   }
 
@@ -237,26 +260,31 @@ export function QueryPage({
   }
 
   const activeMeta = lastMeta[tab];
+  const factMeta = lastMeta.facts;
   const visibleFacts = useMemo(() => {
     if (!facts) return null;
-    try {
-      return filterFactsAsOf(facts, asOf.asOfDate, asOf.phases);
-    } catch {
-      return facts;
-    }
-  }, [facts, asOf.asOfDate, asOf.phases]);
+    if (!factMeta) return facts;
+    return projectFacts(
+      facts,
+      {
+        query: factMeta.query,
+        groupId: factMeta.groupId,
+        limit: factMeta.limit,
+        view: { asOf, showInactive: false, disabledLabels: [] },
+      },
+      filterFactsAsOf,
+    );
+  }, [asOf, factMeta, facts]);
 
   const activeItems: Array<MemoryFact | MemoryNode | MemoryEpisode> =
     tab === "facts" ? (visibleFacts ?? []) : tab === "nodes" ? (nodes ?? []) : (episodes ?? []);
+  const selectedId = syncSelection(
+    selectedKey,
+    activeItems.map((item) => item.uuid),
+  );
+  if (selectedId !== selectedKey) setSelectedKey(selectedId);
 
-  useEffect(() => {
-    setSelectedKey((current) => {
-      if (current && activeItems.some((item) => item.uuid === current)) return current;
-      return activeItems[0]?.uuid ?? null;
-    });
-  }, [tab, visibleFacts, nodes, episodes]);
-
-  const selectedFact = tab === "facts" ? ((visibleFacts ?? []).find((item) => item.uuid === selectedKey) ?? null) : null;
+  const selectedFact = tab === "facts" ? ((visibleFacts ?? []).find((item) => item.uuid === selectedId) ?? null) : null;
 
   useEffect(() => {
     if (!selectedFact) return;
@@ -311,8 +339,14 @@ export function QueryPage({
     episodes: episodes ? episodes.length : null,
   };
 
-  const selectedNode = tab === "nodes" ? ((nodes ?? []).find((item) => item.uuid === selectedKey) ?? null) : null;
-  const selectedEpisode = tab === "episodes" ? ((episodes ?? []).find((item) => item.uuid === selectedKey) ?? null) : null;
+  const selectedNode = tab === "nodes" ? ((nodes ?? []).find((item) => item.uuid === selectedId) ?? null) : null;
+  const selectedEpisode = tab === "episodes" ? ((episodes ?? []).find((item) => item.uuid === selectedId) ?? null) : null;
+  const factEpisodes = selectedFact
+    ? mergeEpisodes(
+        currentTrace?.state === "ready" ? currentTrace.data.episodes : [],
+        evidenceEpisodes(episodes ?? [], selectedFact.episodes),
+      )
+    : [];
 
   return (
     <section className="page">
@@ -419,9 +453,9 @@ export function QueryPage({
         <SavedQueryList
           draft={{
             target: tab,
-            query,
-            groupId: groupId.trim() || settings?.groupId || "main",
-            limit,
+            query: activeMeta ? activeMeta.query : tab === "episodes" ? "" : query,
+            groupId: activeMeta?.groupId ?? (groupId.trim() || settings?.groupId || "main"),
+            limit: activeMeta?.limit ?? limit,
             filters: { asOfDate: asOf.asOfDate, phases: asOf.phases },
           }}
           onRerun={handleRerunSaved}
@@ -430,10 +464,10 @@ export function QueryPage({
       {showTools === "evidence" ? (
         <CopyEvidenceButton
           facts={visibleFacts ?? undefined}
-          episodes={episodes ?? undefined}
+          episodes={evidenceEpisodes(episodes ?? [], (visibleFacts ?? []).flatMap((fact) => fact.episodes))}
           asOfDate={asOf.asOfDate}
-          query={activeMeta?.query ?? query}
-          groupId={activeMeta?.groupId ?? groupId}
+          query={factMeta?.query ?? ""}
+          groupId={factMeta?.groupId ?? ""}
         />
       ) : null}
 
@@ -453,8 +487,8 @@ export function QueryPage({
       ) : null}
       {!error && activeMeta && count === 0 ? (
         <Feedback tone="empty" title="没有结果">
-          {tab === "facts" && asOf.asOfDate && facts && facts.length > 0
-            ? `原始 ${facts.length} 条，已按截至 ${asOf.asOfDate} 筛掉。可以换一个日期，或再打开「截至某日」清空。`
+          {tab === "facts" && facts && facts.length > 0
+            ? `这次已加载 ${facts.length} 条，没有留在当前截至日期和时间状态中。换日期或勾选状态不会重新请求 MCP。`
             : "换一个查询词、分组或截至日期后再搜。"}
         </Feedback>
       ) : null}
@@ -464,8 +498,8 @@ export function QueryPage({
           <span>
             在分组 <strong className="mono-inline">{activeMeta.groupId}</strong> 中找到 <strong>{count}</strong> 条
             {tab === "facts" ? "事实" : tab === "nodes" ? "节点" : "片段"}
-            {tab === "facts" && asOf.asOfDate && facts && visibleFacts && visibleFacts.length !== facts.length
-              ? `（原始 ${facts.length} 条，已按截至 ${asOf.asOfDate} 筛选）`
+            {tab === "facts" && asOf.asOfDate && facts && visibleFacts
+              ? `。截至 ${asOf.asOfDate}（北京时间该日结束）只筛选这次已加载的 ${facts.length} 条，当前显示 ${visibleFacts.length} 条，不会再请求 MCP。`
               : "。"}
           </span>
           {tab !== "episodes" && activeMeta.query ? (
@@ -479,7 +513,7 @@ export function QueryPage({
                   groupId: activeMeta.groupId,
                   sourceTab: activeMeta.tab,
                   limit: activeMeta.limit,
-                  asOf: asOf.asOfDate ? asOf : undefined,
+                  asOf,
                 })
               }
             >
@@ -510,7 +544,7 @@ export function QueryPage({
             <SelectableList
               items={activeItems}
               getKey={(item) => item.uuid}
-              selectedKey={selectedKey}
+              selectedKey={selectedId}
               onSelect={(item) => selectItem(item.uuid)}
               label={tab === "facts" ? "事实" : tab === "nodes" ? "节点" : "近期片段"}
               renderItem={(item) =>
@@ -530,11 +564,14 @@ export function QueryPage({
                 fact={selectedFact}
                 cutoffDate={cutoffDate}
                 now={now}
-                jumpGroup={activeMeta?.groupId ?? (groupId.trim() || selectedFact.group_id)}
+                jumpGroup={factMeta?.groupId || selectedFact.group_id}
+                query={factMeta?.query ?? ""}
+                asOfDate={asOf.asOfDate}
+                episodes={factEpisodes}
                 correcting={correctingId === selectedFact.uuid}
                 marking={markingId === selectedFact.uuid}
                 marked={Boolean(markedIds[selectedFact.uuid])}
-                canMark={Boolean(activeMeta)}
+                canMark={Boolean(factMeta)}
                 trace={currentTrace?.data ?? null}
                 traceState={currentTrace?.state ?? "loading"}
                 traceError={currentTrace?.error ?? null}
@@ -545,12 +582,12 @@ export function QueryPage({
                 onGraph={() =>
                   onOpenGraph({
                     kind: "fact",
-                    query: activeMeta?.query || selectedFact.fact,
+                    query: factMeta?.query || selectedFact.fact,
                     highlight: selectedFact.uuid,
-                    groupId: activeMeta?.groupId ?? (groupId.trim() || selectedFact.group_id),
+                    groupId: factMeta?.groupId || selectedFact.group_id,
                     sourceTab: "facts",
-                    limit: activeMeta?.limit ?? limit,
-                    asOf: asOf.asOfDate ? asOf : undefined,
+                    limit: factMeta?.limit ?? limit,
+                    asOf,
                     fact: selectedFact,
                   })
                 }
@@ -558,7 +595,7 @@ export function QueryPage({
                   openEntityTimeline({
                     uuid: selectedFact.source_node_uuid,
                     name: "",
-                    groupId: activeMeta?.groupId ?? (groupId.trim() || selectedFact.group_id),
+                    groupId: factMeta?.groupId || selectedFact.group_id,
                     labels: [],
                   })
                 }
@@ -566,7 +603,7 @@ export function QueryPage({
                   openEntityTimeline({
                     uuid: selectedFact.target_node_uuid,
                     name: "",
-                    groupId: activeMeta?.groupId ?? (groupId.trim() || selectedFact.group_id),
+                    groupId: factMeta?.groupId || selectedFact.group_id,
                     labels: [],
                   })
                 }
@@ -582,7 +619,7 @@ export function QueryPage({
                     kind: "node",
                     query: activeMeta?.query || selectedNode.name,
                     highlight: selectedNode.uuid,
-                    groupId: activeMeta?.groupId ?? (groupId.trim() || selectedNode.group_id),
+                    groupId: activeMeta?.groupId || selectedNode.group_id,
                     sourceTab: "nodes",
                     limit: activeMeta?.limit ?? limit,
                     node: selectedNode,
@@ -592,7 +629,7 @@ export function QueryPage({
                   openEntityTimeline({
                     uuid: selectedNode.uuid,
                     name: selectedNode.name,
-                    groupId: activeMeta?.groupId ?? (groupId.trim() || selectedNode.group_id),
+                    groupId: activeMeta?.groupId || selectedNode.group_id,
                     labels: selectedNode.labels,
                   })
                 }
@@ -608,7 +645,7 @@ export function QueryPage({
                     query: "",
                     episodeName: selectedEpisode.name,
                     highlight: selectedEpisode.uuid,
-                    groupId: activeMeta?.groupId ?? (groupId.trim() || selectedEpisode.group_id),
+                    groupId: activeMeta?.groupId || selectedEpisode.group_id,
                     sourceTab: "episodes",
                     limit: activeMeta?.limit ?? limit,
                     episode: selectedEpisode,
@@ -679,11 +716,21 @@ function UuidLine({ uuid, copied, onCopy }: { uuid: string; copied: string | nul
   );
 }
 
+function mergeEpisodes(primary: MemoryEpisode[], extra: MemoryEpisode[]): MemoryEpisode[] {
+  const map = new Map<string, MemoryEpisode>();
+  for (const episode of extra) map.set(episode.uuid, episode);
+  for (const episode of primary) map.set(episode.uuid, episode);
+  return [...map.values()];
+}
+
 function FactDetail({
   fact,
   cutoffDate,
   now,
   jumpGroup,
+  query,
+  asOfDate,
+  episodes,
   correcting,
   marking,
   marked,
@@ -704,6 +751,9 @@ function FactDetail({
   cutoffDate: Date | null;
   now: Date;
   jumpGroup: string;
+  query: string;
+  asOfDate: string | null;
+  episodes: MemoryEpisode[];
   correcting: boolean;
   marking: boolean;
   marked: boolean;
@@ -751,6 +801,14 @@ function FactDetail({
           {marking ? "保存中…" : marked ? "已设为预期" : "设为预期命中"}
         </Button>
       </div>
+      <CopyEvidenceButton
+        variant="inline"
+        facts={[fact]}
+        episodes={episodes}
+        asOfDate={asOfDate}
+        query={query}
+        groupId={fact.group_id || jumpGroup}
+      />
       {correcting ? (
         <CorrectionForm
           target={{

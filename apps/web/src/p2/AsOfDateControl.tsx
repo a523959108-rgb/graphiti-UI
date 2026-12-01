@@ -11,6 +11,7 @@ import {
   type TemporalPhase,
 } from "@graphiti-ui/domain";
 import type { GraphLink, MemoryFact } from "@graphiti-ui/domain";
+import { Button } from "../ui";
 import "./p2.css";
 
 export interface AsOfSelection {
@@ -82,18 +83,17 @@ export function AsOfDateControl({
             onChange={(event) => onChange({ ...value, asOfDate: event.target.value || null })}
           />
         </label>
-        <button className="btn btn-ghost" type="button" onClick={() => onChange({ ...value, asOfDate: null })}>
+        <Button variant="secondary" onClick={() => onChange({ ...value, asOfDate: null })}>
           不按日期筛选
-        </button>
+        </Button>
         {PRESETS.map(([label, date]) => (
-          <button
+          <Button
             key={date}
-            className={value.asOfDate === date ? "btn" : "btn btn-ghost"}
-            type="button"
+            variant={value.asOfDate === date ? "primary" : "secondary"}
             onClick={() => onChange({ ...value, asOfDate: date })}
           >
             样例{label} {date}
-          </button>
+          </Button>
         ))}
       </div>
       <div className="p2-row" role="group" aria-label="要留下的时间状态">
