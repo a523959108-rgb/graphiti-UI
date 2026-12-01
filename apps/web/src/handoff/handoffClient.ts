@@ -1,4 +1,12 @@
-import type { HandoffRunView, HandoffSampleMeta, HandoffScenario, HandoffSheet, Settings, StatusReport } from "@graphiti-ui/domain";
+import type {
+  HandoffCitationDriftView,
+  HandoffRunView,
+  HandoffSampleMeta,
+  HandoffScenario,
+  HandoffSheet,
+  Settings,
+  StatusReport,
+} from "@graphiti-ui/domain";
 import { ApiError, api } from "../api";
 
 export interface HandoffIndex {
@@ -23,6 +31,14 @@ export function loadRunHandoff(runId: string): Promise<HandoffRunView> {
 
 export function openRunHandoff(runId: string): Promise<HandoffRunView> {
   return api<HandoffRunView>(`/api/handoffs/runs/${encodeURIComponent(runId)}`, {
+    method: "POST",
+    body: "{}",
+  });
+}
+
+/** 只按 run 复核。分组在服务端的派单快照上，请求体不带 groupId。 */
+export function loadHandoffCitationDrift(runId: string): Promise<HandoffCitationDriftView> {
+  return api<HandoffCitationDriftView>(`/api/handoffs/runs/${encodeURIComponent(runId)}/citation-drift`, {
     method: "POST",
     body: "{}",
   });

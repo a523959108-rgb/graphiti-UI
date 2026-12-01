@@ -16,6 +16,7 @@ import {
 import { formatBeijing } from "../format";
 import { ReceiptPanel } from "../receipts";
 import { Button, Feedback, StatusLabel, type StatusTone } from "../ui";
+import { HandoffCitationDrift } from "./HandoffCitationDrift";
 import {
   confirmHandoff,
   loadHandoff,
@@ -350,6 +351,7 @@ export function HandoffPage({ runId = null }: { runId?: string | null } = {}) {
           onOpen={() => void openRun()}
         />
       ) : null}
+      {runId ? <HandoffCitationDrift key={runId} runId={runId} /> : null}
       {sample ? (
         <div className="sample-strip" role="status">
           样例模式：确认的记忆只在本进程内存里，不会写入 Graphiti。交接单本身写在本机数据目录，不进仓库。

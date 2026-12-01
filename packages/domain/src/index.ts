@@ -522,6 +522,17 @@ export type {
   HandoffWrite,
   RunHandoffSource,
 } from "./handoff.js";
+export {
+  HANDOFF_CITATION_DRIFT_EMPTY,
+  HANDOFF_CITATION_DRIFT_SCOPE,
+  HANDOFF_DRIFT_MARK_LABEL,
+  dispatchCitationSnapshots,
+  handoffDriftDifference,
+  handoffDriftMarks,
+  handoffDriftRank,
+  handoffSourceDelta,
+} from "./handoffCitationDrift.js";
+export type { HandoffCitationDriftView, HandoffDriftMark } from "./handoffCitationDrift.js";
 export { DEFAULT_SETTINGS } from "./types.js";
 export type {
   ConsoleMode,

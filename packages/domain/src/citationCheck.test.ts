@@ -93,6 +93,7 @@ describe("派单前引用检查", () => {
 
     const current = report.items.find((item) => item.factUuid === SAMPLE_CITATION_CURRENT);
     expect(current?.bucket).toBe("current");
+    expect(current?.lookupFailure).toBeNull();
     expect(current?.verdictLabel).toBe(CITATION_BUCKET_LABEL.current);
     expect(current?.changed).toBe(false);
     expect(current?.keepSnapshot).toBe(false);
@@ -127,6 +128,7 @@ describe("派单前引用检查", () => {
     expect(timeout?.bucket).toBe("unverifiable");
     expect(timeout?.verdictLabel).toBe("当前无法核实");
     expect(timeout?.keepSnapshot).toBe(true);
+    expect(timeout?.lookupFailure).toBe("timeout");
     expect(timeout?.current).toBeNull();
     expect(timeout?.previous.fact).toBe(SAMPLE_CITATION_TIMEOUT_TEXT);
     expect(timeout?.detail).toContain(CITATION_KEEP_SNAPSHOT_NOTE);
@@ -213,6 +215,7 @@ describe("派单前引用检查", () => {
       now: NOW,
     });
     expect(report.items.map((item) => item.bucket)).toEqual(["unverifiable", "unverifiable", "unverifiable"]);
+    expect(report.items.map((item) => item.lookupFailure)).toEqual(["group_mismatch", "unavailable", "timeout"]);
     expect(report.items[0]?.detail).toContain("不属于原来的分组");
     expect(report.items[1]?.detail).toContain("服务没有返回");
     expect(report.items[2]?.historicalBackground).toBe(true);

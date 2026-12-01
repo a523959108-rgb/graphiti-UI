@@ -128,6 +128,8 @@ export interface CitationCheckItem {
   detail: string;
   expiredAt: string | null;
   expiredAtNote: string | null;
+  /** 按 UUID 没读成时的原因。读到事实时为 null。超时和其余无法核实分开记。 */
+  lookupFailure: CitationLookupFailure | null;
   previous: CitationEvidence;
   current: CitationEvidence | null;
   previousSources: CitationSourceRow[];
@@ -263,6 +265,7 @@ export function judgeCitation(
       detail: failureDetail(resolved.failure),
       expiredAt: null,
       expiredAtNote: null,
+      lookupFailure: resolved.failure,
       previous,
       current: null,
       previousSources,
@@ -294,6 +297,7 @@ export function judgeCitation(
     detail: foundDetail(snapshot.historicalBackground, verdict, temporal, textChanged || validityChanged || sourcesChanged),
     expiredAt: fact.expiredAt,
     expiredAtNote: fact.expiredAt ? CITATION_EXPIRED_AT_NOTE : null,
+    lookupFailure: null,
     previous,
     current,
     previousSources,
