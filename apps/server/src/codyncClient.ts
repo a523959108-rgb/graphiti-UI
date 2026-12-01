@@ -1,13 +1,15 @@
 import { spawn } from "node:child_process";
-import { assertLoopbackUrl, parseMcpBody, redact } from "@graphiti-ui/domain";
+import { assertLoopbackUrl, parseMcpBody, redact, SampleCodyncBoard, stripSensitive, ToolDeniedError } from "@graphiti-ui/domain";
 import type { JsonRpcResponse } from "@graphiti-ui/domain";
 import { CODYNC_SAMPLE_THREAD_LIST, CODYNC_SAMPLE_THREAD_READ, codyncReadKey } from "@graphiti-ui/domain";
 
 /**
- * 本机 Codync 的只读客户端。
+ * 本机 Codync 客户端。导入和派单共用这一份。
  * 实时传输是 MCP stdio，按 Content-Length 分帧。
  * 令牌只放进子进程环境变量 CODYNC_MCP_TOKEN，不进入参数、数据文件、日志或 HTTP 响应。
- * 只调用 thread_list（status: done）和 thread_read（view: summary）。
+ * 导入调用 thread_list（status: done）和 thread_read（view: summary）。
+ * 派单再调用 worker_capabilities、thread_launch 和 thread_wait。
+ * 不调用 thread_send、thread_steer、thread_interrupt、routine_run、workflow_run。
  */
 
 const DEFAULT_ARGV = ["codync-host", "mcp"] as const;
@@ -15,7 +17,17 @@ const PROTOCOL_VERSIONS = ["2025-03-26", "2024-11-05"] as const;
 const MAX_FRAME_BYTES = 8 * 1024 * 1024;
 
 export type CodyncTransport = "stdio" | "sample" | "http";
-type CodyncTool = "thread_list" | "thread_read";
+
+/** 导入侧只用这四个成员。测试里的假客户端可以不实现派单。 */
+export interface CodyncImportCaller {
+  readonly transport: CodyncTransport;
+  probe(): Promise<unknown>;
+  listDone(cursor?: string): Promise<unknown>;
+  read(botId: string, taskId: string): Promise<unknown>;
+}
+type CodyncTool = "thread_list" | "thread_read" | "worker_capabilities" | "thread_launch" | "thread_wait";
+
+const ALLOWED_TOOLS = new Set<string>(["thread_list", "thread_read", "worker_capabilities", "thread_launch", "thread_wait"]);
 
 export class CodyncUnavailable extends Error {
   constructor(message = "Codync 未连接") {
@@ -88,6 +100,63 @@ export class CodyncCaller {
   read(botId: string, taskId: string): Promise<unknown> {
     return readThread(requireState(this), botId, taskId);
   }
+
+  capabilities(): Promise<unknown> {
+    assertCodyncTool("worker_capabilities");
+    if (this.transport === "sample") return Promise.resolve(stripSensitive(dispatchBoard().capabilities()));
+    return run(requireState(this), "worker_capabilities", 8_000);
+  }
+
+  launch(args: Record<string, unknown>): Promise<unknown> {
+    assertCodyncTool("thread_launch");
+    if (this.transport === "sample") {
+      const result = stripSensitive(dispatchBoard().launch(args));
+      return notifyDispatchSample().then(() => result);
+    }
+    return run(requireState(this), "thread_launch", 20_000, args);
+  }
+
+  wait(botId: string, taskId: string, timeoutSecs = 0): Promise<unknown> {
+    assertCodyncTool("thread_wait");
+    const timeout = Math.min(50, Math.max(0, Math.round(timeoutSecs)));
+    if (this.transport === "sample") {
+      const result = stripSensitive(dispatchBoard().wait(botId, taskId));
+      return notifyDispatchSample().then(() => result);
+    }
+    return run(requireState(this), "thread_wait", Math.min(60_000, (timeout + 5) * 1000), {
+      botId,
+      taskId,
+      timeoutSecs: timeout,
+    });
+  }
+}
+
+/** 派单样例线程。导入的 list/read 样例不走这里。 */
+let dispatchBoardRef = new SampleCodyncBoard();
+let dispatchBoardAfter: (() => Promise<void>) | null = null;
+
+export function bindDispatchSample(board: SampleCodyncBoard, after?: () => Promise<void>): void {
+  dispatchBoardRef = board;
+  dispatchBoardAfter = after ?? null;
+}
+
+export function assertCodyncTool(name: string): string {
+  if (!ALLOWED_TOOLS.has(name)) throw new ToolDeniedError(name);
+  return name;
+}
+
+function dispatchBoard(): SampleCodyncBoard {
+  return dispatchBoardRef;
+}
+
+function notifyDispatchSample(): Promise<void> {
+  return dispatchBoardAfter ? dispatchBoardAfter() : Promise.resolve();
+}
+
+function readDispatchSample(botId: string, taskId: string): unknown | undefined {
+  const found = dispatchBoardRef.toJSON().threads.some((item) => item.botId === botId && item.taskId === taskId);
+  if (!found) return undefined;
+  return dispatchBoardRef.read(botId, taskId);
 }
 
 function requireState(caller: CodyncCaller): CodyncState {
@@ -120,7 +189,11 @@ async function loadDonePage(state: CodyncState, cursor?: string): Promise<unknow
 }
 
 async function readThread(state: CodyncState, botId: string, taskId: string): Promise<unknown> {
-  if (transportOf(state) === "sample") return sampleRead(botId, taskId);
+  if (transportOf(state) === "sample") {
+    const simulated = readDispatchSample(botId, taskId);
+    if (simulated !== undefined) return stripSensitive(simulated);
+    return sampleRead(botId, taskId);
+  }
   return run(state, "thread_read", 20_000, { botId, taskId, view: "summary" });
 }
 

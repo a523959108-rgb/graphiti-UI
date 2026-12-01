@@ -1,0 +1,38 @@
+.dispatch-page {
+  display: grid;
+  gap: 14px;
+}
+
+.dispatch-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
+  gap: 14px;
+}
+
+.dispatch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.dispatch-facts {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.dispatch-facts li {
+  margin: 4px 0;
+}
+
+.dispatch-kicker {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+@media (max-width: 900px) {
+  .dispatch-grid {
+    grid-template-columns: 1fr;
+  }
+}

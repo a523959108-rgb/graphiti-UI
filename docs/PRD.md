@@ -1001,3 +1001,83 @@ Codync 2.55 的本机 MCP 还没有 HTTP `/mcp`（文档写明尚未实现）。
 
 停掉进程再启动。项目和草稿还在，打开后仍能看到这三条快照。样例图本身仍只在内存里，草稿文件在数据目录。
 
+## 24. 派单、跟踪、接力评审和回写
+
+确认一份项目草稿之后，把它派给当前授权里的 Codync Bot，跟踪到结束，把结论填进交接，再换一个 Bot 做评审，最后把采纳的决定写回草稿里的原分组。写入仍走现有 `add_memory` 和回执。不打开数据库文件，不调用 `clear_graph`，不写 Cypher。
+
+第 21 节的导入接口仍然只调用 `thread_list` 和 `thread_read`。派单是另一组路由，和导入共用 `apps/server/src/codyncClient.ts` 里的 `CodyncCaller`，在此之上增加 `worker_capabilities`、`thread_launch` 和 `thread_wait`。仍然不调用 `thread_send`、`thread_steer`、`thread_interrupt`、`routine_run`、`workflow_run`。令牌规则与第 21 节相同。审批级别沿用本机 MCP：`ask`、`auto`、`allow`。不能高于 `worker_capabilities` 里这个 Bot 和调用方里更严的那一档。
+
+### 24.1 和已有章节的关系
+
+第 21 节是导入，第 22 节是交接单，第 23 节是项目任务准备。这一节不改写它们。
+
+| 依赖 | 现状 | 派单怎么用 |
+| --- | --- | --- |
+| 项目任务准备 | 第 23 节，文件 `task-prep.json` | 已有草稿时直接拿来派。还没有草稿时，页面用契约样例「北窗纸样」，并说明可以先去项目任务准备保存。 |
+| 多 Agent 交接单 | 第 22 节，文件 `agent-handoffs.json` | 派单过程里的实现和评审任务引用记在 `dispatch-runs.json`，不改写交接单文件。 |
+| 任务结论导入 | 第 21 节 | 共用 `CodyncCaller`。左侧导航「任务」保留。 |
+
+样例草稿里有两条当前事实和一条标成「历史背景」的旧事实。任务说明只带这三条。
+
+### 24.2 派单和跟踪
+
+`worker_capabilities` 给出当前授权的 Bot、目录和权限。用户确认草稿后调用 `thread_launch`。同一次派单先生成并落盘 `clientRequestId`（UUID），再发请求。超时（传输超时，不是 MCP 已经返回的错误）保持这条派单为「正在派单」，再次派单沿用同一个 id。Codync 若返回 `replayed: true`，用它带回的 `taskId`，不另建任务。明确拒绝则记为失败，id 仍不换。
+
+`thread_wait` 在这条集成里传 `timeoutSecs: 0`，由页面反复刷新，避免一次 HTTP 卡住。状态对照：
+
+| Codync `status` | 页面 |
+| --- | --- |
+| `waiting` | 排队 |
+| `working` | 执行 |
+| `needsYou` | 等待你审批 |
+| `done` | 完成 |
+| `failed` | 失败 |
+| `stopped` | 已停止 |
+
+出现 `needsYou`，或 `needsYou` 列表非空时，提示「请到 Codync 里处理这次审批。本控制台不能代你点批准。」样例里再刷新一次会继续往后走，并写明这不是真的在等 Codync。真实任务会停在这里，直到人在 Codync 里处理完。
+
+完成后调用 `thread_read`（`view: "summary"`）。结论优先用 `thread.result`，否则用 `lastReply`。评审任务把结论写进交接的评审一侧。评审失败时保留实现任务的引用和结论，并记下失败说明。
+
+重启后派单记录还在。跟踪用已保存的 `botId` 和 `taskId` 再调 `thread_wait`。样例模式把模拟线程写在 `codync-sample-threads.json`，所以控制台重启后样例也能接着等。这不是本机 Codync。实时模式不写这个文件；线程还在 Codync 里，控制台只靠保存的编号再去等。
+
+### 24.3 回写和检索
+
+采纳时填写最终决策、理由和适用范围。`groupId` 用草稿冻结的分组，不用设置页当前分组。`sourceDescription` 的人读部分是「多 Agent 交接单 · Bot · 任务」，`submission:<uuid>` 仍由 `stampSourceDescription` 放在开头。成功后用现有回执核对。
+
+然后用第 17 节的检索测试记一条预期，查询词是「派单回写」，只重跑这一条用例，不把其他用例一起重跑。样例内存里这条事实应命中。实时模式如果抽取还没完成，结果可以是未命中或请求失败，不能改成命中。
+
+同一份交接再提交一次时不再调用 `add_memory`。
+
+### 24.4 页面和数据
+
+左侧导航在「写入」之后增加「派单」，渲染 `apps/web/src/dispatch/DispatchPage.tsx`。样式在 `dispatch.css`。不改 `GraphPage`、`QueryPage`、`WritePage` 和 `styles.css`。时间用 `Asia/Shanghai`，标注「北京时间」。
+
+`dispatch-runs.json` 与 `settings.json` 同一数据目录。临时文件再改名，模式 `0o600`。解析只保留声明过的字段。响应先走 `stripSensitive`。像密钥的决策会拒绝保存。
+
+实时模式连不上 Codync 时，已保存的派单仍可列出；真正调用工具返回 503，正文是「Codync 未连接」，不会改用样例装成已连接。
+
+### 24.5 样例里怎么看
+
+不要连接 `127.0.0.1:8765`，也不要声称连过本机 Codync。
+
+1. 状态页把模式改成「样例」并保存。
+2. 打开「派单」。应看到契约样例「北窗纸样」，以及纸样 Cursor、墨线 Codex 两个 Bot。页面写明这是样例。还没有任务草稿时，会说明可以先去项目任务准备保存。
+3. 确认并派单。点「刷新跟踪」，依次看到排队、执行、等待你审批、完成。审批时出现去 Codync 处理的提示。完成后交接里有实现任务编号和结论「冬季样衣应放在最上层，标签写着「冬」。」
+4. 评审 Bot 选墨线 Codex，发起评审，再刷新到完成。交接同时留着实现和评审两个任务。
+5. 填最终决策、理由、适用范围，确认入库。回执应变为已找到对应片段，分组是 `dispatch-north`，检索为命中。来源说明以 `submission:` 开头。
+6. 停掉进程再打开，同一条派单还在，可以继续刷新跟踪。
+
+勾选「样例里把这次评审模拟成失败」时，评审变为失败，实现任务的引用还在。
+
+### 24.6 留到本机再复验
+
+云端虚拟机没有真实 Codync，也没有 `127.0.0.1:8765` 上的 Graphiti。下面这段不要在云端勾成已通过。
+
+在 Mac 上准备好本机 Graphiti（`127.0.0.1:8765`）和 Codync 主机。给这个控制台发一个只含 `thread` 范围、至少 `ask` 的 MCP 令牌，放在 `CODYNC_MCP_TOKEN`。默认用 `codync-host mcp` 的 stdio；要改命令用 `CODYNC_MCP_ARGV` 的 JSON 数组，不要把令牌写进参数。若用 `CODYNC_MCP_URL`，地址必须是回环。控制台保持实时模式。
+
+1. 用项目任务准备（或届时已经落地的草稿）确认一条真实任务，派给 Cursor Bot，目录用 `worker_capabilities` 里授权的那个。
+2. 在 Cursor 里做完。若中途出现审批，到 Codync 里处理，再回到派单页刷新，直到完成。`thread_read` 的结论应出现在交接的实现一侧。
+3. 换 Codex Bot 发起评审，同样跟踪到完成。交接里同时有两个任务编号。
+4. 采纳决定，确认入库。用现有回执核对，直到状态不再是「暂未确认」。抽取需要时间，未完成前检索可以是未命中。
+5. 新开一个查询会话，用「派单回写」或这条决策里的原话，在原来的分组里检索。第 17 节的检索测试应把这条事实标为命中。
+

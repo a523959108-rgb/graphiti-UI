@@ -14,9 +14,10 @@ import type { TimelineBundle } from "./timeline/handoff";
 import { TimelinePage } from "./timeline/TimelinePage";
 import { SourceAliasPage } from "./settings/SourceAliasPage";
 import { StatusPage } from "./pages/StatusPage";
+import { DispatchPage } from "./dispatch/DispatchPage";
 import { WritePage } from "./pages/WritePage";
 
-type Page = "status" | "query" | "retrieval" | "activity" | "codync" | "write" | "logs" | "graph" | "review" | "timeline" | "settings";
+type Page = "status" | "query" | "retrieval" | "activity" | "codync" | "write" | "dispatch" | "logs" | "graph" | "review" | "timeline" | "settings";
 
 const PAGES: { id: Page; label: string }[] = [
   { id: "status", label: "状态" },
@@ -25,6 +26,7 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "activity", label: "活动" },
   { id: "codync", label: "任务" },
   { id: "write", label: "写入" },
+  { id: "dispatch", label: "派单" },
   { id: "logs", label: "日志" },
   { id: "graph", label: "图谱" },
   { id: "review", label: "待核对" },
@@ -141,6 +143,7 @@ export function App() {
           {page === "write" ? (
             <WritePage settings={settings} liveConnected={Boolean(liveUp)} onOpenGraph={openGraph} />
           ) : null}
+          {page === "dispatch" ? <DispatchPage /> : null}
           {page === "logs" ? <LogsPage /> : null}
           {page === "graph" ? (
             <GraphPage settings={settings} intent={graphIntent} onOpenReview={openReview} onOpenTimeline={openTimeline} />
@@ -246,6 +249,15 @@ function NavIcon({ id }: { id: Page }) {
       <svg {...props}>
         <circle cx="10" cy="10" r="2.3" />
         <path d="M10 3.1v1.7M10 15.2v1.7M3.1 10h1.7M15.2 10h1.7M5.1 5.1l1.2 1.2M13.7 13.7l1.2 1.2M14.9 5.1l-1.2 1.2M6.3 13.7l-1.2 1.2" />
+      </svg>
+    );
+  }
+  if (id === "dispatch") {
+    return (
+      <svg {...props}>
+        <path d="M4 10h8" />
+        <path d="M10 6.5 14.5 10 10 13.5" />
+        <circle cx="15.2" cy="10" r="1.2" />
       </svg>
     );
   }

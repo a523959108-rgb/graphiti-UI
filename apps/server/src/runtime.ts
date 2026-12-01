@@ -1,10 +1,11 @@
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { SampleMemory, redact } from "@graphiti-ui/domain";
+import { SampleMemory, redact, taskPrepDraftToSnapshot } from "@graphiti-ui/domain";
 import { createApp } from "./app.js";
-import { CodyncCaller } from "./codyncClient.js";
+import { bindDispatchSample, CodyncCaller } from "./codyncClient.js";
 import { CodyncStore } from "./codyncStore.js";
 import { HandoffStore } from "./handoffStore.js";
+import { DispatchStore, loadSampleThreads, saveSampleThreads } from "./dispatchStore.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
 import { TaskPrepStore } from "./taskPrepStore.js";
 import { ReceiptStore } from "./receiptStore.js";
@@ -45,13 +46,19 @@ export async function createRuntime(dataFile?: string | null) {
   await sourceAliases.load();
   const memoryReviews = new MemoryReviewStore(file ? path.join(path.dirname(file), "memory-reviews.json") : null);
   await memoryReviews.load();
-  const codyncImports = new CodyncStore(file ? path.join(path.dirname(file), "codync-imports.json") : null);
+  const dataDir = file ? path.dirname(file) : null;
+  const codyncImports = new CodyncStore(dataDir ? path.join(dataDir, "codync-imports.json") : null);
   await codyncImports.load();
-  const handoffs = new HandoffStore(file ? path.join(path.dirname(file), "agent-handoffs.json") : null);
-  await handoffs.load();
   const now = () => new Date();
-  const taskPrep = new TaskPrepStore(file ? path.join(path.dirname(file), "task-prep.json") : null, now);
+  const handoffs = new HandoffStore(dataDir ? path.join(dataDir, "agent-handoffs.json") : null);
+  await handoffs.load();
+  const taskPrep = new TaskPrepStore(dataDir ? path.join(dataDir, "task-prep.json") : null, now);
   await taskPrep.load();
+  const dispatch = new DispatchStore(dataDir ? path.join(dataDir, "dispatch-runs.json") : null, now);
+  await dispatch.load();
+  const sampleThreads = dataDir ? path.join(dataDir, "codync-sample-threads.json") : null;
+  const sampleBoard = await loadSampleThreads(sampleThreads);
+  bindDispatchSample(sampleBoard, () => saveSampleThreads(sampleThreads, sampleBoard));
   const logs = new LogBuffer();
   const mcp = new McpClient(fetchTransport(fetch), () => settings.current.mcpUrl);
   const app = createApp({
@@ -70,6 +77,12 @@ export async function createRuntime(dataFile?: string | null) {
     codyncImports,
     handoffs,
     taskPrep,
+    dispatch,
+    codyncFor: () => codyncCaller(settings),
+    readTaskDrafts: async () => {
+      const drafts = taskPrep.book.listDrafts().map(taskPrepDraftToSnapshot);
+      return drafts.length > 0 ? { drafts, gap: null } : { drafts: null, gap: null };
+    },
     now,
     readLogFile: readLogTail,
     staticRoot: existingDirectory(process.env.GRAPHITI_UI_STATIC),
@@ -94,6 +107,15 @@ function codyncCaller(settings: SettingsStore): CodyncCaller {
     },
     read(botId: string, taskId: string) {
       return current().read(botId, taskId);
+    },
+    capabilities() {
+      return current().capabilities();
+    },
+    launch(args: Record<string, unknown>) {
+      return current().launch(args);
+    },
+    wait(botId: string, taskId: string, timeoutSecs?: number) {
+      return current().wait(botId, taskId, timeoutSecs);
     },
   };
 }
