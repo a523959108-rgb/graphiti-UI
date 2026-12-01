@@ -42,8 +42,8 @@ describe("待核对样例", () => {
     const seed = createSampleSeed(NOW);
     const groups = groupsFrom(seed.facts);
     const conflicts = groups.filter((group) => group.kind === "conflict");
-    expect(conflicts).toHaveLength(1);
-    const conflict = conflicts[0]!;
+    const conflict = conflicts.find((group) => group.factUuids.includes(SAMPLE_REVIEW_CONFLICT[0]));
+    if (!conflict) throw new Error("待核对样例的冲突组不在");
     expect(conflict.groupId).toBe("main");
     expect(conflict.factUuids).toEqual([...SAMPLE_REVIEW_CONFLICT].sort());
     expect(conflict.factUuids).not.toEqual(expect.arrayContaining([...SAMPLE_REVIEW_SEPARATE]));
@@ -180,7 +180,9 @@ describe("待核对样例", () => {
 describe("已核对标记", () => {
   it("只认同一分组下完全相同的事实 UUID 集合", () => {
     const groups = groupsFrom(createSampleSeed(NOW).facts);
-    const conflict = groups.find((group) => group.kind === "conflict")!;
+    const conflict = groups.find(
+      (group) => group.kind === "conflict" && group.factUuids.includes(SAMPLE_REVIEW_CONFLICT[0]),
+    )!;
     const duplicate = groups.find((group) => group.kind === "duplicate")!;
     const book = new MemoryReviewBook(() => NOW);
     const marked = book.mark({ groupId: " main ", factUuids: [...conflict.factUuids].reverse(), apiKey: SECRET, token: SECRET });
@@ -188,11 +190,12 @@ describe("已核对标记", () => {
     expect(JSON.stringify(marked)).not.toContain(SECRET);
     const split = splitReviewedGroups(groups, book.list());
     expect(split.reviewed.map((group) => group.id)).toEqual([conflict.id]);
-    expect(split.pending.map((group) => group.id)).toEqual([duplicate.id]);
+    expect(split.pending.map((group) => group.id)).toEqual(groups.filter((group) => group.id !== conflict.id).map((group) => group.id));
+    expect(split.pending.map((group) => group.id)).toContain(duplicate.id);
 
     book.unmark({ groupId: "main", factUuids: conflict.factUuids });
     expect(splitReviewedGroups(groups, book.list()).reviewed).toEqual([]);
-    expect(splitReviewedGroups(groups, book.list()).pending).toHaveLength(2);
+    expect(splitReviewedGroups(groups, book.list()).pending).toHaveLength(groups.length);
 
     book.mark({ groupId: "main", factUuids: conflict.factUuids });
     const widened = groupsFrom([

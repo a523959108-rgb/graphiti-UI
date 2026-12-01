@@ -1,0 +1,135 @@
+.handoff-page {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.handoff-origin {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+}
+
+.handoff-origin-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.handoff-citations {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.handoff-citations li {
+  display: grid;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.handoff-kicker {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.handoff-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.handoff-side {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.handoff-side h3 {
+  font-family: var(--serif);
+}
+
+.handoff-question {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.handoff-question h4 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.handoff-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.handoff-page .is-on {
+  background: var(--green-soft);
+  border: 1px solid var(--green-border);
+  color: var(--green);
+}
+
+.handoff-evidence,
+.handoff-preview {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.handoff-preview {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-recessed);
+  border: 1px solid var(--line);
+}
+
+.handoff-party {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
+.handoff-saved {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 中文在 flex 里可以被压成一字一行。回执标题和状态保持可读宽度。 */
+.handoff-page .split {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.handoff-page .split > h3 {
+  flex: 1 1 12rem;
+  min-width: 8rem;
+}
+
+.handoff-page .split > .pill,
+.handoff-page .pill {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.handoff-page .split > .hint {
+  flex: 1 1 16rem;
+  min-width: 12rem;
+}

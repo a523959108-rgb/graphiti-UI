@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import {
+  applyCitationUpdates,
   buildActivityFeed,
   buildEpisodeQuery,
   buildNodeQuery,
@@ -7,6 +8,8 @@ import {
   McpCallError,
   normalizeEpisodeUuids,
   normalizeGroupId,
+  parseCitationSnapshots,
+  parseCitationUpdate,
   parseGraphFocus,
   redact,
   temporalPhase,
@@ -15,13 +18,16 @@ import {
   textCarriesSubmission,
   ToolDeniedError,
   assertAllowedTool,
+  type IntegrationProbe,
   type ListenerInfo,
   type MemoryEpisode,
   type MemoryFact,
   type MemoryNode,
+  type TaskDraftSnapshot,
 } from "@graphiti-ui/domain";
 import type { SampleMemory } from "@graphiti-ui/domain";
 import { loadActivity, loadActivityTrace } from "./activityRequest.js";
+import { loadCitationReport } from "./citationRequest.js";
 import type { CodyncCaller } from "./codyncClient.js";
 import { attachCodyncMarks } from "./codyncProvenance.js";
 import { mountCodyncRoutes } from "./codyncRoutes.js";
@@ -29,15 +35,22 @@ import type { CodyncStore } from "./codyncStore.js";
 import { collectStatus } from "./collectStatus.js";
 import { loadSubgraph, traceEpisodes } from "./graphRequest.js";
 import { queryFacts } from "./factQuery.js";
+import { mountHandoffRoutes } from "./handoffRoutes.js";
+import { HandoffStore } from "./handoffStore.js";
 import { mountReceiptRoutes, submitMemory } from "./memoryReceipt.js";
 import type { LogBuffer } from "./logBuffer.js";
 import { ReceiptStore } from "./receiptStore.js";
 import { mountMemoryReviewRoutes } from "./memoryReviewRoutes.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
+import { mountDispatchRoutes } from "./dispatchRoutes.js";
+import type { DispatchStore } from "./dispatchStore.js";
+import { mountTaskPrepRoutes } from "./taskPrepRoutes.js";
+import { TaskPrepStore } from "./taskPrepStore.js";
 import { mountRetrievalRoutes } from "./retrievalRoutes.js";
 import { RetrievalStore } from "./retrievalStore.js";
 import { mountSourceAliasRoutes } from "./sourceAliasRoutes.js";
 import { SourceAliasStore } from "./sourceAliasStore.js";
+import { mountIntegrationRoutes } from "./integrationRoutes.js";
 import type { McpClient } from "./mcpClient.js";
 import type { ProcessControl } from "./processControl.js";
 import { mountStatic } from "./static.js";
@@ -52,12 +65,20 @@ export interface AppDeps {
   processes: ProcessControl;
   sample: SampleMemory;
   receipts?: ReceiptStore;
+  handoffs?: HandoffStore;
   retrievalTests?: RetrievalStore;
   sourceAliases?: SourceAliasStore;
   memoryReviews?: MemoryReviewStore;
   /** 两者都传入时才挂上 Codync 路由。验收测试会自己再 mount 一次。 */
   codync?: CodyncCaller;
   codyncImports?: CodyncStore;
+  taskPrep?: TaskPrepStore;
+  dispatch?: DispatchStore;
+  /** 和导入页同一个 CodyncCaller。样例或实时由调用方按当前模式选择。 */
+  codyncFor?: (mode: "sample" | "live") => CodyncCaller;
+  readTaskDrafts?: () => Promise<{ drafts: TaskDraftSnapshot[] | null; gap: string | null }>;
+  /** 未传入时，本机诊断返回「尚未接线」。样例诊断不使用它。 */
+  integrationProbe?: IntegrationProbe | null;
   now: () => Date;
   readLogFile: (filePath: string) => Promise<string>;
   staticRoot?: string | null;
@@ -87,9 +108,11 @@ function textField(body: Record<string, unknown>, key: string): string {
 
 export function createApp(deps: AppDeps): Hono {
   const receipts = deps.receipts ?? new ReceiptStore(null, deps.now);
+  const handoffs = deps.handoffs ?? new HandoffStore(null, deps.now);
   const retrievalTests = deps.retrievalTests ?? new RetrievalStore(null, deps.now);
   const sourceAliases = deps.sourceAliases ?? new SourceAliasStore(null);
   const memoryReviews = deps.memoryReviews ?? new MemoryReviewStore(null, deps.now);
+  const taskPrep = deps.taskPrep ?? new TaskPrepStore(null, deps.now);
   const memoryDeps = { ...deps, receipts };
   const app = new Hono();
 
@@ -272,6 +295,7 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   mountReceiptRoutes(app, memoryDeps);
+  mountHandoffRoutes(app, { ...memoryDeps, handoffs, dispatch: deps.dispatch });
   mountSourceAliasRoutes(app, {
     settings: deps.settings,
     logs: deps.logs,
@@ -299,6 +323,52 @@ export function createApp(deps: AppDeps): Hono {
       codyncImports: deps.codyncImports,
     });
   }
+
+  app.post("/api/task-citations/check", async (c) => {
+    const body = await readObject(c);
+    const citations = parseCitationSnapshots(body.citations);
+    const report = await loadCitationReport({
+      mode: deps.settings.current.mode,
+      sample: deps.sample,
+      callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
+      snapshots: citations,
+      now: deps.now(),
+    });
+    deps.logs.push("引用检查", true, `${report.items.length} 条，无法核实 ${report.summary.unverifiable} 条`);
+    return c.json(stripSensitive({ mode: deps.settings.current.mode, ...report }));
+  });
+
+  app.post("/api/task-citations/apply", async (c) => {
+    const body = await readObject(c);
+    const citations = parseCitationSnapshots(body.citations);
+    const update = parseCitationUpdate(body.update);
+    const report = await loadCitationReport({
+      mode: deps.settings.current.mode,
+      sample: deps.sample,
+      callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
+      snapshots: citations,
+      now: deps.now(),
+    });
+    const applied = applyCitationUpdates(citations, report, update);
+    deps.logs.push("引用检查", true, `更新 ${applied.updated.length} 条，保留 ${applied.kept.length} 条`);
+    return c.json(stripSensitive({ mode: deps.settings.current.mode, report, ...applied }));
+  });
+
+  mountTaskPrepRoutes(app, { logs: deps.logs, taskPrep });
+  if (deps.dispatch && deps.codyncFor && deps.readTaskDrafts) {
+    mountDispatchRoutes(app, {
+      ...memoryDeps,
+      dispatch: deps.dispatch,
+      codyncFor: deps.codyncFor,
+      readTaskDrafts: deps.readTaskDrafts,
+      retrievalTests,
+    });
+  }
+  mountIntegrationRoutes(app, {
+    logs: deps.logs,
+    probe: deps.integrationProbe ?? null,
+    now: deps.now,
+  });
 
   app.get("/api/logs", async (c) => {
     const filePath = deps.settings.current.logFilePath;

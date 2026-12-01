@@ -3,10 +3,13 @@ import path from "node:path";
 import {
   RetrievalBook,
   SettingsError,
+  acceptanceSampleCases,
   parseRetrievalCases,
   presentRetrievalCase,
   type ExpectFactInput,
   type RetrievalCase,
+  type RetrievalReturnedFact,
+  type SaveRetrievalCaseInput,
 } from "@graphiti-ui/domain";
 
 export class RetrievalStore {
@@ -39,10 +42,29 @@ export class RetrievalStore {
     return presentRetrievalCase(saved);
   }
 
+  async createCase(input: SaveRetrievalCaseInput): Promise<RetrievalCase> {
+    const saved = this.book.createCase(input);
+    await this.persist();
+    return presentRetrievalCase(saved);
+  }
+
   async setTopK(caseId: string, topK: number): Promise<RetrievalCase> {
     const saved = this.book.setTopK(caseId, topK);
     await this.persist();
     return presentRetrievalCase(saved);
+  }
+
+  async setCheckedAt(caseId: string, checkedAt: string | null): Promise<RetrievalCase> {
+    const saved = this.book.setCheckedAt(caseId, checkedAt);
+    await this.persist();
+    return presentRetrievalCase(saved);
+  }
+
+  /** 放入三套样例。同一编号会覆盖并清掉运行结果，其它用例保留。 */
+  async installSamples(): Promise<RetrievalCase[]> {
+    for (const draft of acceptanceSampleCases()) this.book.replaceCase(draft);
+    await this.persist();
+    return this.book.list().map((item) => presentRetrievalCase(item));
   }
 
   async cancel(caseId: string, uuid: string): Promise<RetrievalCase | null> {
@@ -57,7 +79,7 @@ export class RetrievalStore {
     return removed;
   }
 
-  async succeed(caseId: string, returned: Array<{ uuid?: string }>): Promise<RetrievalCase> {
+  async succeed(caseId: string, returned: RetrievalReturnedFact[]): Promise<RetrievalCase> {
     const saved = this.book.applySuccess(caseId, returned);
     await this.persist();
     return presentRetrievalCase(saved);
