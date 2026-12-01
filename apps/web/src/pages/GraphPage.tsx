@@ -4,6 +4,7 @@ import {
   asOfCutoff,
   filterSubgraphAsOf,
   mergeSubgraphs,
+  phaseOfLink,
   reviewFactFromLink,
   selectEntityTimelineFacts,
   type GraphFocus,
@@ -11,6 +12,7 @@ import {
   type GraphNode,
   type MemoryEpisode,
   type MemoryFact,
+  type SavedQuery,
   type Settings,
   type Subgraph,
   type TemporalPhase,
@@ -20,13 +22,28 @@ import { formatBeijing } from "../format";
 import { GraphCanvas, type CanvasLink, type FocusTarget } from "../graph/GraphCanvas";
 import { colorFor, primaryLabel } from "../graph/colors";
 import type { GraphIntent } from "../intent";
-import { AsOfDateControl, CopyEvidenceButton, EMPTY_AS_OF, type AsOfSelection } from "../p2";
+import { AsOfDateControl, CopyEvidenceButton, EMPTY_AS_OF, SavedQueryList, type AsOfSelection } from "../p2";
+import {
+  describeHiddenTarget,
+  evidenceEpisodes,
+  planSavedReplay,
+  projectSubgraph,
+  withPhase,
+  type HiddenTarget,
+} from "../p2/viewState";
 import { CorrectionForm, CorrectionLaunchButton } from "../receipts";
 import type { ReviewHandoff } from "../review/handoff";
 import type { TimelineHandoff } from "../timeline/handoff";
 import { classifyDrawnLink, getTemporalState, TEMPORAL_STATE_LABEL } from "../temporal";
 
 type Selection = { kind: "node" | "link" | "episode"; id: string };
+
+interface LoadedGraphRequest {
+  query: string;
+  groupId: string;
+  limit: number;
+  centerNodeUuid: string;
+}
 
 interface GraphFocusResponse {
   kind: GraphFocus["kind"];
@@ -80,9 +97,11 @@ export function GraphPage({
   const [tracedEpisodes, setTracedEpisodes] = useState<Record<string, MemoryEpisode>>({});
   const [traceNote, setTraceNote] = useState<string | null>(null);
   const [view, setView] = useState<"2d" | "3d">("2d");
-  const [showInactive, setShowInactive] = useState(false);
+  const [showInactive, setShowInactive] = useState(intent?.showInactive ?? false);
   const [asOf, setAsOf] = useState<AsOfSelection>(intent?.asOf ?? EMPTY_AS_OF);
-  const [graphTool, setGraphTool] = useState<"none" | "asof" | "evidence">("none");
+  const [loaded, setLoaded] = useState<LoadedGraphRequest | null>(null);
+  const [hideIntentNonce, setHideIntentNonce] = useState<number | null>(null);
+  const [graphTool, setGraphTool] = useState<"none" | "asof" | "evidence" | "saved">("none");
   const [disabled, setDisabled] = useState<string[]>([]);
   const [selected, setSelected] = useState<Selection | null>(null);
   const [history, setHistory] = useState<Selection[]>([]);
@@ -90,6 +109,7 @@ export function GraphPage({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const focusRef = useRef<(target: FocusTarget) => void>(() => undefined);
+  const pendingFocus = useRef<Selection | null>(null);
   const groupRef = useRef(groupId);
   const requestId = useRef(0);
   const highlightTimers = useRef<number[]>([]);
@@ -167,45 +187,59 @@ export function GraphPage({
     setQuery(nextQuery);
     groupRef.current = nextGroup;
     setGroupId(nextGroup);
-    setAsOf(intent?.asOf ?? EMPTY_AS_OF);
+    const incomingAsOf = intent?.asOf ?? EMPTY_AS_OF;
+    setAsOf(incomingAsOf);
+    setShowInactive(intent?.showInactive ?? false);
+    setDisabled(intent?.disabledLabels ?? []);
+    setHideIntentNonce(null);
     setBusy(true);
     setError(null);
     setStatusNote(null);
     setTraceNote(null);
     setHistory([]);
-    setDisabled([]);
 
     fetchGraph({
       query: nextQuery,
       groupId: nextGroup,
       focus: nextFocus,
       limit: intent?.limit ?? 30,
+      centerNodeUuid: intent?.centerNodeUuid ?? "",
     })
       .then((body) => {
         if (cancelled || requestId.current !== id) return;
         setSubgraph(body.subgraph);
+        setLoaded({
+          query: nextQuery,
+          groupId: nextGroup,
+          limit: intent?.limit ?? 30,
+          centerNodeUuid: intent?.centerNodeUuid ?? "",
+        });
         const notes: string[] = [];
         const extra = extractExtraNotice(body.notice);
         if (extra) notes.push(extra);
 
         const highlight = intent?.highlight ?? null;
+        const asOfActive = Boolean(incomingAsOf.asOfDate);
         if (intent?.kind === "episode" && highlight) {
           setSelected({ kind: "episode", id: highlight });
           void traceEpisodeIds([highlight], nextGroup);
           const relatedLink = body.subgraph.links.find((link) => link.episodes.includes(highlight));
           if (relatedLink) {
-            if (getTemporalState(relatedLink.validAt, relatedLink.invalidAt, new Date()) === "expired") {
+            if (!asOfActive && getTemporalState(relatedLink.validAt, relatedLink.invalidAt, new Date()) === "expired") {
               setShowInactive(true);
               notes.push("该片段关联的事实已失效，已自动打开「显示已失效边」。");
             }
             scheduleFocus(id, { kind: "link", id: relatedLink.id });
+          } else {
+            notes.push("这次加载的子图里没有挂到该片段的边。");
           }
         } else if (intent?.kind === "fact" && highlight) {
           const targetLink = body.subgraph.links.find((link) => link.id === highlight);
           if (targetLink) {
             if (
-              body.focus?.hiddenByDefault ||
-              getTemporalState(targetLink.validAt, targetLink.invalidAt, new Date()) === "expired"
+              !asOfActive &&
+              (body.focus?.hiddenByDefault ||
+                getTemporalState(targetLink.validAt, targetLink.invalidAt, new Date()) === "expired")
             ) {
               setShowInactive(true);
               notes.push("目标事实已失效，已自动打开「显示已失效边」并定位。");
@@ -213,11 +247,15 @@ export function GraphPage({
             setSelected({ kind: "link", id: highlight });
             if (targetLink.episodes.length > 0) void traceEpisodeIds(targetLink.episodes, nextGroup);
             scheduleFocus(id, { kind: "link", id: highlight });
+          } else {
+            notes.push("这次加载的子图里没有这条目标事实。");
           }
         } else if (intent?.kind === "node" && highlight) {
           if (body.subgraph.nodes.some((node) => node.id === highlight)) {
             setSelected({ kind: "node", id: highlight });
             scheduleFocus(id, { kind: "node", id: highlight });
+          } else {
+            notes.push("这次加载的子图里没有这个目标节点。");
           }
         } else {
           setSelected(null);
@@ -251,16 +289,6 @@ export function GraphPage({
     return map;
   }, [tracedEpisodes, subgraph?.episodes, intent?.episode]);
 
-  const asOfSubgraph = useMemo(() => {
-    if (!subgraph) return null;
-    if (!asOf.asOfDate) return subgraph;
-    try {
-      return filterSubgraphAsOf(subgraph, asOf.asOfDate, asOf.phases);
-    } catch {
-      return subgraph;
-    }
-  }, [subgraph, asOf.asOfDate, asOf.phases]);
-
   const referenceNow = useMemo(() => {
     if (!asOf.asOfDate) return new Date();
     try {
@@ -270,28 +298,48 @@ export function GraphPage({
     }
   }, [asOf.asOfDate]);
 
+  const loadedView = useMemo(() => {
+    if (!loaded) return null;
+    return {
+      query: loaded.query,
+      groupId: loaded.groupId,
+      limit: loaded.limit,
+      centerNodeUuid: loaded.centerNodeUuid,
+    };
+  }, [loaded]);
+
+  const datedSubgraph = useMemo(() => {
+    if (!subgraph || !loadedView) return subgraph;
+    return projectSubgraph(
+      subgraph,
+      { ...loadedView, view: { asOf, showInactive: true, disabledLabels: [] } },
+      filterSubgraphAsOf,
+    );
+  }, [asOf, loadedView, subgraph]);
+
+  const viewedSubgraph = useMemo(() => {
+    if (!subgraph || !loadedView) return subgraph;
+    return projectSubgraph(
+      subgraph,
+      { ...loadedView, view: { asOf, showInactive, disabledLabels: disabled } },
+      filterSubgraphAsOf,
+    );
+  }, [asOf, disabled, loadedView, showInactive, subgraph]);
+
   const labels = useMemo(() => {
-    const found = new Set((asOfSubgraph?.nodes ?? []).map((node) => primaryLabel(node.labels)));
+    const found = new Set((datedSubgraph?.nodes ?? []).map((node) => primaryLabel(node.labels)));
     return [...found].sort();
-  }, [asOfSubgraph]);
+  }, [datedSubgraph]);
 
   const visible = useMemo(() => {
-    const nodes = (asOfSubgraph?.nodes ?? []).filter((node) => !disabled.includes(primaryLabel(node.labels)));
-    const ids = new Set(nodes.map((node) => node.id));
-    const filteredLinks = (asOfSubgraph?.links ?? []).filter((link) => {
-      if (!ids.has(link.source) || !ids.has(link.target)) return false;
-      if (!asOf.asOfDate) {
-        const state = getTemporalState(link.validAt, link.invalidAt, referenceNow);
-        if (!showInactive && state === "expired") return false;
-      }
-      return true;
-    });
+    const nodes = viewedSubgraph?.nodes ?? [];
+    const filteredLinks = viewedSubgraph?.links ?? [];
     const canvasLinks: CanvasLink[] = filteredLinks.map((link) => ({
       ...link,
       lineStyle: classifyDrawnLink(link, filteredLinks, referenceNow).lineStyle,
     }));
     return { nodes, links: canvasLinks };
-  }, [asOfSubgraph, disabled, showInactive, asOf.asOfDate, referenceNow]);
+  }, [referenceNow, viewedSubgraph]);
 
   const drawnLinksById = useMemo(() => {
     const map = new Map<string, ReturnType<typeof classifyDrawnLink>>();
@@ -302,26 +350,53 @@ export function GraphPage({
   }, [visible.links, referenceNow]);
 
   const selectedNode =
-    selected?.kind === "node" ? asOfSubgraph?.nodes.find((node) => node.id === selected.id) ?? null : null;
+    selected?.kind === "node"
+      ? (datedSubgraph?.nodes.find((node) => node.id === selected.id) ??
+          subgraph?.nodes.find((node) => node.id === selected.id) ??
+          null)
+      : null;
   const selectedLink =
     selected?.kind === "link"
-      ? (asOfSubgraph?.links.find((link) => link.id === selected.id) ??
+      ? (datedSubgraph?.links.find((link) => link.id === selected.id) ??
           subgraph?.links.find((link) => link.id === selected.id) ??
           null)
       : null;
   const selectedEpisode = selected?.kind === "episode" ? episodeMap.get(selected.id) ?? null : null;
+  const hiddenTarget = useMemo(() => {
+    if (!subgraph || !viewedSubgraph || !selected) return null;
+    const kind = selected.kind === "link" ? "fact" : selected.kind;
+    return describeHiddenTarget({
+      kind,
+      highlight: selected.id,
+      raw: subgraph,
+      visible: viewedSubgraph,
+      asOfDate: asOf.asOfDate,
+    });
+  }, [asOf.asOfDate, selected, subgraph, viewedSubgraph]);
 
   const highlightedNodeIds = useMemo(() => {
     if (selected?.kind !== "episode") return undefined;
     const set = new Set<string>();
-    for (const link of asOfSubgraph?.links ?? []) {
+    for (const link of viewedSubgraph?.links ?? []) {
       if (link.episodes.includes(selected.id)) {
         set.add(link.source);
         set.add(link.target);
       }
     }
     return set;
-  }, [selected, asOfSubgraph?.links]);
+  }, [selected, viewedSubgraph?.links]);
+
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (!target || (target.kind !== "link" && target.kind !== "node")) return;
+    const shown =
+      target.kind === "link"
+        ? viewedSubgraph?.links.some((link) => link.id === target.id)
+        : viewedSubgraph?.nodes.some((node) => node.id === target.id);
+    if (!shown) return;
+    pendingFocus.current = null;
+    focusRef.current({ kind: target.kind, id: target.id });
+  }, [viewedSubgraph]);
 
   function selectWithHistory(next: Selection | null) {
     if (next && selected && (next.kind !== selected.kind || next.id !== selected.id)) {
@@ -360,9 +435,11 @@ export function GraphPage({
     setStatusNote(null);
     setTraceNote(null);
     try {
-      const body = await fetchGraph({ query: nextQuery, groupId: nextGroup });
+      const nextLimit = loaded?.limit ?? intent?.limit ?? 30;
+      const body = await fetchGraph({ query: nextQuery, groupId: nextGroup, limit: nextLimit });
       if (requestId.current !== id) return;
       setSubgraph(body.subgraph);
+      setLoaded({ query: nextQuery, groupId: nextGroup, limit: nextLimit, centerNodeUuid: "" });
       const extra = extractExtraNotice(body.notice);
       setStatusNote(extra || null);
       setSelected(null);
@@ -387,6 +464,12 @@ export function GraphPage({
       });
       if (requestId.current !== id) return;
       setSubgraph((current) => (current ? mergeSubgraphs(current, body.subgraph) : body.subgraph));
+      setLoaded({
+        query: node.name,
+        groupId: groupRef.current,
+        limit: loaded?.limit ?? intent?.limit ?? 30,
+        centerNodeUuid: node.id,
+      });
       setStatusNote(`已把以「${node.name}」为中心的检索并入当前子图。`);
     } catch (caught) {
       if (requestId.current !== id) return;
@@ -398,21 +481,27 @@ export function GraphPage({
 
   function focusQuery() {
     const needle = locate.trim().toLowerCase();
-    if (!needle || !asOfSubgraph) return;
-    const node = asOfSubgraph.nodes.find((item) => item.name.toLowerCase().includes(needle));
+    if (!needle || !subgraph) return;
+    const node =
+      datedSubgraph?.nodes.find((item) => item.name.toLowerCase().includes(needle)) ??
+      subgraph.nodes.find((item) => item.name.toLowerCase().includes(needle));
     if (node) {
+      if (!viewedSubgraph?.nodes.some((item) => item.id === node.id)) {
+        setDisabled((current) => current.filter((label) => label !== primaryLabel(node.labels)));
+        setStatusNote(`「${node.name}」被当前筛选隐藏，已打开对应节点类型。没有再次请求 MCP。`);
+        pendingFocus.current = { kind: "node", id: node.id };
+      }
       selectWithHistory({ kind: "node", id: node.id });
       return;
     }
-    const link = asOfSubgraph.links.find(
+    const link = subgraph.links.find(
       (item) => item.fact.toLowerCase().includes(needle) || item.name.toLowerCase().includes(needle),
     );
     if (link) {
-      if (getTemporalState(link.validAt, link.invalidAt, referenceNow) === "expired") {
-        setShowInactive(true);
-      }
-      selectWithHistory({ kind: "link", id: link.id });
+      openFactFromSidebar(link);
+      return;
     }
+    setStatusNote("当前已加载的子图里没有匹配的节点或边。");
   }
 
   function openNodeTimeline(node: GraphNode) {
@@ -429,13 +518,124 @@ export function GraphPage({
     });
   }
 
+  function revealHidden(hidden: HiddenTarget) {
+    const phase = hidden.phase;
+    if (phase) setAsOf((prev) => ({ ...prev, phases: withPhase(prev.phases, phase) }));
+    if (hidden.revealInactive) setShowInactive(true);
+    if (hidden.labels.length > 0) {
+      const labels = new Set(hidden.labels);
+      setDisabled((current) => current.filter((label) => !labels.has(label)));
+    }
+    if (selected && (selected.kind === "link" || selected.kind === "node")) pendingFocus.current = selected;
+    setStatusNote("已把目标放回当前筛选。没有再次请求 MCP。");
+  }
+
   function openFactFromSidebar(fact: GraphLink) {
-    if (getTemporalState(fact.validAt, fact.invalidAt, referenceNow) === "expired" && !showInactive) {
-      setShowInactive(true);
-      setStatusNote("目标事实已失效，已自动打开「显示已失效边」。");
+    const inView = viewedSubgraph?.links.some((link) => link.id === fact.id) ?? false;
+    if (!inView) {
+      if (asOf.asOfDate) {
+        try {
+          const phase = phaseOfLink(fact, asOfCutoff(asOf.asOfDate));
+          setAsOf((prev) => ({ ...prev, phases: withPhase(prev.phases, phase) }));
+          setStatusNote(`这条边被截至 ${asOf.asOfDate} 的筛选隐藏，已把「${AS_OF_LABEL[phase]}」加回当前结果并定位。没有再次请求 MCP。`);
+        } catch (caught) {
+          setStatusNote(caught instanceof Error ? caught.message : "无法按截至日期定位");
+        }
+      } else if (getTemporalState(fact.validAt, fact.invalidAt, referenceNow) === "expired") {
+        setShowInactive(true);
+        setStatusNote("目标事实已失效，已自动打开「显示已失效边」。");
+      }
+      const labels = new Set<string>();
+      for (const id of [fact.source, fact.target]) {
+        const node = subgraph?.nodes.find((item) => item.id === id);
+        if (node) labels.add(primaryLabel(node.labels));
+      }
+      if (labels.size > 0) setDisabled((current) => current.filter((label) => !labels.has(label)));
+      pendingFocus.current = { kind: "link", id: fact.id };
     }
     selectWithHistory({ kind: "link", id: fact.id });
   }
+
+  async function rerunSaved(saved: SavedQuery) {
+    let plan;
+    try {
+      plan = planSavedReplay(saved);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "无法重跑收藏");
+      return;
+    }
+    if (plan.saved.target !== "graph") {
+      setError("这条收藏属于查询页。请在查询页重跑。");
+      return;
+    }
+    const id = ++requestId.current;
+    const nextGroup = plan.request.groupId;
+    const nextQuery = plan.request.query;
+    const nextLimit = plan.request.limit;
+    const nextCenter = plan.request.centerNodeUuid;
+    const requestChanged =
+      !loaded ||
+      loaded.query !== nextQuery ||
+      loaded.groupId !== nextGroup ||
+      loaded.limit !== nextLimit ||
+      loaded.centerNodeUuid !== nextCenter;
+    groupRef.current = nextGroup;
+    setQuery(nextQuery);
+    setGroupId(nextGroup);
+    setAsOf(plan.view.asOf);
+    setShowInactive(plan.view.showInactive);
+    setDisabled(plan.view.disabledLabels);
+    setHideIntentNonce(intent?.nonce ?? null);
+    if (requestChanged) {
+      setSubgraph(null);
+      setLoaded(null);
+      setSelected(null);
+      setHistory([]);
+    }
+    setBusy(true);
+    setError(null);
+    setStatusNote(null);
+    setTraceNote(null);
+    try {
+      const body = await fetchGraph({
+        query: nextQuery,
+        groupId: nextGroup,
+        limit: nextLimit,
+        centerNodeUuid: nextCenter,
+      });
+      if (requestId.current !== id) return;
+      setSubgraph(body.subgraph);
+      setLoaded({
+        query: nextQuery,
+        groupId: nextGroup,
+        limit: nextLimit,
+        centerNodeUuid: nextCenter,
+      });
+      const viewed = projectSubgraph(
+        body.subgraph,
+        {
+          query: nextQuery,
+          groupId: nextGroup,
+          limit: nextLimit,
+          centerNodeUuid: nextCenter,
+          view: plan.view,
+        },
+        filterSubgraphAsOf,
+      );
+      setSelected(null);
+      setHistory([]);
+      setStatusNote(
+        `已按收藏重跑。日期和视图筛选只作用于这次加载的 ${body.subgraph.links.length} 条边，当前显示 ${viewed.links.length} 条。`,
+      );
+    } catch (caught: unknown) {
+      if (requestId.current !== id) return;
+      setError(caught instanceof Error ? caught.message : "图谱加载失败");
+    } finally {
+      if (requestId.current === id) setBusy(false);
+    }
+  }
+
+  const showIntent = Boolean(intent && hideIntentNonce !== intent.nonce);
 
   return (
     <section className="page graph-page">
@@ -445,7 +645,7 @@ export function GraphPage({
           <p className="graph-notice">{MANDATORY_NOTICE}</p>
           {statusNote ? <p className="graph-subnote">{statusNote}</p> : null}
         </div>
-        {intent ? (
+        {showIntent && intent ? (
           <div className="jump-context-pill" aria-label="跳转上下文">
             <span>
               跳转上下文：{intent.sourceTab ? TAB_LABEL[intent.sourceTab] : "查询"} · 分组{" "}
@@ -524,6 +724,8 @@ export function GraphPage({
               <input
                 type="checkbox"
                 checked={showInactive}
+                disabled={Boolean(asOf.asOfDate)}
+                title={asOf.asOfDate ? "选了截至日期后，以这一天的时间状态为准" : "显示已失效边"}
                 onChange={(event) => setShowInactive(event.target.checked)}
               />
               显示已失效边
@@ -534,6 +736,13 @@ export function GraphPage({
               onClick={() => setGraphTool((cur) => (cur === "asof" ? "none" : "asof"))}
             >
               {asOf.asOfDate ? `截至 ${asOf.asOfDate}` : "截至某日"}
+            </button>
+            <button
+              type="button"
+              className={graphTool === "saved" ? "btn btn-sm" : "btn btn-ghost btn-sm"}
+              onClick={() => setGraphTool((cur) => (cur === "saved" ? "none" : "saved"))}
+            >
+              收藏查询
             </button>
             <button
               type="button"
@@ -583,7 +792,7 @@ export function GraphPage({
             {subgraph
               ? `子图共 ${subgraph.nodes.length} 个节点 · ${subgraph.links.length} 条边（当前显示 ${visible.nodes.length} 节点 / ${visible.links.length} 边）`
               : "正在装配子图…"}
-            {asOf.asOfDate ? ` · 已按截至 ${asOf.asOfDate} 筛选` : ""}
+            {asOf.asOfDate ? ` · 已按截至 ${asOf.asOfDate}（北京时间该日结束）筛选，不会再请求 MCP` : ""}
           </span>
         </div>
       </div>
@@ -591,17 +800,47 @@ export function GraphPage({
       {graphTool === "asof" ? (
         <AsOfDateControl value={asOf} onChange={setAsOf} links={subgraph?.links} />
       ) : null}
+      {graphTool === "saved" ? (
+        <SavedQueryList
+          targets={["graph"]}
+          draft={{
+            target: "graph",
+            query: loaded ? loaded.query : query,
+            groupId: loaded ? loaded.groupId : groupId.trim() || settings?.groupId || "main",
+            limit: loaded?.limit ?? intent?.limit ?? 30,
+            centerNodeUuid: loaded?.centerNodeUuid || null,
+            filters: {
+              asOfDate: asOf.asOfDate,
+              phases: asOf.phases,
+              showInactive,
+              disabledLabels: disabled,
+            },
+          }}
+          onRerun={(saved) => void rerunSaved(saved)}
+        />
+      ) : null}
       {graphTool === "evidence" ? (
         <CopyEvidenceButton
           links={visible.links}
-          episodes={Array.from(episodeMap.values())}
+          episodes={evidenceEpisodes(
+            Array.from(episodeMap.values()),
+            visible.links.flatMap((link) => link.episodes),
+          )}
           asOfDate={asOf.asOfDate}
-          query={query}
-          groupId={groupId}
+          query={loaded?.query ?? ""}
+          groupId={loaded?.groupId ?? ""}
         />
       ) : null}
 
       {error ? <div className="banner banner-danger">{error}</div> : null}
+      {hiddenTarget ? (
+        <div className="banner banner-amber banner-action">
+          <p>{hiddenTarget.message}</p>
+          <button type="button" className="btn btn-sm" onClick={() => revealHidden(hiddenTarget)}>
+            显示并定位
+          </button>
+        </div>
+      ) : null}
 
       <div className="graph-layout">
         <GraphCanvas
@@ -627,7 +866,7 @@ export function GraphPage({
           {selectedNode ? (
             <NodeCard
               node={selectedNode}
-              links={asOfSubgraph?.links ?? []}
+              links={datedSubgraph?.links ?? subgraph?.links ?? []}
               episodeMap={episodeMap}
               referenceNow={referenceNow}
               isAsOf={Boolean(asOf.asOfDate)}
@@ -639,10 +878,13 @@ export function GraphPage({
           ) : selectedLink ? (
             <LinkCard
               link={selectedLink}
-              nodes={asOfSubgraph?.nodes ?? subgraph?.nodes ?? []}
+              nodes={subgraph?.nodes ?? []}
               episodeMap={episodeMap}
               traceNote={traceNote}
               isAsOf={Boolean(asOf.asOfDate)}
+              asOfDate={asOf.asOfDate}
+              query={loaded?.query ?? ""}
+              groupId={loaded?.groupId || selectedLink.groupId}
               drawnAnalysis={
                 drawnLinksById.get(selectedLink.id) ?? classifyDrawnLink(selectedLink, visible.links, referenceNow)
               }
@@ -654,8 +896,8 @@ export function GraphPage({
             <EpisodeCard
               episodeId={selected.id}
               episode={selectedEpisode}
-              nodes={asOfSubgraph?.nodes ?? subgraph?.nodes ?? []}
-              links={asOfSubgraph?.links ?? subgraph?.links ?? []}
+              nodes={subgraph?.nodes ?? []}
+              links={subgraph?.links ?? []}
               referenceNow={referenceNow}
               isAsOf={Boolean(asOf.asOfDate)}
               traceNote={traceNote}
@@ -819,6 +1061,9 @@ function LinkCard({
   episodeMap,
   traceNote,
   isAsOf,
+  asOfDate,
+  query,
+  groupId,
   drawnAnalysis,
   onOpenNode,
   onOpenLink,
@@ -829,6 +1074,9 @@ function LinkCard({
   episodeMap: Map<string, MemoryEpisode>;
   traceNote: string | null;
   isAsOf: boolean;
+  asOfDate: string | null;
+  query: string;
+  groupId: string;
   drawnAnalysis: {
     temporalState: TemporalPhase;
     replacement: GraphLink | null;
@@ -910,6 +1158,14 @@ function LinkCard({
       <div className="button-row">
         <CorrectionLaunchButton onLaunch={() => setCorrecting((cur) => !cur)} />
       </div>
+      <CopyEvidenceButton
+        variant="inline"
+        links={[link]}
+        episodes={evidenceEpisodes(Array.from(episodeMap.values()), link.episodes)}
+        asOfDate={asOfDate}
+        query={query}
+        groupId={link.groupId || groupId}
+      />
 
       {correcting ? (
         <CorrectionForm

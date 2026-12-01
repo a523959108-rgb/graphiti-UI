@@ -159,6 +159,7 @@ select:focus-visible,
 }
 
 .content { flex: 1; min-width: 0; }
+.page { min-width: 0; }
 
 .page-head { margin: 0 0 var(--space-4); }
 .page-head h2 {
@@ -362,7 +363,7 @@ textarea { resize: vertical; line-height: 1.55; }
 .query-field-limit { width: 96px; }
 .query-submit { display: flex; align-items: flex-end; }
 
-.toolbar { display: flex; gap: 8px; margin-bottom: 12px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .toolbar input { max-width: 220px; }
 .toolbar input:first-child { flex: 1; max-width: none; }
 
@@ -870,8 +871,13 @@ textarea { resize: vertical; line-height: 1.55; }
   .body { flex-direction: column; padding: var(--space-4); gap: var(--space-3); }
   .rail { width: auto; flex-direction: row; flex-wrap: wrap; }
   .grid-2, .query-bar { grid-template-columns: 1fr; }
-  .query-field-grow, .query-field-group, .query-field-limit, .query-submit { width: 100%; }
+  .query-field-grow, .query-field-group, .query-field-limit, .query-submit { width: 100%; flex-basis: 100%; }
   .query-submit .btn { width: 100%; }
+  .toolbar input,
+  .graph-toolbar .group-input,
+  .locate,
+  .locate input { max-width: none; width: 100%; flex: 1 1 100%; }
+  .graph-canvas { height: min(420px, 62vh); }
   .topbar { align-items: flex-start; flex-direction: column; padding: var(--space-4); }
   .form-grid, .span-2, .reference-time-row { grid-template-columns: 1fr; grid-column: auto; }
 }
