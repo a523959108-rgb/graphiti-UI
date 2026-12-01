@@ -14,6 +14,7 @@ import { fetchTransport, McpClient } from "./mcpClient.js";
 import type { LogBuffer } from "./logBuffer.js";
 import { resolveProjectMemoryEntry, type ProjectMemoryEntry } from "./projectMemoryEntry.js";
 import { runProjectMemoryProbe } from "./projectMemoryProbe.js";
+import { runProjectMemoryTrial } from "./projectMemoryTrial.js";
 import type { SettingsStore } from "./settingsStore.js";
 import type { TaskPrepStore } from "./taskPrepStore.js";
 
@@ -103,6 +104,24 @@ export function mountProjectMemoryRoutes(app: Hono, deps: ProjectMemoryRouteDeps
       }),
     );
   });
+
+  app.post("/api/project-memory/trial", async (c) => {
+    const view = await runProjectMemoryTrial({
+      projects: projectsOf(deps),
+      body: await readJson(c),
+      now: deps.now,
+      callToolFor: (mode) => callToolFor(deps, mode),
+    });
+    const ok = view.outcome === "success" || view.outcome === "zero" || view.outcome === "not-found" || view.outcome === "unreadable";
+    deps.logs.push("项目记忆", ok, `试用${trialStepLabel(view.step)}，${view.title}，分组 ${view.groupId}`);
+    return c.json(stripSensitive(view));
+  });
+}
+
+function trialStepLabel(step: "query" | "fact" | "trace"): string {
+  if (step === "query") return "搜索";
+  if (step === "fact") return "读取事实";
+  return "追踪来源";
 }
 
 function projectsOf(deps: ProjectMemoryRouteDeps): ProjectMemoryProjectRef[] {

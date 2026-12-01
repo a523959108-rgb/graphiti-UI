@@ -139,7 +139,7 @@ npx vite --config apps/web/vite.activity.config.ts
 
 Codync Bot 用的本机 MCP 连接器只读。启动配置绑定一个 Graphiti 分组，三个工具是按项目检索、按 UUID 取事实、按来源片段溯源。请求不能改分组，也不会在没写分组时回退到 `main`。返回事实、有效期、事实 UUID 和来源 UUID；正文不在可读窗口里时保留来源 UUID 和范围说明。
 
-设置页可以生成并复制 Codync Custom connector JSON，也可以对现有连接器做一次只读测试。入口和回环地址由服务器决定，请求不能带命令、路径、凭据或另一套地址。可粘贴的配置和验收命令在 [docs/project-memory-connector.md](docs/project-memory-connector.md)。样例验收：
+设置页可以生成并复制 Codync Custom connector JSON，对现有连接器做一次只读测试，也可以在同一页试用搜索事实、查看单条事实和追踪来源。试用的分组来自当前项目绑定，切换项目会清空上一组结果。入口和回环地址由服务器决定，请求不能带命令、路径、凭据或另一套地址。可粘贴的配置和验收命令在 [docs/project-memory-connector.md](docs/project-memory-connector.md)。样例验收：
 
 ```bash
 npm test

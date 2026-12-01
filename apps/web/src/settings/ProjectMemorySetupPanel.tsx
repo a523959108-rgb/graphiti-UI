@@ -8,6 +8,7 @@ import {
   projectMemoryTestRequest,
   type ProjectMemorySetupChoice,
 } from "./projectMemorySetupClient";
+import { ProjectMemoryTrialPanel } from "./ProjectMemoryTrialPanel";
 import "./project-memory-setup.css";
 
 interface SetupProject {
@@ -332,6 +333,7 @@ export function ProjectMemorySetupPanel() {
           </form>
         }
       />
+      <ProjectMemoryTrialPanel choice={choice} projects={projects} />
     </section>
   );
 }

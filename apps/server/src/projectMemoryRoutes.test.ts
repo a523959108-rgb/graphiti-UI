@@ -2,12 +2,19 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   McpCallError,
+  PROJECT_MEMORY_ARCHIVED_EPISODE,
+  PROJECT_MEMORY_BOUND_BODY,
+  PROJECT_MEMORY_BOUND_EPISODE,
   PROJECT_MEMORY_BOUND_FACT,
   PROJECT_MEMORY_BOUND_GROUP,
   PROJECT_MEMORY_BOUND_TEXT,
+  PROJECT_MEMORY_EMPTY_QUERY,
   PROJECT_MEMORY_ENTRY_FILE,
   PROJECT_MEMORY_EXPIRED_FACT,
+  PROJECT_MEMORY_EXPIRED_TEXT,
   PROJECT_MEMORY_NAME,
+  PROJECT_MEMORY_OTHER_BODY,
+  PROJECT_MEMORY_OTHER_EPISODE,
   PROJECT_MEMORY_OTHER_FACT,
   PROJECT_MEMORY_OTHER_GROUP,
   PROJECT_MEMORY_OTHER_TEXT,
@@ -300,3 +307,137 @@ describe("项目记忆连接器设置", () => {
     expect(JSON.stringify(betaBody)).not.toContain(PROJECT_MEMORY_BOUND_TEXT);
   });
 });
+
+describe("项目记忆只读试用", () => {
+  it("两个同名项目各自只读到自己的分组，失效事实仍返回", async () => {
+    const taskPrep = new TaskPrepStore(null, () => NOW);
+    const alpha = taskPrep.book.createProject({
+      name: PROJECT_MEMORY_NAME,
+      groupId: PROJECT_MEMORY_BOUND_GROUP,
+      codyncBot: "纸样",
+      workdir: "/tmp/alpha-secret",
+    });
+    const beta = taskPrep.book.createProject({
+      name: PROJECT_MEMORY_NAME,
+      groupId: PROJECT_MEMORY_OTHER_GROUP,
+      codyncBot: "墨线",
+      workdir: "/tmp/beta-secret",
+    });
+    let sampleCalls = 0;
+    const app = createApp(
+      deps({
+        taskPrep,
+        projectMemoryProbe: {
+          resolveEntry: () => ({ entryPoint: ENTRY, entryReady: true }),
+          callTool: async () => {
+            sampleCalls += 1;
+            throw new Error("样例模式不应调用 MCP");
+          },
+        },
+      }),
+    );
+
+    const rejected = await post(app, "/api/project-memory/trial", {
+      projectId: alpha.id,
+      groupId: PROJECT_MEMORY_OTHER_GROUP,
+      mode: "sample",
+      step: "query",
+      query: PROJECT_MEMORY_NAME,
+      command: "bash",
+    });
+    expect(rejected.status).toBe(400);
+    expect(sampleCalls).toBe(0);
+
+    const alphaQuery = await trial(app, { projectId: alpha.id, mode: "sample", step: "query", query: PROJECT_MEMORY_NAME });
+    expect(alphaQuery.outcome).toBe("success");
+    expect(alphaQuery.groupId).toBe(PROJECT_MEMORY_BOUND_GROUP);
+    expect(alphaQuery.projectName).toBe(PROJECT_MEMORY_NAME);
+    expect(alphaQuery.facts?.map((item) => item.uuid)).toEqual([PROJECT_MEMORY_BOUND_FACT, PROJECT_MEMORY_EXPIRED_FACT]);
+    expect(alphaQuery.facts?.find((item) => item.uuid === PROJECT_MEMORY_EXPIRED_FACT)?.temporalLabel).toBe("已失效");
+    expect(JSON.stringify(alphaQuery)).not.toContain(PROJECT_MEMORY_OTHER_TEXT);
+    expect(JSON.stringify(alphaQuery)).not.toContain("/tmp/alpha-secret");
+
+    const betaQuery = await trial(app, { projectId: beta.id, mode: "sample", step: "query", query: PROJECT_MEMORY_NAME });
+    expect(betaQuery.groupId).toBe(PROJECT_MEMORY_OTHER_GROUP);
+    expect(betaQuery.facts?.map((item) => item.uuid)).toEqual([PROJECT_MEMORY_OTHER_FACT]);
+    expect(JSON.stringify(betaQuery)).not.toContain(PROJECT_MEMORY_BOUND_TEXT);
+    expect(JSON.stringify(betaQuery)).not.toContain(PROJECT_MEMORY_EXPIRED_TEXT);
+    expect(sampleCalls).toBe(0);
+
+    const expired = await trial(app, { projectId: alpha.id, mode: "sample", step: "fact", uuid: PROJECT_MEMORY_EXPIRED_FACT });
+    expect(expired.outcome).toBe("success");
+    expect(expired.fact?.temporalLabel).toBe("已失效");
+    expect(expired.fact?.fact).toBe(PROJECT_MEMORY_EXPIRED_TEXT);
+
+    const foreignFact = await trial(app, { projectId: alpha.id, mode: "sample", step: "fact", uuid: PROJECT_MEMORY_OTHER_FACT });
+    expect(foreignFact.outcome).toBe("not-found");
+    expect(foreignFact.fact).toBeNull();
+    expect(JSON.stringify(foreignFact)).not.toContain(PROJECT_MEMORY_OTHER_TEXT);
+
+    const traced = await trial(app, {
+      projectId: alpha.id,
+      mode: "sample",
+      step: "trace",
+      uuids: [PROJECT_MEMORY_BOUND_EPISODE, PROJECT_MEMORY_ARCHIVED_EPISODE, PROJECT_MEMORY_OTHER_EPISODE],
+    });
+    expect(traced.outcome).toBe("success");
+    expect(traced.episodes?.map((item) => item.content)).toEqual([PROJECT_MEMORY_BOUND_BODY]);
+    expect(traced.missing?.map((item) => item.uuid)).toEqual([PROJECT_MEMORY_ARCHIVED_EPISODE, PROJECT_MEMORY_OTHER_EPISODE]);
+    expect(JSON.stringify(traced)).not.toContain(PROJECT_MEMORY_OTHER_BODY);
+
+    const unreadable = await trial(app, {
+      projectId: alpha.id,
+      mode: "sample",
+      step: "trace",
+      uuids: [PROJECT_MEMORY_ARCHIVED_EPISODE],
+    });
+    expect(unreadable.outcome).toBe("unreadable");
+    expect(unreadable.episodes).toEqual([]);
+    expect(unreadable.missing?.[0]?.uuid).toBe(PROJECT_MEMORY_ARCHIVED_EPISODE);
+    expect(unreadable.missing?.[0]?.rangeNote).toBeTruthy();
+
+    const empty = await trial(app, { projectId: alpha.id, mode: "sample", step: "query", query: PROJECT_MEMORY_EMPTY_QUERY });
+    expect(empty.outcome).toBe("zero");
+    expect(empty.facts).toEqual([]);
+  });
+
+  it("连接失败不是空结果，绑定分组上的串组正文也会被丢掉", async () => {
+    const calls: string[] = [];
+    const unavailable = appWith(true, async (name) => {
+      calls.push(name);
+      throw new McpCallError("fetch failed");
+    });
+    const down = await trial(unavailable, { groupId: PROJECT_MEMORY_BOUND_GROUP, mode: "live", step: "query", query: PROJECT_MEMORY_NAME });
+    expect(down.outcome).toBe("unavailable");
+    expect(down.title).toBe("Graphiti 服务不可用");
+    expect(down.detail).not.toContain("没有命中");
+    expect(down.facts).toEqual([]);
+
+    const leaked = appWith(true, async () => ({
+      facts: [
+        fact({ uuid: PROJECT_MEMORY_BOUND_FACT, fact: PROJECT_MEMORY_OTHER_TEXT, group_id: PROJECT_MEMORY_BOUND_GROUP }),
+      ],
+    }));
+    const hidden = await trial(leaked, { groupId: PROJECT_MEMORY_BOUND_GROUP, mode: "live", step: "query", query: PROJECT_MEMORY_NAME });
+    expect(hidden.outcome).toBe("error");
+    expect(hidden.title).toBe("出现了其他分组的内容");
+    expect(JSON.stringify(hidden)).not.toContain(PROJECT_MEMORY_OTHER_TEXT);
+    expect(calls).toEqual(["search_memory_facts"]);
+  });
+});
+
+async function trial(app: ReturnType<typeof createApp>, body: unknown) {
+  const response = await post(app, "/api/project-memory/trial", body);
+  expect(response.status).toBe(200);
+  return (await response.json()) as {
+    outcome: string;
+    title: string;
+    detail: string;
+    groupId: string;
+    projectName: string | null;
+    fact: { fact?: string; temporalLabel?: string } | null;
+    facts?: Array<{ uuid: string; temporalLabel: string }>;
+    episodes?: Array<{ content: string }>;
+    missing?: Array<{ uuid: string; rangeNote: string }>;
+  };
+}
