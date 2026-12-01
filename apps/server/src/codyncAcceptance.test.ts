@@ -3,15 +3,22 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  CODYNC_SAMPLE_INK_COMPLETED_MS,
   CODYNC_SAMPLE_PAPER_COMPLETED_AT,
+  CODYNC_SAMPLE_PAPER_STARTED_MS,
   CODYNC_SAMPLE_TASKS,
   CODYNC_SAMPLE_THREAD_LIST,
   CODYNC_SAMPLE_THREAD_READ,
   SampleMemory,
+  UNKNOWN_SOURCE_ID,
+  buildActivityFeed,
   codyncMarkForSource,
   codyncReadKey,
   isSubmissionId,
+  resolveSourceWithAliases,
+  sourceAliasId,
   type CodyncImportRecord,
+  type SourceAlias,
 } from "@graphiti-ui/domain";
 import { createApp, type AppDeps } from "./app.js";
 import { LogBuffer } from "./logBuffer.js";
@@ -40,6 +47,10 @@ interface CodyncScript {
   listError: Error | null;
   readError: Error | null;
   calls: string[];
+  /** 本测试追加的原始 thread_list。为空时用共用样例。 */
+  listPayload: unknown;
+  /** 本测试追加的原始 thread_read，键是 botId/taskId。 */
+  reads: Readonly<Record<string, unknown>>;
 }
 
 interface ImportPayload {
@@ -118,12 +129,13 @@ function scriptedCodync(script: CodyncScript): CodyncCaller {
     async listDone(cursor?: string) {
       script.calls.push(cursor ? `listDone:${cursor}` : "listDone");
       if (script.listError) throw script.listError;
-      return rawJson(CODYNC_SAMPLE_THREAD_LIST);
+      return rawJson(script.listPayload ?? CODYNC_SAMPLE_THREAD_LIST);
     },
     async read(botId: string, taskId: string) {
       script.calls.push(`read:${botId}/${taskId}`);
       if (script.readError) throw script.readError;
-      const raw = CODYNC_SAMPLE_THREAD_READ[codyncReadKey(botId, taskId)];
+      const key = codyncReadKey(botId, taskId);
+      const raw = script.reads[key] ?? CODYNC_SAMPLE_THREAD_READ[key];
       if (!raw) throw unavailable();
       return rawJson(raw);
     },
@@ -187,7 +199,15 @@ function graphitiTransport(state: {
   };
 }
 
-async function harness(options: { listError?: Error | null; readError?: Error | null; timeoutAddMemory?: boolean } = {}): Promise<Harness> {
+async function harness(
+  options: {
+    listError?: Error | null;
+    readError?: Error | null;
+    timeoutAddMemory?: boolean;
+    listPayload?: unknown;
+    reads?: Readonly<Record<string, unknown>>;
+  } = {},
+): Promise<Harness> {
   const dir = await mkdtemp(path.join(tmpdir(), "graphiti-codync-"));
   const importsFile = path.join(dir, "codync-imports.json");
   const receiptsFile = path.join(dir, "receipts.json");
@@ -201,6 +221,8 @@ async function harness(options: { listError?: Error | null; readError?: Error | 
     listError: options.listError ?? null,
     readError: options.readError ?? null,
     calls: [],
+    listPayload: options.listPayload ?? null,
+    reads: options.reads ?? {},
   };
   const logs = new LogBuffer(() => NOW);
   const sample = new SampleMemory(NOW);
@@ -255,6 +277,12 @@ function activityItem(uuid: string, groupId: string, sourceDescription: string) 
       sourceDescription,
     },
   };
+}
+
+function textAfterSubmission(source: string, submissionId: string): string {
+  const prefix = `submission:${submissionId} `;
+  expect(source.startsWith(prefix)).toBe(true);
+  return source.slice(prefix.length);
 }
 
 function expectPaperImport(record: CodyncImportRecord, submissionId: string): void {
@@ -519,5 +547,151 @@ describe("Codync 任务结论导入", () => {
     expect(importText).not.toContain("cdy_mcp");
     expect(receiptText).not.toContain("sk-sample");
     expect(receiptText).not.toContain("cdy_mcp");
+  });
+
+  it("同一 Bot 的两条导入共用别名，追源仍按各自的提交标识分开", async () => {
+    const secondTaskId = "task-paper-002";
+    const secondTitle = "纸样柜第二层的结论";
+    const secondBody = "第二层只放春季样衣，标签写着「春」。";
+    const secondRead = {
+      thread: {
+        title: secondTitle,
+        status: "done",
+        startedAt: CODYNC_SAMPLE_PAPER_STARTED_MS,
+        endedAt: CODYNC_SAMPLE_INK_COMPLETED_MS,
+        result: secondBody,
+        startedBy: null,
+        needsYou: [],
+      },
+      lastReply: "第二层只放春季样衣，标签写着「春」。这是另一条线程的最后一句。",
+    };
+    const listPayload = rawJson(CODYNC_SAMPLE_THREAD_LIST) as unknown as {
+      threads: Array<Record<string, unknown>>;
+      next: string | null;
+    };
+    listPayload.threads.push({
+      botId: "bot-paper",
+      bot: "纸样助手",
+      taskId: secondTaskId,
+      title: secondTitle,
+      status: "done",
+      activity: "已写完",
+      startedAt: CODYNC_SAMPLE_PAPER_STARTED_MS,
+      endedAt: CODYNC_SAMPLE_INK_COMPLETED_MS,
+      result: secondBody,
+    });
+    const { app, calls, memoryArgs, store } = await harness({
+      listPayload,
+      reads: { [codyncReadKey("bot-paper", secondTaskId)]: secondRead },
+    });
+
+    const first = await postImport(app);
+    const second = await postImport(app, {
+      botId: "bot-paper",
+      taskId: secondTaskId,
+      groupId: "main",
+      name: secondTitle,
+      body: secondBody,
+      source: "text",
+    });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    const firstBody = (await first.json()) as ImportPayload;
+    const secondBodyPayload = (await second.json()) as ImportPayload;
+    expect(firstBody.duplicate).toBe(false);
+    expect(secondBodyPayload.duplicate).toBe(false);
+    expect(firstBody.import).toMatchObject({
+      botId: "bot-paper",
+      taskId: "task-paper-001",
+      botName: "纸样助手",
+      groupId: "main",
+      submissionId: firstBody.receipt.submissionId,
+    });
+    expect(secondBodyPayload.import).toMatchObject({
+      botId: "bot-paper",
+      taskId: secondTaskId,
+      botName: "纸样助手",
+      groupId: "main",
+      submissionId: secondBodyPayload.receipt.submissionId,
+    });
+    expect(firstBody.receipt.submissionId).not.toBe(secondBodyPayload.receipt.submissionId);
+    expect(calls).toEqual(["add_memory", "add_memory"]);
+    expect(memoryArgs).toHaveLength(2);
+    expect(memoryArgs[0]?.episode_body).toBe(PAPER_BODY);
+    expect(memoryArgs[1]?.episode_body).toBe(secondBody);
+
+    const firstSource = textOf(memoryArgs[0]?.source_description);
+    const secondSource = textOf(memoryArgs[1]?.source_description);
+    expect(textAfterSubmission(firstSource, firstBody.receipt.submissionId)).toBe("Codync 纸样助手");
+    expect(textAfterSubmission(secondSource, secondBodyPayload.receipt.submissionId)).toBe("Codync 纸样助手");
+    expect(firstSource).not.toBe(secondSource);
+
+    const alias: SourceAlias = { sourceDescription: "Codync 纸样助手", agentName: "纸样助手" };
+    const aliasId = sourceAliasId(alias.agentName ?? "");
+    const firstResolved = resolveSourceWithAliases(firstSource, [alias]);
+    const secondResolved = resolveSourceWithAliases(secondSource, [alias]);
+    expect(firstResolved.id).toBe(aliasId);
+    expect(secondResolved.id).toBe(aliasId);
+    expect(firstResolved.label).toBe("纸样助手");
+    expect(secondResolved.label).toBe("纸样助手");
+    expect(firstResolved.kind).toBe("agent");
+    expect(secondResolved.kind).toBe("agent");
+    expect(firstResolved.id).not.toBe(UNKNOWN_SOURCE_ID);
+
+    const feed = buildActivityFeed({
+      groupId: "main",
+      aliases: [alias],
+      episodes: [
+        {
+          uuid: "ep-paper-shelf",
+          name: "整理纸样柜的结论",
+          content: PAPER_BODY,
+          created_at: NOW.toISOString(),
+          source: "text",
+          source_description: firstSource,
+          group_id: "main",
+        },
+        {
+          uuid: "ep-paper-spring",
+          name: secondTitle,
+          content: secondBody,
+          created_at: "2026-11-30T05:00:00.000Z",
+          source: "text",
+          source_description: secondSource,
+          group_id: "main",
+        },
+      ],
+    });
+    const shelf = feed.items.find((item) => item.uuid === "ep-paper-shelf");
+    const spring = feed.items.find((item) => item.uuid === "ep-paper-spring");
+    expect(shelf?.source.id).toBe(aliasId);
+    expect(spring?.source.id).toBe(aliasId);
+    expect(shelf?.source.label).toBe("纸样助手");
+    expect(spring?.source.label).toBe("纸样助手");
+    expect(feed.sources.filter((item) => item.id === aliasId)).toEqual([
+      expect.objectContaining({ id: aliasId, label: "纸样助手", count: 2 }),
+    ]);
+
+    const imports = store.list();
+    const firstMark = codyncMarkForSource(firstSource, "main", imports);
+    const secondMark = codyncMarkForSource(secondSource, "main", imports);
+    expect(firstMark).toMatchObject({
+      botId: "bot-paper",
+      taskId: "task-paper-001",
+      botName: "纸样助手",
+      submissionId: firstBody.receipt.submissionId,
+      groupId: "main",
+    });
+    expect(secondMark).toMatchObject({
+      botId: "bot-paper",
+      taskId: secondTaskId,
+      botName: "纸样助手",
+      submissionId: secondBodyPayload.receipt.submissionId,
+      groupId: "main",
+    });
+    expect(firstMark?.taskId).not.toBe(secondMark?.taskId);
+    expect(firstMark?.submissionId).not.toBe(secondMark?.submissionId);
+    expect(codyncMarkForSource(firstSource, "main", [secondBodyPayload.import])).toBeNull();
+    expect(codyncMarkForSource(secondSource, "main", [firstBody.import])).toBeNull();
   });
 });
