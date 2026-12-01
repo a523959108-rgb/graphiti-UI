@@ -47,11 +47,13 @@ export function DispatchPage({
   onOpenTask,
   onActiveRun,
   onOpenHandoff,
+  onOpenDiagnostic,
 }: {
   preferredDraftId?: string | null;
   onOpenTask?: (botId: string, taskId: string, groupId: string) => void;
   onActiveRun?: (runId: string) => void;
   onOpenHandoff?: (runId: string) => void;
+  onOpenDiagnostic?: (submissionId: string) => void;
 } = {}) {
   const [board, setBoard] = useState<DispatchBoard | null>(null);
   const [draftId, setDraftId] = useState("");
@@ -102,6 +104,7 @@ export function DispatchPage({
   const draft = board?.drafts.find((item) => item.id === draftId) ?? board?.drafts[0] ?? null;
   const handoff = board?.handoffs.find((item) => item.id === handoffId) ?? null;
   const run = board?.runs.find((item) => item.id === activeRunId) ?? null;
+  const adoption = handoff?.adopted;
   const reviewRun = handoff?.reviewRunId ? board?.runs.find((item) => item.id === handoff.reviewRunId) ?? null : null;
 
   async function launch() {
@@ -193,13 +196,15 @@ export function DispatchPage({
     }
   }
 
-  async function adopt() {
+  async function adopt(checkOnly = false) {
     if (!handoff) return;
     setBusy(true);
+    setNotice(null);
+    setError(null);
     try {
       const result = await api<AdoptResponse>(`/api/dispatch/handoffs/${handoff.id}/adopt`, {
         method: "POST",
-        body: JSON.stringify({ decision, rationale, scope }),
+        body: JSON.stringify(checkOnly ? {} : { decision, rationale, scope }),
       });
       const rank = result.retrieval.rank ? `，排名 ${result.retrieval.rank}` : "";
       const outcome = result.retrieval.outcome ?? result.retrieval.retrievalOutcome ?? null;
@@ -208,7 +213,8 @@ export function DispatchPage({
       );
       await load();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "入库失败");
+      await load().catch(() => undefined);
+      setError(caught instanceof Error ? caught.message : "请求失败");
     } finally {
       setBusy(false);
     }
@@ -405,30 +411,44 @@ export function DispatchPage({
                 </button>
               ) : null}
             </div>
-            <div className="form-grid" style={{ marginTop: 12 }}>
-              <label className="span-2">
-                最终决策
-                <textarea rows={3} value={decision} onChange={(event) => setDecision(event.target.value)} />
-              </label>
-              <label>
-                理由
-                <textarea rows={3} value={rationale} onChange={(event) => setRationale(event.target.value)} />
-              </label>
-              <label>
-                适用范围
-                <input value={scope} onChange={(event) => setScope(event.target.value)} />
-              </label>
-            </div>
-            <div className="dispatch-actions">
-              <button className="btn" type="button" disabled={busy || !decision || !rationale || !scope} onClick={() => void adopt()}>
-                确认入库并用检索测试验收
-              </button>
-            </div>
-            {handoff.adopted ? (
-              <p className="hint">
-                已入库 {handoff.adopted.submissionId} · 分组 {handoff.draft.groupId} · 回执 {receiptLabel(handoff.adopted.receiptStatus)} · 检索 {outcomeLabel(handoff.adopted.retrievalOutcome)}
-              </p>
+            {adoption ? (
+              <>
+                <p className="hint">
+                  提交 {adoption.submissionId} · 分组 {handoff.draft.groupId} · 回执 {receiptLabel(adoption.receiptStatus)} · 检索 {outcomeLabel(adoption.retrievalOutcome)}
+                </p>
+                <div className="dispatch-actions">
+                  {adoption.receiptStatus !== "matched" ? (
+                    <Button variant="secondary" disabled={busy} onClick={() => void adopt(true)}>核对原回执</Button>
+                  ) : null}
+                  {onOpenDiagnostic ? (
+                    <Button variant="text" disabled={busy} onClick={() => onOpenDiagnostic(adoption.submissionId)}>在集成诊断查看回执</Button>
+                  ) : null}
+                </div>
+              </>
+            ) : reviewRun && ["done", "failed", "stopped"].includes(reviewRun.status) ? (
+              <>
+                <div className="form-grid" style={{ marginTop: 12 }}>
+                  <label className="span-2">
+                    最终决策
+                    <textarea rows={3} value={decision} onChange={(event) => setDecision(event.target.value)} />
+                  </label>
+                  <label>
+                    理由
+                    <textarea rows={3} value={rationale} onChange={(event) => setRationale(event.target.value)} />
+                  </label>
+                  <label>
+                    适用范围
+                    <input value={scope} onChange={(event) => setScope(event.target.value)} />
+                  </label>
+                </div>
+                <div className="dispatch-actions">
+                  <Button disabled={busy || !decision.trim() || !rationale.trim() || !scope.trim()} onClick={() => void adopt()}>
+                    确认入库并用检索测试验收
+                  </Button>
+                </div>
+              </>
             ) : null}
+
           </>
         ) : (
           <p className="hint">派单成功后，这里会留下实现和评审两个任务的引用。</p>

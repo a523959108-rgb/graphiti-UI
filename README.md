@@ -202,7 +202,7 @@ npx vite --config apps/web/vite.citation.config.ts
 
 本机探测复用当前进程里的 Graphiti MCP 客户端和 Codync 只读客户端。命令沿用 `CODYNC_MCP_ARGV`，没有时用 `codync-host mcp`；若设置了回环的 `CODYNC_MCP_URL`，走同一条地址校验。找不到命令是「未配置」，命令在但握手失败是「离线」。没有注入探针时仍显示「尚未接线」，并且不会去连真实服务。
 
-写入页或任务导入遇到超时后，可以带着那条 `submissionId` 打开诊断。诊断页也可以粘贴一个已经存在的提交标识，调用现有的 `POST /api/receipts/:submissionId/check`。核对失败可以再查。这次请求不会重新提交。回执上的样例或实时，跟当前控制台模式一致，和上面选中的诊断场景不是同一件事。
+派单回写、手动写入或任务导入可以带着原来的 `submissionId` 打开诊断。诊断页也可以粘贴一个已经存在的提交标识，调用现有的 `POST /api/receipts/:submissionId/check`。核对失败可以再查。这次请求不会重新提交。回执上的样例或实时，跟当前控制台模式一致，和上面选中的诊断场景不是同一件事。
 
 规格和 Mac 实测步骤在 [docs/INTEGRATION_DIAGNOSTIC.md](docs/INTEGRATION_DIAGNOSTIC.md)，契约在 [docs/PRD.md](docs/PRD.md) 第 27 节。云主机没有真实的 Graphiti 或 Codync，验收用样例场景。
 

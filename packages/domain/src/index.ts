@@ -484,6 +484,7 @@ export {
   unwiredIntegrationSnapshot,
 } from "./integrationSample.js";
 export type { IntegrationSampleId, IntegrationSampleOptions } from "./integrationSample.js";
+export {
   HANDOFF_DISPOSITION_LABEL,
   HANDOFF_RULE,
   HANDOFF_SAMPLE_IDS,

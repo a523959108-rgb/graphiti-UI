@@ -1122,7 +1122,7 @@ npx vite --config apps/web/vite.citation.config.ts
 
 交接单从项目工作台的当前派单打开。`POST /api/handoffs/runs/:runId` 只接收 run 编号。服务端读取这条 run 所属 handoff 里的实现和评审（`botId`、`taskId`）、任务目标、草稿冻结的 `groupId` 和已复核引用，写入已有的 `agent-handoffs.json`。刷新后地址是 `#workbench/<草稿 ID>/handoff/<run ID>`，会打开同一张单。再次打开不新建、也不覆盖已经保存的编辑。同名项目靠项目编号和分组隔开。确认记忆仍走 `submitMemory`，来源说明以 `submission:<uuid>` 开头，分组用草稿上的分组。无效 run 或缺少任务编号、引用时返回可读说明。
 
-派单回写的原回执可以继续在集成诊断核对。
+派单前按草稿分组复核当前引用，失效引用需要在草稿里处理。确认回写时先保存提交标识和决策。超时、刷新或重启后可以核对同一条提交，服务端按该提交标识查找片段。集成诊断也可打开对应回执。
 
 ## 27. Graphiti 与 Codync 本机集成诊断
 

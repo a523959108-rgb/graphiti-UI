@@ -198,6 +198,7 @@ export function App() {
           {page === "activity" ? <ActivityPage /> : null}
           {page === "project" ? (
             <WorkbenchPage
+              onOpenDiagnostic={openDiagnostic}
               onOpenTask={(botId, taskId, groupId) => {
                 setCodyncFocus({ botId, taskId, groupId });
                 setPage("codync");

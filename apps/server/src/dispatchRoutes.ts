@@ -2,7 +2,6 @@ import type { Hono } from "hono";
 import {
   CHECK_SUBMISSION_LABEL,
   DISPATCH_APPROVAL_NOTE,
-  DISPATCH_GAP_DIAGNOSTICS,
   DISPATCH_GAP_TASK_PREP,
   DISPATCH_RETRIEVAL_QUERY,
   DISPATCH_REVIEW_FAIL_MARK,
@@ -83,7 +82,8 @@ export function mountDispatchRoutes(app: Hono, deps: DispatchRouteDeps): void {
     const body = await readObject(c);
     return respond(c, async () => {
       const pending = adoptions.get(id);
-      const attempt = pending ? pending.then(() => adopt(deps, id, body)) : adopt(deps, id, body);
+      const run = () => adopt(deps, id, body);
+      const attempt = pending ? pending.then(run, run) : run();
       adoptions.set(id, attempt);
       try {
         return await attempt;
@@ -99,7 +99,7 @@ async function loadBoard(deps: DispatchRouteDeps) {
   const caller = deps.codyncFor(mode);
   const loaded = await deps.readTaskDrafts();
   const drafts = loaded.drafts && loaded.drafts.length > 0 ? loaded.drafts : [DISPATCH_SAMPLE_DRAFT];
-  const gaps = [DISPATCH_GAP_DIAGNOSTICS];
+  const gaps: string[] = [];
   if (!loaded.drafts || loaded.drafts.length === 0) gaps.unshift(loaded.gap ?? DISPATCH_GAP_TASK_PREP);
   let capabilities: WorkerCapabilities | null = null;
   let connected = false;

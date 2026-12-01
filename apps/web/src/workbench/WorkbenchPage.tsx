@@ -15,7 +15,9 @@ const DRAFT_KEY = "graphiti-workbench-draft";
 
 export function WorkbenchPage({
   onOpenTask,
+  onOpenDiagnostic,
 }: {
+  onOpenDiagnostic: (submissionId: string) => void;
   onOpenTask: (botId: string, taskId: string, groupId: string) => void;
 }) {
   const located = useMemo(() => readLocation(), []);
@@ -78,7 +80,7 @@ export function WorkbenchPage({
     <div className="workbench">
       <header className="page-head">
         <h2>项目</h2>
-        <p>从同一条任务走完：选择项目和分组，勾选有来源的事实，按 UUID 复核，确认后再派给样例 Codync。</p>
+        <p>准备带来源的任务草稿，复核引用后交给 Codync。</p>
       </header>
       <div className="workbench-steps" role="tablist" aria-label="项目任务步骤">
         <button type="button" className={step === "prep" ? "is-active" : ""} onClick={() => chooseStep("prep")}>
@@ -127,6 +129,7 @@ export function WorkbenchPage({
             if (stepRef.current !== "handoff") setRunId(id);
           }}
           onOpenHandoff={openHandoff}
+          onOpenDiagnostic={onOpenDiagnostic}
         />
       ) : null}
       {step === "handoff" && runId ? <HandoffPage runId={runId} /> : null}
