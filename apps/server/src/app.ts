@@ -42,6 +42,8 @@ import type { LogBuffer } from "./logBuffer.js";
 import { ReceiptStore } from "./receiptStore.js";
 import { mountMemoryReviewRoutes } from "./memoryReviewRoutes.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
+import { mountCandidatesRoutes } from "./candidatesRoutes.js";
+import { CandidatesStore } from "./candidatesStore.js";
 import { mountDispatchRoutes } from "./dispatchRoutes.js";
 import type { DispatchStore } from "./dispatchStore.js";
 import { mountTaskPrepRoutes } from "./taskPrepRoutes.js";
@@ -74,6 +76,7 @@ export interface AppDeps {
   codyncImports?: CodyncStore;
   taskPrep?: TaskPrepStore;
   dispatch?: DispatchStore;
+  candidates?: CandidatesStore;
   /** 和导入页同一个 CodyncCaller。样例或实时由调用方按当前模式选择。 */
   codyncFor?: (mode: "sample" | "live") => CodyncCaller;
   readTaskDrafts?: () => Promise<{ drafts: TaskDraftSnapshot[] | null; gap: string | null }>;
@@ -113,6 +116,7 @@ export function createApp(deps: AppDeps): Hono {
   const sourceAliases = deps.sourceAliases ?? new SourceAliasStore(null);
   const memoryReviews = deps.memoryReviews ?? new MemoryReviewStore(null, deps.now);
   const taskPrep = deps.taskPrep ?? new TaskPrepStore(null, deps.now);
+  const candidates = deps.candidates ?? new CandidatesStore(null, deps.now);
   const memoryDeps = { ...deps, receipts };
   const app = new Hono();
 
@@ -364,6 +368,7 @@ export function createApp(deps: AppDeps): Hono {
       retrievalTests,
     });
   }
+  mountCandidatesRoutes(app, { logs: deps.logs, candidates, dispatch: deps.dispatch });
   mountIntegrationRoutes(app, {
     logs: deps.logs,
     probe: deps.integrationProbe ?? null,

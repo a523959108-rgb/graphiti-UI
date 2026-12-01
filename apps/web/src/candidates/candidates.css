@@ -1,0 +1,23 @@
+.candidate-queue {
+  display: grid;
+  gap: 12px;
+}
+
+.card.candidate-queue > .candidate-queue-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.card.candidate-queue > .candidate-queue-head h3,
+.card.candidate-queue h3.ui-section-title {
+  margin: 0;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+.candidate-queue .ui-meta {
+  margin: 0;
+}
