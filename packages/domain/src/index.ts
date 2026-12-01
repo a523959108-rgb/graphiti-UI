@@ -267,6 +267,38 @@ export type {
   RetrievalVerdict,
   SaveRetrievalCaseInput,
 } from "./retrieval.js";
+export {
+  BASELINE_LIMIT,
+  baselineFromRun,
+  buildRegressionReports,
+  compareRetrievalBaseline,
+  foreignFactOwners,
+  parseRetrievalBaselines,
+  presentRegressionReport,
+  presentRetrievalBaseline,
+  replaceBaseline,
+  retrievalConnectionIdentity,
+  retrievalProjectName,
+  retrievalScopeOf,
+  summarizeRegression,
+  REGRESSION_DRIFT_LABEL,
+  REGRESSION_STATUS_LABEL,
+  RANK_DIRECTION_LABEL,
+} from "./retrievalRegression.js";
+export type {
+  PhaseCounts,
+  RankDirection,
+  RegressionDrift,
+  RegressionMemory,
+  RegressionReport,
+  RegressionStatus,
+  RegressionSuiteSummary,
+  RetrievalBaseline,
+  RetrievalConnectionIdentity,
+  RetrievalExpectationMeta,
+  RetrievalFactMeta,
+  RetrievalScope,
+} from "./retrievalRegression.js";
 export { ACCEPTANCE_SAMPLE_IDS, acceptanceSampleCases } from "./acceptanceSamples.js";
 export {
   MEMORY_REVIEW_CONFLICT_RULE,

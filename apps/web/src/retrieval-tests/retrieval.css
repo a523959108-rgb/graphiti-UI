@@ -3,6 +3,27 @@
   gap: 12px;
 }
 
+.regression-panel {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0 20px;
+}
+
+.regression-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.regression-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+}
+
 .retrieval-open {
   display: grid;
   gap: 4px;

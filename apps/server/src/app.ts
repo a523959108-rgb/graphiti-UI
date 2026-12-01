@@ -51,6 +51,7 @@ import { mountContextPackRoutes } from "./contextPackRoutes.js";
 import { mountProjectInboxRoutes } from "./projectInboxRoutes.js";
 import { mountTaskPrepRoutes } from "./taskPrepRoutes.js";
 import { TaskPrepStore } from "./taskPrepStore.js";
+import { RetrievalBaselineStore } from "./retrievalBaselineStore.js";
 import { mountRetrievalRoutes } from "./retrievalRoutes.js";
 import { RetrievalStore } from "./retrievalStore.js";
 import { mountSourceAliasRoutes } from "./sourceAliasRoutes.js";
@@ -73,6 +74,7 @@ export interface AppDeps {
   receipts?: ReceiptStore;
   handoffs?: HandoffStore;
   retrievalTests?: RetrievalStore;
+  retrievalBaselines?: RetrievalBaselineStore;
   sourceAliases?: SourceAliasStore;
   memoryReviews?: MemoryReviewStore;
   /** 两者都传入时才挂上 Codync 路由。验收测试会自己再 mount 一次。导入假客户端不必实现派单。 */
@@ -117,6 +119,7 @@ export function createApp(deps: AppDeps): Hono {
   const receipts = deps.receipts ?? new ReceiptStore(null, deps.now);
   const handoffs = deps.handoffs ?? new HandoffStore(null, deps.now);
   const retrievalTests = deps.retrievalTests ?? new RetrievalStore(null, deps.now);
+  const retrievalBaselines = deps.retrievalBaselines ?? new RetrievalBaselineStore(null);
   const sourceAliases = deps.sourceAliases ?? new SourceAliasStore(null);
   const memoryReviews = deps.memoryReviews ?? new MemoryReviewStore(null, deps.now);
   const taskPrep = deps.taskPrep ?? new TaskPrepStore(null, deps.now);
@@ -317,6 +320,7 @@ export function createApp(deps: AppDeps): Hono {
     logs: deps.logs,
     sample: deps.sample,
     retrievalTests,
+    baselines: retrievalBaselines,
     callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
   });
   mountMemoryReviewRoutes(app, { logs: deps.logs, memoryReviews });
