@@ -13,6 +13,8 @@ import {
   retainTaskSelection,
   visibleTaskFacts,
 } from "@graphiti-ui/domain";
+import { ContextPackPanel } from "../context-pack/ContextPackPanel";
+import "../context-pack/contextPack.css";
 import { api } from "../api";
 import { formatBeijing } from "../format";
 
@@ -122,6 +124,8 @@ export function TaskPrepPage({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [packDraftId, setPackDraftId] = useState<string | null>(null);
+  const packOpener = useRef<HTMLButtonElement | null>(null);
 
   const project = projects.find((item) => item.id === projectId) ?? null;
   const draft = drafts.find((item) => item.id === draftId) ?? null;
@@ -214,6 +218,7 @@ export function TaskPrepPage({
     if (!next) return;
     setProjectId(id);
     setCreating(false);
+    setPackDraftId(null);
     setForm({ name: next.name, groupId: next.groupId, codyncBot: next.codyncBot, botId: next.botId, workdir: next.workdir });
     resetEditor();
     setPending(null);
@@ -222,6 +227,7 @@ export function TaskPrepPage({
   function startNewProject() {
     setProjectId(null);
     setCreating(true);
+    setPackDraftId(null);
     setForm(EMPTY_FORM);
     resetEditor();
     setPending(null);
@@ -674,23 +680,52 @@ export function TaskPrepPage({
                   ) : null}
                 </div>
                 {projectDrafts.length > 0 ? (
-                  <ul className="task-drafts">
-                    {projectDrafts.map((item) => (
-                      <li key={item.id}>
-                        <button
-                          className={item.id === draftId ? "task-draft is-active" : "task-draft"}
-                          type="button"
-                          onClick={() => request({ kind: "draft", id: item.id })}
-                        >
-                          <strong>{item.goal}</strong>
-                          <span>
-                            {item.facts.length} 条事实 · {item.facts.filter((fact) => fact.historical).length} 条历史背景 ·{" "}
-                            {formatBeijing(item.updatedAt)}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                  <>
+                    <p className="hint-inline" id="context-pack-entry-hint">
+                      上下文包使用已保存的目标、约束和引用。
+                    </p>
+                    <ul className="task-drafts">
+                      {projectDrafts.map((item) => (
+                        <li key={item.id} className="context-pack-draft">
+                          <button
+                            className={item.id === draftId ? "task-draft is-active" : "task-draft"}
+                            type="button"
+                            onClick={() => request({ kind: "draft", id: item.id })}
+                          >
+                            <strong>{item.goal}</strong>
+                            <span>
+                              {item.facts.length} 条事实 · {item.facts.filter((fact) => fact.historical).length} 条历史背景 ·{" "}
+                              {formatBeijing(item.updatedAt)}
+                            </span>
+                          </button>
+                          <button
+                            className="btn btn-ghost context-pack-open"
+                            type="button"
+                            aria-haspopup="dialog"
+                            aria-expanded={packDraftId === item.id}
+                            aria-controls={packDraftId === item.id ? "context-pack-dialog" : undefined}
+                            aria-describedby="context-pack-entry-hint"
+                            aria-label={`为已保存草稿生成上下文包，${item.goal}`}
+                            onClick={(event) => {
+                              packOpener.current = event.currentTarget;
+                              setPackDraftId(item.id);
+                            }}
+                          >
+                            上下文包
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
+                {packDraftId ? (
+                  <ContextPackPanel
+                    draftId={packDraftId}
+                    onClose={() => {
+                      setPackDraftId(null);
+                      packOpener.current?.focus();
+                    }}
+                  />
                 ) : null}
                 {frozen ? (
                   <dl className="facts">
