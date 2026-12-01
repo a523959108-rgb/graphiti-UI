@@ -19,9 +19,11 @@
 .regression-row {
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
   width: 100%;
+  min-width: 0;
 }
 
 .retrieval-open {
@@ -147,8 +149,126 @@
   word-break: break-all;
 }
 
+.retrieval-page {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.retrieval-page .split {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.retrieval-page .split > * {
+  min-width: 0;
+}
+
+.retrieval-page .ui-workspace,
+.retrieval-page .ui-list,
+.retrieval-page .ui-row,
+.retrieval-page .ui-workspace-detail-head .ui-section-title {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.retrieval-page .ui-workspace-detail-head .ui-section-title {
+  overflow-wrap: anywhere;
+}
+
+.retrieval-page .ui-workspace-detail-head .btn {
+  white-space: nowrap;
+}
+
+.retrieval-page .card,
+.retrieval-page .results,
+.retrieval-page .result,
+.retrieval-page .retrieval-case,
+.retrieval-page .retrieval-open,
+.retrieval-page .facts {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.retrieval-page .hint,
+.retrieval-page h3,
+.retrieval-page h4 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.retrieval-page .mono,
+.retrieval-uuid-list .mono {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.retrieval-suite {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0 20px;
+  min-width: 0;
+}
+
+.retrieval-suite-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.retrieval-suite-group {
+  flex: 1 1 220px;
+  min-width: min(100%, 220px);
+}
+
+.retrieval-suite-actions {
+  flex: 2 1 280px;
+}
+
+.retrieval-suite-row {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.retrieval-suite-row .ui-row-title,
+.retrieval-suite-result .retrieval-uuid-list {
+  overflow-wrap: anywhere;
+}
+
+.retrieval-suite-result {
+  display: grid;
+  gap: 12px;
+}
+
+.retrieval-suite-result .retrieval-uuid-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.retrieval-suite-result .retrieval-uuid-list li > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 860px) {
-  .retrieval-layers {
+  .retrieval-layers,
+  .retrieval-ranks {
     grid-template-columns: 1fr;
+  }
+
+  .retrieval-ranks div {
+    grid-template-columns: minmax(72px, 112px) minmax(0, 1fr);
+  }
+
+  .retrieval-suite-toolbar,
+  .retrieval-suite-actions {
+    align-items: stretch;
   }
 }

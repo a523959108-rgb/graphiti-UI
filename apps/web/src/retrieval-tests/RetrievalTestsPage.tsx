@@ -15,6 +15,7 @@ import {
   type RetrievalFactView,
   type RetrievalOutcome,
   type RetrievalRunView,
+  type RetrievalSuiteView,
   type Settings,
 } from "@graphiti-ui/domain";
 import { api } from "../api";
@@ -22,6 +23,7 @@ import { beijingInputToIso, formatBeijing } from "../format";
 import type { GraphIntent } from "../intent";
 import { Button, StatusLabel } from "../ui";
 import { RetrievalRegressionPanel, toneFor, type RegressionResponse } from "./RetrievalRegressionPanel";
+import { RetrievalSuitePanel } from "./RetrievalSuitePanel";
 import "./retrieval.css";
 
 interface EpisodeTrace {
@@ -43,6 +45,8 @@ export function RetrievalTestsPage({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
+  const [suiteRunning, setSuiteRunning] = useState(false);
+  const [suiteResult, setSuiteResult] = useState<RetrievalSuiteView | null>(null);
   const [saving, setSaving] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [traces, setTraces] = useState<Record<string, EpisodeTrace>>({});
@@ -90,6 +94,23 @@ export function RetrievalTestsPage({
       setError(caught instanceof Error ? caught.message : "重跑失败");
     } finally {
       setRunning(false);
+    }
+  }
+
+  async function runSuite(body: { groupId: string; caseIds?: string[] }) {
+    setSuiteRunning(true);
+    setError(null);
+    try {
+      const response = await api<RetrievalSuiteView>("/api/retrieval-tests/run", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      setSuiteResult(response);
+      await refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "按分组运行失败");
+    } finally {
+      setSuiteRunning(false);
     }
   }
 
@@ -274,7 +295,7 @@ export function RetrievalTestsPage({
       <div className="page-head">
         <h2>检索测试</h2>
         <p>
-          每个分组可以保存多条用例。一条用例记下查询词、Top K、预期命中、预期排除，以及可选的核对时间。重跑后分列原始检索和当时可作决策的结果。通过与否只看决策层。跑完的结果可以存成基线，下一次按必要证据、有效和失效、Top K 排名、跨分组误召回对照。时间用北京时间。
+          每个分组可以保存多条用例。一条用例记下查询词、Top K、预期命中、预期排除，以及可选的核对时间。可以重跑全部，也可以只跑一个分组里的一条、所选的几条，或该分组的全部。重跑后分列原始检索和当时可作决策的结果。通过与否只看决策层。跑完的结果可以存成基线，下一次按必要证据、有效和失效、Top K 排名、跨分组误召回对照。时间用北京时间。
         </p>
       </div>
       <p className="hint">{RETRIEVAL_ACCEPTANCE_RULE}</p>
@@ -289,8 +310,18 @@ export function RetrievalTestsPage({
           {seeding ? "载入中…" : "载入三套样例"}
         </button>
       </div>
-      <RetrievalRegressionPanel cases={cases} regression={regression} savingId={savingId} onSave={(item) => void saveBaseline(item)} />
+      <RetrievalSuitePanel
+        cases={cases}
+        extraGroupId={settings?.groupId ?? null}
+        running={suiteRunning}
+        result={suiteResult}
+        regression={regression}
+        savingId={savingId}
+        onRun={(body) => void runSuite(body)}
+        onSave={(item) => void saveBaseline(item)}
+      />
       {error ? <div className="banner banner-danger">{error}</div> : null}
+      <RetrievalRegressionPanel cases={cases} regression={regression} savingId={savingId} onSave={(item) => void saveBaseline(item)} />
       {loading ? <p className="hint">正在读取用例…</p> : null}
       {!loading && cases.length === 0 ? (
         <p className="hint">还没有用例。可以载入三套样例，在查询页把事实设为预期命中，或在下面添加。</p>
