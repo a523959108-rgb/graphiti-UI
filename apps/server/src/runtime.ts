@@ -5,6 +5,7 @@ import { createApp } from "./app.js";
 import { CodyncCaller } from "./codyncClient.js";
 import { CodyncStore } from "./codyncStore.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
+import { TaskPrepStore } from "./taskPrepStore.js";
 import { ReceiptStore } from "./receiptStore.js";
 import { RetrievalStore } from "./retrievalStore.js";
 import { SourceAliasStore } from "./sourceAliasStore.js";
@@ -45,6 +46,9 @@ export async function createRuntime(dataFile?: string | null) {
   await memoryReviews.load();
   const codyncImports = new CodyncStore(file ? path.join(path.dirname(file), "codync-imports.json") : null);
   await codyncImports.load();
+  const now = () => new Date();
+  const taskPrep = new TaskPrepStore(file ? path.join(path.dirname(file), "task-prep.json") : null, now);
+  await taskPrep.load();
   const logs = new LogBuffer();
   const mcp = new McpClient(fetchTransport(fetch), () => settings.current.mcpUrl);
   const app = createApp({
@@ -61,7 +65,8 @@ export async function createRuntime(dataFile?: string | null) {
     memoryReviews,
     codync: codyncCaller(settings),
     codyncImports,
-    now: () => new Date(),
+    taskPrep,
+    now,
     readLogFile: readLogTail,
     staticRoot: existingDirectory(process.env.GRAPHITI_UI_STATIC),
   });

@@ -38,6 +38,8 @@ import type { LogBuffer } from "./logBuffer.js";
 import { ReceiptStore } from "./receiptStore.js";
 import { mountMemoryReviewRoutes } from "./memoryReviewRoutes.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
+import { mountTaskPrepRoutes } from "./taskPrepRoutes.js";
+import { TaskPrepStore } from "./taskPrepStore.js";
 import { mountRetrievalRoutes } from "./retrievalRoutes.js";
 import { RetrievalStore } from "./retrievalStore.js";
 import { mountSourceAliasRoutes } from "./sourceAliasRoutes.js";
@@ -62,6 +64,7 @@ export interface AppDeps {
   /** 两者都传入时才挂上 Codync 路由。验收测试会自己再 mount 一次。 */
   codync?: CodyncCaller;
   codyncImports?: CodyncStore;
+  taskPrep?: TaskPrepStore;
   now: () => Date;
   readLogFile: (filePath: string) => Promise<string>;
   staticRoot?: string | null;
@@ -94,6 +97,7 @@ export function createApp(deps: AppDeps): Hono {
   const retrievalTests = deps.retrievalTests ?? new RetrievalStore(null, deps.now);
   const sourceAliases = deps.sourceAliases ?? new SourceAliasStore(null);
   const memoryReviews = deps.memoryReviews ?? new MemoryReviewStore(null, deps.now);
+  const taskPrep = deps.taskPrep ?? new TaskPrepStore(null, deps.now);
   const memoryDeps = { ...deps, receipts };
   const app = new Hono();
 
@@ -333,6 +337,8 @@ export function createApp(deps: AppDeps): Hono {
     deps.logs.push("引用检查", true, `更新 ${applied.updated.length} 条，保留 ${applied.kept.length} 条`);
     return c.json(stripSensitive({ mode: deps.settings.current.mode, report, ...applied }));
   });
+
+  mountTaskPrepRoutes(app, { logs: deps.logs, taskPrep });
 
   app.get("/api/logs", async (c) => {
     const filePath = deps.settings.current.logFilePath;

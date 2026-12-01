@@ -161,6 +161,32 @@ export const SAMPLE_DATE_WINDOW = {
   after: "2026-07-01",
 } as const;
 
+/** 任务准备专用。查询词只命中这一簇，接在原有样例事实之后，不改它们的相对顺序。 */
+export const TASK_PREP_QUERY = "任务准备样例";
+export const TASK_PREP_NORTH_GROUP = "task-north";
+export const TASK_PREP_SOUTH_GROUP = "task-south";
+export const TASK_PREP_NORTH_CURRENT = [
+  "cccccccc-cccc-4ccc-8ccc-cccccccccc21",
+  "cccccccc-cccc-4ccc-8ccc-cccccccccc22",
+] as const;
+/** 同一分组里多出来的当前事实，用来确认没勾选的不会进草稿。 */
+export const TASK_PREP_NORTH_UNSELECTED = "cccccccc-cccc-4ccc-8ccc-cccccccccc23";
+export const TASK_PREP_NORTH_HISTORY = "cccccccc-cccc-4ccc-8ccc-cccccccccc24";
+export const TASK_PREP_SOUTH_CURRENT = "cccccccc-cccc-4ccc-8ccc-cccccccccc31";
+export const TASK_PREP_NORTH_EPISODES = [
+  "dddddddd-dddd-4ddd-8ddd-dddddddddd01",
+  "dddddddd-dddd-4ddd-8ddd-dddddddddd02",
+  "dddddddd-dddd-4ddd-8ddd-dddddddddd03",
+  "dddddddd-dddd-4ddd-8ddd-dddddddddd04",
+] as const;
+export const TASK_PREP_SOUTH_EPISODE = "dddddddd-dddd-4ddd-8ddd-dddddddddd11";
+/** 北京时间 2026-01-01 00:00。expired_at 更早，不能单独把这条当前事实当成已失效。 */
+export const TASK_PREP_CURRENT_VALID_AT = "2025-12-31T16:00:00.000Z";
+export const TASK_PREP_CURRENT_EXPIRED_AT = "2025-06-01T02:00:00.000Z";
+/** 北京时间 2025-01-01 00:00 至 2025-06-01 00:00。 */
+export const TASK_PREP_HISTORY_VALID_AT = "2024-12-31T16:00:00.000Z";
+export const TASK_PREP_HISTORY_INVALID_AT = "2025-05-31T16:00:00.000Z";
+
 function node(
   uuid: string,
   name: string,
@@ -177,6 +203,127 @@ function node(
     group_id: groupId,
     attributes: {},
   };
+}
+
+function taskPrepFact(
+  uuid: string,
+  name: string,
+  fact: string,
+  groupId: string,
+  validAt: string,
+  invalidAt: string | null,
+  expiredAt: string | null,
+  episode: string,
+  source: string,
+  target: string,
+): MemoryFact {
+  return {
+    uuid,
+    name,
+    fact,
+    source_node_uuid: source,
+    target_node_uuid: target,
+    group_id: groupId,
+    created_at: "2026-11-30T02:12:00.000Z",
+    valid_at: validAt,
+    invalid_at: invalidAt,
+    expired_at: expiredAt,
+    episodes: [episode],
+    attributes: {},
+  };
+}
+
+function taskPrepNodes(): MemoryNode[] {
+  return [
+    node("eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01", "北窗控制台", ["Entity"], "任务准备样例里的一个项目，不是真实记忆。", TASK_PREP_NORTH_GROUP),
+    node("eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02", "南窗实验室", ["Entity"], "任务准备样例里的另一个项目，用来确认事实不会串组。", TASK_PREP_SOUTH_GROUP),
+  ];
+}
+
+function taskPrepFacts(): MemoryFact[] {
+  const north = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01";
+  const south = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02";
+  return [
+    taskPrepFact(
+      TASK_PREP_NORTH_CURRENT[0],
+      "界面决定",
+      "任务准备样例：北窗控制台当前决定保持暖色纸面。",
+      TASK_PREP_NORTH_GROUP,
+      TASK_PREP_CURRENT_VALID_AT,
+      null,
+      TASK_PREP_CURRENT_EXPIRED_AT,
+      TASK_PREP_NORTH_EPISODES[0],
+      north,
+      north,
+    ),
+    taskPrepFact(
+      TASK_PREP_NORTH_CURRENT[1],
+      "读取方式",
+      "任务准备样例：北窗控制台当前决定只通过已有的事实查询读取记忆。",
+      TASK_PREP_NORTH_GROUP,
+      "2026-02-28T16:00:00.000Z",
+      null,
+      null,
+      TASK_PREP_NORTH_EPISODES[1],
+      north,
+      north,
+    ),
+    taskPrepFact(
+      TASK_PREP_NORTH_UNSELECTED,
+      "日志决定",
+      "任务准备样例：北窗控制台当前决定把操作日志先脱敏再显示。",
+      TASK_PREP_NORTH_GROUP,
+      "2026-03-31T16:00:00.000Z",
+      null,
+      null,
+      TASK_PREP_NORTH_EPISODES[2],
+      north,
+      north,
+    ),
+    taskPrepFact(
+      TASK_PREP_NORTH_HISTORY,
+      "工作目录",
+      "任务准备样例：北窗控制台曾经把工作目录写成旧路径，这段决策已经结束。",
+      TASK_PREP_NORTH_GROUP,
+      TASK_PREP_HISTORY_VALID_AT,
+      TASK_PREP_HISTORY_INVALID_AT,
+      null,
+      TASK_PREP_NORTH_EPISODES[3],
+      north,
+      north,
+    ),
+    taskPrepFact(
+      TASK_PREP_SOUTH_CURRENT,
+      "工作目录",
+      "任务准备样例：南窗实验室当前决定使用另一套工作目录。",
+      TASK_PREP_SOUTH_GROUP,
+      "2026-03-31T16:00:00.000Z",
+      null,
+      null,
+      TASK_PREP_SOUTH_EPISODE,
+      south,
+      south,
+    ),
+  ];
+}
+
+function taskPrepEpisodes(): MemoryEpisode[] {
+  const rows: Array<[string, string, string, string]> = [
+    [TASK_PREP_NORTH_EPISODES[0], "任务准备样例·暖色纸面", "北窗控制台把界面保持为暖色纸面。这是虚构说明，不会写入 Graphiti。", TASK_PREP_NORTH_GROUP],
+    [TASK_PREP_NORTH_EPISODES[1], "任务准备样例·事实查询", "北窗控制台只通过已有的事实查询读取记忆。这是虚构说明。", TASK_PREP_NORTH_GROUP],
+    [TASK_PREP_NORTH_EPISODES[2], "任务准备样例·日志脱敏", "北窗控制台把操作日志先脱敏再显示。这是虚构说明。", TASK_PREP_NORTH_GROUP],
+    [TASK_PREP_NORTH_EPISODES[3], "任务准备样例·旧路径", "北窗控制台曾经把工作目录写成旧路径，这段已经结束。这是虚构说明。", TASK_PREP_NORTH_GROUP],
+    [TASK_PREP_SOUTH_EPISODE, "任务准备样例·南窗目录", "南窗实验室使用另一套工作目录。这是虚构说明，不属于北窗。", TASK_PREP_SOUTH_GROUP],
+  ];
+  return rows.map(([uuid, name, content, groupId]) => ({
+    uuid,
+    name,
+    content,
+    created_at: "2026-11-30T02:12:00.000Z",
+    source: "text",
+    source_description: name,
+    group_id: groupId,
+  }));
 }
 
 function reviewSampleNodes(): MemoryNode[] {
@@ -494,6 +641,7 @@ export function createSampleSeed(now = new Date()): {
     ...acceptanceSampleNodes(),
     node(SAMPLE_CITATION_TASK, "样例派单", ["Entity"], "派单前引用检查里的虚构任务，不是真实记忆。"),
     node(SAMPLE_CITATION_WINDOW, "样例窗口", ["Event"], "派单引用探针里被引用的一段说明。"),
+    ...taskPrepNodes(),
   ];
   const facts: MemoryFact[] = [
     {
@@ -695,6 +843,7 @@ export function createSampleSeed(now = new Date()): {
     ...reviewSampleFacts(),
     ...acceptanceSampleFacts(),
     ...citationSampleFacts(),
+    ...taskPrepFacts(),
   ];
   const olderEpisodes: MemoryEpisode[] = Array.from({ length: 9 }, (_, index) => {
     const day = 29 - index;
@@ -819,6 +968,7 @@ export function createSampleSeed(now = new Date()): {
       group_id: "main",
     },
     ...olderEpisodes,
+    ...taskPrepEpisodes(),
   ];
   return { nodes, facts, episodes };
 }
