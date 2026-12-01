@@ -9,7 +9,10 @@ import {
   buildCorrectionDraft,
   buildEpisodeQuery,
   classifyWriteError,
+  isSubmissionId,
   presentReceipt,
+  queryReceiptHistory,
+  receiptInScope,
   redact,
   stampSourceDescription,
   stripSensitive,
@@ -36,9 +39,12 @@ export interface MemoryReceiptDeps {
 export async function submitMemory(
   deps: MemoryReceiptDeps,
   body: Record<string, unknown>,
+  options?: { submissionId?: string },
 ): Promise<{ status: 200 | 504; payload: Record<string, unknown> }> {
   const original = readCorrection(body.correction);
-  const submissionId = crypto.randomUUID();
+  const requested = options?.submissionId?.trim() ?? "";
+  if (requested && !isSubmissionId(requested)) throw new SettingsError("提交标识不合法");
+  const submissionId = requested ? requested.toLowerCase() : crypto.randomUUID();
   const userSource = textField(body, "sourceDescription");
   const input = {
     name: textField(body, "name"),
@@ -68,7 +74,7 @@ export async function submitMemory(
       status: "unconfirmed",
       kind,
       original,
-      mode: "live",
+      mode: deps.settings.current.mode,
     });
     const message = `请求超时，尚未确认是否入队。请使用「${CHECK_SUBMISSION_LABEL}」手动核对，本控制台不会自动重新提交。`;
     deps.logs.push("写入", false, `${args.name} 请求超时，未自动重新提交`);
@@ -76,7 +82,7 @@ export async function submitMemory(
       status: 504,
       payload: {
         error: message,
-        mode: "live",
+        mode: deps.settings.current.mode,
         queued: false,
         unconfirmed: true,
         message,
@@ -118,13 +124,49 @@ export async function submitMemory(
 
 export function mountReceiptRoutes(app: Hono, deps: MemoryReceiptDeps): void {
   app.get("/api/receipts", (c) => {
-    const receipts = deps.receipts.book.list().map((receipt) => stripSensitive(presentReceipt(receipt)));
-    return c.json({ receipts });
+    const groupId = c.req.query("groupId");
+    const status = c.req.query("status");
+    const kind = c.req.query("kind");
+    const query = c.req.query("q");
+    const limit = c.req.query("limit");
+    const cursor = c.req.query("cursor");
+    const history = [groupId, status, kind, query, limit, cursor].some((item) => item != null);
+    const stored = deps.receipts.book.list();
+    if (!history) {
+      const receipts = stored
+        .filter((receipt) => receipt.mode === deps.settings.current.mode)
+        .map((receipt) => stripSensitive(presentReceipt(receipt)));
+      return c.json({ receipts });
+    }
+    const page = queryReceiptHistory(stored, {
+      mode: deps.settings.current.mode,
+      groupId: groupId ?? "",
+      status,
+      kind,
+      query,
+      limit: readHistoryLimit(limit),
+      cursor,
+    });
+    const safe = stripSensitive(page);
+    return c.json(safe && typeof safe === "object" && !Array.isArray(safe) ? safe : {});
+  });
+
+  app.get("/api/receipts/:submissionId", (c) => {
+    const submissionId = c.req.param("submissionId");
+    if (!isSubmissionId(submissionId)) throw new SettingsError("提交标识不合法");
+    const groupId = c.req.query("groupId");
+    if (!groupId) throw new SettingsError("请指定分组");
+    const scoped = receiptInScope(deps.receipts.book.get(submissionId.toLowerCase()), {
+      mode: deps.settings.current.mode,
+      groupId,
+    });
+    if (!scoped) return c.json({ error: "没有这条回执" }, 404);
+    return c.json({ receipt: stripSensitive(presentReceipt(scoped)) });
   });
 
   app.post("/api/receipts/:submissionId/check", async (c) => {
     const submissionId = c.req.param("submissionId");
-    const current = deps.receipts.book.get(submissionId);
+    const current = scopedReceipt(deps, submissionId, c.req.query("groupId"));
     if (!current) return c.json({ error: "没有这条回执" }, 404);
     const episodes = await loadEpisodes(deps, current.groupId);
     const result = await deps.receipts.reconcile(submissionId, episodes);
@@ -143,12 +185,25 @@ export function mountReceiptRoutes(app: Hono, deps: MemoryReceiptDeps): void {
 
   app.get("/api/receipts/:submissionId/comparison", async (c) => {
     const submissionId = c.req.param("submissionId");
-    const receipt = deps.receipts.book.get(submissionId);
+    const receipt = scopedReceipt(deps, submissionId, c.req.query("groupId"));
     if (!receipt) return c.json({ error: "没有这条回执" }, 404);
     const view = await loadComparison(deps, receipt);
     const safe = stripSensitive(view);
     return c.json(safe && typeof safe === "object" ? safe : {});
   });
+}
+
+function scopedReceipt(deps: MemoryReceiptDeps, submissionId: string, requestedGroup: string | undefined) {
+  const current = deps.receipts.book.get(submissionId);
+  if (!current || current.mode !== deps.settings.current.mode) return null;
+  if (requestedGroup == null || requestedGroup === "") return current;
+  return receiptInScope(current, { mode: deps.settings.current.mode, groupId: requestedGroup });
+}
+
+function readHistoryLimit(value: string | undefined): number | undefined {
+  if (value == null || value.trim() === "") return undefined;
+  if (!/^\d+$/.test(value.trim())) throw new SettingsError("回执页大小不合法");
+  return Number(value.trim());
 }
 
 async function loadEpisodes(deps: MemoryReceiptDeps, groupId: string): Promise<MemoryEpisode[]> {

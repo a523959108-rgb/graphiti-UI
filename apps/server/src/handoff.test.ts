@@ -2,8 +2,9 @@ import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { HANDOFF_SAMPLE_IDS, SampleMemory, createHandoffSample, type HandoffSheet } from "@graphiti-ui/domain";
+import { DISPATCH_SAMPLE_DRAFT, HANDOFF_SAMPLE_IDS, SampleMemory, createHandoffSample, type HandoffSheet, type TaskDraftSnapshot } from "@graphiti-ui/domain";
 import { createApp, type AppDeps } from "./app.js";
+import { DispatchStore } from "./dispatchStore.js";
 import { HandoffStore } from "./handoffStore.js";
 import { LogBuffer } from "./logBuffer.js";
 import { McpClient, type McpTransport, type TransportResponse } from "./mcpClient.js";
@@ -40,6 +41,7 @@ function deps(partial: Partial<AppDeps> & { calls?: string[] } = {}): AppDeps {
     processes: partial.processes ?? new ProcessControl(),
     sample: partial.sample ?? new SampleMemory(NOW),
     handoffs: partial.handoffs,
+    dispatch: partial.dispatch,
     now: partial.now ?? (() => NOW),
     readLogFile: partial.readLogFile ?? (async () => ""),
   };
@@ -280,4 +282,220 @@ describe("交接单持久化与写入回执", () => {
     const info = await stat(path.join(dir, "agent-handoffs.json"));
     expect(info.mode & 0o777).toBe(0o600);
   });
+
+  it("按已有 run 建立交接单，刷新和再次打开不复制、不覆盖，写入用草稿分组", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "handoff-run-"));
+    const file = path.join(dir, "agent-handoffs.json");
+    const dispatch = new DispatchStore(null, () => NOW);
+    const north = seedRun(dispatch, "task-north", "北窗样衣放在最上层。", {
+      implement: "11111111-1111-4111-8111-111111111111",
+      review: "22222222-2222-4222-8222-222222222222",
+    });
+    const south = seedRun(dispatch, "task-south", "南窗使用另一套目录。", {
+      implement: "33333333-3333-4333-8333-333333333333",
+      review: "44444444-4444-4444-8444-444444444444",
+    });
+    const bare = dispatch.book.openImplement({
+      draft: runDraft("task-empty", "空引用"),
+      target: { botId: "bot-cursor", botName: "纸样 Cursor", folder: "/Users/demo/paper-studio", approval: "ask" },
+      clientRequestId: "55555555-5555-4555-8555-555555555555",
+    });
+    const settings = await sampleSettings();
+    const sample = new SampleMemory(NOW);
+    const calls: string[] = [];
+    const app = createApp(
+      deps({
+        calls,
+        settings,
+        sample,
+        dispatch,
+        handoffs: new HandoffStore(file, () => NOW),
+      }),
+    );
+
+    const missing = await app.request("/api/handoffs/runs/not-a-run");
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ error: "没有这条派单" });
+
+    const blocked = await postRun(app, bare.run.id);
+    expect(blocked.status).toBe(400);
+    expect((await blocked.json()) as { error: string }).toMatchObject({ error: expect.stringMatching(/还没有编号/) });
+    expect(dispatch.book.listRuns().some((item) => item.id === bare.run.id)).toBe(true);
+
+    const preview = await app.request(`/api/handoffs/runs/${north.runId}`);
+    expect(preview.status).toBe(200);
+    const previewBody = (await preview.json()) as { handoff: HandoffSheet | null; blocker: string | null; context: { groupId: string } };
+    expect(previewBody.handoff).toBeNull();
+    expect(previewBody.blocker).toBeNull();
+    expect(previewBody.context.groupId).toBe("task-north");
+
+    const created = await postRun(app, north.runId, {
+      groupId: "task-south",
+      botId: "bot-forged",
+      taskId: "forged-task",
+      projectId: "forged-project",
+      apiKey: SECRET,
+    });
+    expect(created.status).toBe(200);
+    const createdBody = (await created.json()) as {
+      created: boolean;
+      handoff: HandoffSheet;
+      context: { sourceTask: string; phaseLabel: string; projectName: string };
+    };
+    expect(createdBody.created).toBe(true);
+    expect(createdBody.handoff.origin?.groupId).toBe("task-north");
+    expect(createdBody.handoff.origin?.projectId).toBe("project-task-north");
+    expect(createdBody.handoff.origin?.implementation.botId).toBe("bot-cursor");
+    expect(createdBody.handoff.taskId).toBe("task-task-north");
+    expect(createdBody.context.sourceTask).toContain("bot-codex / review-task-north");
+    expect(createdBody.context.phaseLabel).toBe("完成");
+    expect(createdBody.context.projectName).toBe("北窗纸样");
+    expect(JSON.stringify(createdBody)).not.toContain(SECRET);
+    expect(JSON.stringify(createdBody)).not.toContain("bot-forged");
+    expect(JSON.stringify(createdBody.handoff.origin?.citations)).not.toContain("南窗不该出现");
+
+    const saved = await app.request(`/api/handoffs/${createdBody.handoff.id}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ...createdBody.handoff,
+        conclusions: "北窗改过的实现结论，刷新后还在。",
+        origin: { ...createdBody.handoff.origin, groupId: "task-south" },
+        apiKey: SECRET,
+      }),
+    });
+    expect(saved.status).toBe(200);
+    const stored = await readFile(file, "utf8");
+    expect(stored).toContain("北窗改过的实现结论");
+    expect(stored).not.toContain(SECRET);
+
+    const reopened = await postRun(app, north.reviewRunId, { groupId: "main", botId: "bot-forged" });
+    expect(reopened.status).toBe(200);
+    const reopenedBody = (await reopened.json()) as { created: boolean; handoff: HandoffSheet; context: { roleLabel: string } };
+    expect(reopenedBody.created).toBe(false);
+    expect(reopenedBody.handoff.id).toBe(createdBody.handoff.id);
+    expect(reopenedBody.handoff.conclusions).toContain("北窗改过的实现结论");
+    expect(reopenedBody.handoff.origin?.groupId).toBe("task-north");
+    expect(reopenedBody.context.roleLabel).toBe("评审");
+    expect(await readFile(file, "utf8")).toContain("北窗改过的实现结论");
+
+    const other = await postRun(app, south.runId);
+    const otherBody = (await other.json()) as { handoff: HandoffSheet };
+    expect(other.status).toBe(200);
+    expect(otherBody.handoff.id).not.toBe(createdBody.handoff.id);
+    expect(otherBody.handoff.origin?.groupId).toBe("task-south");
+    expect(otherBody.handoff.origin?.projectName).toBe("北窗纸样");
+    expect(otherBody.handoff.requirements).toContain("task-south");
+
+    const listed = (await (await app.request("/api/handoffs")).json()) as { handoffs: HandoffSheet[] };
+    expect(listed.handoffs).toHaveLength(2);
+
+    const confirmed = await app.request(`/api/handoffs/${createdBody.handoff.id}/memories`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ questionId: "q-citations", groupId: "task-south", botId: "bot-forged" }),
+    });
+    expect(confirmed.status).toBe(200);
+    const confirmedBody = (await confirmed.json()) as {
+      receipt: { groupId: string; submissionId: string; status: string };
+      stampedSourceDescription: string;
+    };
+    expect(confirmedBody.receipt.groupId).toBe("task-north");
+    expect(confirmedBody.receipt.status).toBe("queued");
+    expect(confirmedBody.stampedSourceDescription).toMatch(/^submission:[0-9a-f-]{36} /);
+    const episode = sample.episodes.find((item) => item.group_id === "task-north");
+    expect(episode?.group_id).toBe("task-north");
+    expect(episode?.source_description).toBe(confirmedBody.stampedSourceDescription);
+    expect(sample.episodes.some((item) => item.group_id === "task-south" && item.source_description === confirmedBody.stampedSourceDescription)).toBe(false);
+    expect(calls).toEqual([]);
+
+    const restored = new HandoffStore(file, () => NOW);
+    await restored.load();
+    expect(restored.book.get(createdBody.handoff.id)?.conclusions).toContain("北窗改过的实现结论");
+    expect(restored.book.get(createdBody.handoff.id)?.origin?.groupId).toBe("task-north");
+  });
 });
+
+function runDraft(groupId: string, fact: string): TaskDraftSnapshot {
+  const current = DISPATCH_SAMPLE_DRAFT.facts[0]!;
+  const history = DISPATCH_SAMPLE_DRAFT.facts[2]!;
+  return {
+    ...DISPATCH_SAMPLE_DRAFT,
+    id: `draft-${groupId}`,
+    projectId: `project-${groupId}`,
+    projectName: "北窗纸样",
+    groupId,
+    goal: `${groupId} 的摆放决定`,
+    acceptance: `写回分组 ${groupId}。`,
+    facts:
+      groupId === "task-empty"
+        ? []
+        : [
+            { ...current, uuid: `fact-${groupId}`, fact, groupId },
+            { ...history, uuid: `old-${groupId}`, fact: `${groupId} 的旧决定`, groupId },
+            { ...current, uuid: "fact-foreign", fact: "南窗不该出现", groupId: "task-other" },
+          ],
+  };
+}
+
+function seedRun(
+  dispatch: DispatchStore,
+  groupId: string,
+  fact: string,
+  ids: { implement: string; review: string },
+): { runId: string; reviewRunId: string } {
+  const draft = runDraft(groupId, fact);
+  const opened = dispatch.book.openImplement({
+    draft,
+    target: { botId: draft.botId, botName: draft.botName, folder: draft.folder, approval: "ask" },
+    clientRequestId: ids.implement,
+  });
+  dispatch.book.markLaunched(opened.run.id, { botId: draft.botId, taskId: `task-${groupId}`, status: "working", replayed: false });
+  dispatch.book.applyWait(opened.run.id, {
+    status: "done",
+    activity: "已经写完",
+    needsApproval: false,
+    result: "北窗已经写完。",
+    cursor: null,
+    timedOut: false,
+  });
+  dispatch.book.applyRead(opened.run.id, {
+    status: "done",
+    title: "实现",
+    result: "北窗已经写完。",
+    lastReply: "北窗已经写完。",
+    conclusion: "北窗已经写完。",
+    completedAt: NOW.toISOString(),
+  });
+  const review = dispatch.book.openReview({
+    handoffId: opened.handoff.id,
+    target: { botId: "bot-codex", botName: "墨线 Codex", folder: draft.folder, approval: "ask" },
+    clientRequestId: ids.review,
+  });
+  dispatch.book.markLaunched(review.run.id, { botId: "bot-codex", taskId: `review-${groupId}`, status: "working", replayed: false });
+  dispatch.book.applyWait(review.run.id, {
+    status: "done",
+    activity: "已经写完",
+    needsApproval: false,
+    result: "同意沿用草稿分组。",
+    cursor: null,
+    timedOut: false,
+  });
+  dispatch.book.applyRead(review.run.id, {
+    status: "done",
+    title: "评审",
+    result: "同意沿用草稿分组。",
+    lastReply: "同意沿用草稿分组。",
+    conclusion: "同意沿用草稿分组。",
+    completedAt: NOW.toISOString(),
+  });
+  return { runId: opened.run.id, reviewRunId: review.run.id };
+}
+
+function postRun(app: ReturnType<typeof createApp>, runId: string, body: Record<string, unknown> = {}) {
+  return app.request(`/api/handoffs/runs/${runId}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}

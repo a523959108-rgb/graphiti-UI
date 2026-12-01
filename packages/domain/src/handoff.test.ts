@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DISPATCH_SAMPLE_DRAFT, DispatchBook, type TaskDraftSnapshot } from "./dispatch.js";
 import { SettingsError } from "./errors.js";
 import {
   HANDOFF_SAMPLE_IDS,
@@ -8,6 +9,8 @@ import {
   buildHandoffReviewPrompt,
   createHandoffSample,
   parseHandoffs,
+  runHandoffBlocker,
+  type RunHandoffSource,
 } from "./handoff.js";
 
 const SECRET = "sk-abcdefghij";
@@ -148,4 +151,225 @@ describe("多 Agent 交接单", () => {
     expect(edited.agent).toBe("Cursor");
     expect(JSON.stringify(edited)).not.toContain(SECRET);
   });
+
+  it("从派单建立交接单，再次打开不复制也不覆盖编辑，同名项目按分组隔开", () => {
+    const dispatch = new DispatchBook(() => NOW);
+    const north = finishCollaboration(dispatch, twin("task-north", "北窗样衣放在最上层。"), {
+      implement: "11111111-1111-4111-8111-111111111111",
+      review: "22222222-2222-4222-8222-222222222222",
+      conclusion: "同意沿用北窗分组。",
+    });
+    const south = finishCollaboration(dispatch, twin("task-south", "南窗使用另一套目录。"), {
+      implement: "33333333-3333-4333-8333-333333333333",
+      review: "44444444-4444-4444-8444-444444444444",
+      conclusion: "同意沿用南窗分组。",
+    });
+    const sheets = new HandoffBook(() => NOW);
+    const opened = sheets.openFromDispatch(north);
+    expect(opened.created).toBe(true);
+    expect(opened.handoff?.origin?.groupId).toBe("task-north");
+    expect(opened.handoff?.origin?.projectId).toBe("project-task-north");
+    expect(opened.handoff?.taskId).toBe("task-task-north");
+    expect(opened.handoff?.agent).toBe("纸样 Cursor");
+    expect(opened.handoff?.requirements).toBe("task-north 的摆放决定");
+    expect(opened.handoff?.origin?.implementation).toMatchObject({ botId: "bot-cursor", taskId: "task-task-north" });
+    expect(opened.handoff?.origin?.review).toMatchObject({ botId: "bot-codex", taskId: "review-task-north" });
+    expect(opened.handoff?.origin?.citations.map((item) => item.fact)).toEqual(["北窗样衣放在最上层。", "task-north 的旧决定"]);
+    expect(opened.handoff?.origin?.citations.map((item) => item.groupId)).toEqual(["task-north", "task-north"]);
+    expect(opened.context.sourceTask).toContain("bot-cursor / task-task-north");
+    expect(opened.context.sourceTask).toContain("bot-codex / review-task-north");
+    expect(opened.context.phaseLabel).toBe("完成");
+    expect(JSON.stringify(opened)).not.toContain("南窗不该出现");
+
+    const edited = sheets.updateImplementation(opened.handoff!.id, {
+      ...opened.handoff,
+      conclusions: "北窗改过的实现结论，仍留在这张单上。",
+      origin: { ...opened.handoff!.origin, groupId: "task-south", projectId: "project-task-south" },
+      groupId: "task-south",
+      botId: "bot-forged",
+    });
+    expect(edited.origin?.groupId).toBe("task-north");
+    expect(edited.origin?.projectId).toBe("project-task-north");
+
+    const again = sheets.openFromDispatch(sourceFor(dispatch, north.collaboration.reviewRunId!));
+    expect(again.created).toBe(false);
+    expect(again.handoff?.id).toBe(opened.handoff?.id);
+    expect(again.handoff?.conclusions).toContain("北窗改过的实现结论");
+    expect(again.context.roleLabel).toBe("评审");
+    expect(sheets.list()).toHaveLength(1);
+
+    const other = sheets.openFromDispatch(south);
+    expect(other.created).toBe(true);
+    expect(other.handoff?.id).not.toBe(opened.handoff?.id);
+    expect(other.handoff?.origin?.groupId).toBe("task-south");
+    expect(other.handoff?.origin?.projectName).toBe("北窗纸样");
+    expect(other.handoff?.requirements).toBe("task-south 的摆放决定");
+    expect(sheets.list()).toHaveLength(2);
+    expect(again.handoff?.conclusions).toContain("北窗改过的实现结论");
+
+    const roundTrip = parseHandoffs({
+      version: 1,
+      apiKey: SECRET,
+      handoffs: [{ ...opened.handoff, conclusions: edited.conclusions, apiKey: SECRET, embedding: [1] }],
+    });
+    expect(roundTrip[0]?.origin?.groupId).toBe("task-north");
+    expect(roundTrip[0]?.conclusions).toContain("北窗改过的实现结论");
+    expect(JSON.stringify(roundTrip)).not.toContain(SECRET);
+    expect(JSON.stringify(roundTrip)).not.toContain("embedding");
+  });
+
+  it("无效派单和缺少引用时给出可读原因，并且不建立交接单", () => {
+    const dispatch = new DispatchBook(() => NOW);
+    const draft = twin("task-north", "北窗样衣放在最上层。");
+    const opened = dispatch.openImplement({
+      draft,
+      target: { botId: "bot-cursor", botName: "纸样 Cursor", folder: "/Users/demo/paper-studio", approval: "ask" },
+      clientRequestId: "55555555-5555-4555-8555-555555555555",
+    });
+    const bare = sourceFor(dispatch, opened.run.id);
+    expect(runHandoffBlocker(bare)).toMatch(/还没有编号/);
+    const sheets = new HandoffBook(() => NOW);
+    expect(() => sheets.openFromDispatch(bare)).toThrow(/还没有编号/);
+    expect(sheets.list()).toEqual([]);
+
+    const empty = finishCollaboration(dispatch, { ...draft, id: "draft-empty", facts: [] }, {
+      implement: "66666666-6666-4666-8666-666666666666",
+      review: "77777777-7777-4777-8777-777777777777",
+      conclusion: "同意。",
+    });
+    expect(runHandoffBlocker(empty)).toMatch(/还没有已复核引用/);
+    expect(() => sheets.openFromDispatch(empty)).toThrow(/已复核引用/);
+
+    const crossed = finishCollaboration(
+      dispatch,
+      {
+        ...draft,
+        id: "draft-crossed",
+        facts: draft.facts.map((fact) => ({ ...fact, groupId: "task-south" })),
+      },
+      {
+        implement: "88888888-8888-4888-8888-888888888888",
+        review: "99999999-9999-4999-8999-999999999999",
+        conclusion: "同意。",
+      },
+    );
+    expect(runHandoffBlocker(crossed)).toMatch(/分组对不上/);
+  });
+
+  it("评审失败时留下实现结论，不能据此生成草稿", () => {
+    const dispatch = new DispatchBook(() => NOW);
+    const source = finishCollaboration(dispatch, twin("task-north", "北窗样衣放在最上层。"), {
+      implement: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      review: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      conclusion: "同意。",
+      failReview: true,
+    });
+    const sheet = new HandoffBook(() => NOW).openFromDispatch(source).handoff;
+    expect(sheet?.review?.status).toBe("failed");
+    expect(sheet?.review?.failure).toContain("评审没有完成");
+    expect(sheet?.conclusions).toContain("北窗已经写完");
+    expect(sheet?.requirements).toContain("task-north");
+    expect(() => buildHandoffMemoryDraft(sheet!, { questionId: "q-citations" })).toThrow(/评审失败/);
+  });
 });
+
+function twin(groupId: string, fact: string): TaskDraftSnapshot {
+  const current = DISPATCH_SAMPLE_DRAFT.facts[0]!;
+  const history = DISPATCH_SAMPLE_DRAFT.facts[2]!;
+  return {
+    ...DISPATCH_SAMPLE_DRAFT,
+    id: `draft-${groupId}`,
+    projectId: `project-${groupId}`,
+    projectName: "北窗纸样",
+    groupId,
+    goal: `${groupId} 的摆放决定`,
+    acceptance: `写回分组 ${groupId}。`,
+    facts: [
+      { ...current, uuid: `fact-${groupId}`, fact, groupId },
+      { ...history, uuid: `old-${groupId}`, fact: `${groupId} 的旧决定`, groupId },
+      { ...current, uuid: "fact-foreign", fact: "南窗不该出现", groupId: "task-other" },
+    ],
+  };
+}
+
+function finishCollaboration(
+  dispatch: DispatchBook,
+  draft: TaskDraftSnapshot,
+  input: { implement: string; review: string; conclusion: string; failReview?: boolean },
+): RunHandoffSource {
+  const opened = dispatch.openImplement({
+    draft,
+    target: { botId: draft.botId, botName: draft.botName, folder: draft.folder, approval: "ask" },
+    clientRequestId: input.implement,
+  });
+  dispatch.markLaunched(opened.run.id, { botId: draft.botId, taskId: `task-${draft.groupId}`, status: "working", replayed: false });
+  const conclusion = "北窗已经写完。";
+  dispatch.applyWait(opened.run.id, {
+    status: "done",
+    activity: "已经写完",
+    needsApproval: false,
+    result: conclusion,
+    cursor: null,
+    timedOut: false,
+  });
+  dispatch.applyRead(opened.run.id, {
+    status: "done",
+    title: "实现",
+    result: conclusion,
+    lastReply: conclusion,
+    conclusion,
+    completedAt: NOW.toISOString(),
+  });
+  const review = dispatch.openReview({
+    handoffId: opened.handoff.id,
+    target: { botId: "bot-codex", botName: "墨线 Codex", folder: draft.folder, approval: "ask" },
+    clientRequestId: input.review,
+  });
+  dispatch.markLaunched(review.run.id, {
+    botId: "bot-codex",
+    taskId: `review-${draft.groupId}`,
+    status: "working",
+    replayed: false,
+  });
+  if (input.failReview) {
+    dispatch.applyWait(review.run.id, {
+      status: "failed",
+      activity: "评审没有完成",
+      needsApproval: false,
+      result: "",
+      cursor: null,
+      timedOut: false,
+    });
+  } else {
+    dispatch.applyWait(review.run.id, {
+      status: "done",
+      activity: "已经写完",
+      needsApproval: false,
+      result: input.conclusion,
+      cursor: null,
+      timedOut: false,
+    });
+    dispatch.applyRead(review.run.id, {
+      status: "done",
+      title: "评审",
+      result: input.conclusion,
+      lastReply: input.conclusion,
+      conclusion: input.conclusion,
+      completedAt: NOW.toISOString(),
+    });
+  }
+  return sourceFor(dispatch, opened.run.id);
+}
+
+function sourceFor(dispatch: DispatchBook, runId: string): RunHandoffSource {
+  const run = dispatch.getRun(runId);
+  if (!run) throw new Error("missing run");
+  const collaboration = dispatch.getHandoff(run.handoffId);
+  if (!collaboration) throw new Error("missing handoff");
+  return {
+    run,
+    collaboration,
+    implementRun: collaboration.implementationRunId ? dispatch.getRun(collaboration.implementationRunId) : null,
+    reviewRun: collaboration.reviewRunId ? dispatch.getRun(collaboration.reviewRunId) : null,
+  };
+}

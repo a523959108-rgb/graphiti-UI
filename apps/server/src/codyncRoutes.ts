@@ -1,18 +1,34 @@
 import type { Hono } from "hono";
 import {
   CHECK_SUBMISSION_LABEL,
+  CODYNC_BOT_REVOKED_MESSAGE,
   CODYNC_UNNAMED_BOT,
+  McpCallError,
+  SettingsError,
+  ToolDeniedError,
+  assertCodyncBotAuthorized,
   buildCodyncDraft,
+  classifyCodyncImportResult,
+  codyncBotPermissionDenied,
   codyncSourceDescription,
   findCodyncImport,
   normalizeGroupId,
   parseThreadList,
   parseThreadRead,
+  parseWorkerCapabilities,
+  prepareCodyncBatch,
   presentReceipt,
   redact,
   stripSensitive,
+  summarizeCodyncBatch,
 } from "@graphiti-ui/domain";
-import type { CodyncImportRecord, CodyncTaskDetail, CodyncTaskSummary } from "@graphiti-ui/domain";
+import type {
+  CodyncBatchDraft,
+  CodyncBatchOutcome,
+  CodyncImportRecord,
+  CodyncTaskDetail,
+  CodyncTaskSummary,
+} from "@graphiti-ui/domain";
 import type { CodyncImportCaller } from "./codyncClient.js";
 import { CodyncUnavailable } from "./codyncClient.js";
 import type { MemoryReceiptDeps } from "./memoryReceipt.js";
@@ -26,6 +42,31 @@ const PAGE_LIMIT = 50;
 export interface CodyncRouteDeps extends MemoryReceiptDeps {
   codync: CodyncImportCaller;
   codyncImports: CodyncStore;
+}
+
+type ImportStatus = 200 | 400 | 403 | 404 | 500 | 502 | 503 | 504;
+
+interface ImportExecution {
+  status: ImportStatus;
+  payload: Record<string, unknown>;
+}
+
+interface BatchRow {
+  botId: string;
+  taskId: string;
+  name: string;
+  outcome: CodyncBatchOutcome;
+  retryable: boolean;
+  reconcile: boolean;
+  permissionRevoked: boolean;
+  status: ImportStatus;
+  duplicate: boolean;
+  unconfirmed: boolean;
+  message: string;
+  error: string;
+  checkHint: string;
+  receipt: unknown;
+  import: CodyncImportRecord | null;
 }
 
 export function mountCodyncRoutes(app: Hono, deps: CodyncRouteDeps): void {
@@ -65,7 +106,7 @@ export function mountCodyncRoutes(app: Hono, deps: CodyncRouteDeps): void {
     const taskId = c.req.param("taskId").trim();
     if (!botId || !taskId) return missing(c);
     const loaded = await loadDetail(deps, botId, taskId);
-    if (!loaded.ok) return loaded.status === 503 ? unavailable(c) : missing(c);
+    if (!loaded.ok) return loaded.status === 503 ? unavailable(c) : loaded.status === 403 ? revoked(c) : missing(c);
     const draft = buildCodyncDraft(loaded.detail, deps.settings.current.groupId);
     return c.json(
       stripSensitive({
@@ -77,44 +118,110 @@ export function mountCodyncRoutes(app: Hono, deps: CodyncRouteDeps): void {
   });
 
   app.post("/api/codync/imports", async (c) => {
+    const result = await executeCodyncImport(deps, await readObject(c));
+    return c.json(stripSensitive(result.payload), result.status);
+  });
+
+  app.post("/api/codync/imports/batch", async (c) => {
     const body = await readObject(c);
-    const botId = textField(body, "botId").trim();
-    const taskId = textField(body, "taskId").trim();
-    if (!botId || !taskId) return missing(c);
-    const groupId = normalizeGroupId(textField(body, "groupId").trim() || deps.settings.current.groupId);
-    const existing = findCodyncImport(deps.codyncImports.list(), botId, taskId, groupId);
-    if (existing) {
-      deps.logs.push("Codync", true, `${botId}/${taskId} 已导入过 ${groupId}`);
-      return c.json(stripSensitive(duplicatePayload(deps, existing)));
+    let prepared;
+    try {
+      prepared = prepareCodyncBatch({
+        groupId: body.groupId,
+        confirmed: body.groupConfirmed,
+        items: body.items,
+      });
+    } catch (error) {
+      const message = redact(error instanceof Error ? error.message : "批量导入无法开始");
+      return c.json({ error: message }, 400);
     }
-    const loaded = await loadDetail(deps, botId, taskId);
-    if (!loaded.ok) return loaded.status === 503 ? unavailable(c) : missing(c);
-    const result = await submitMemory(deps, {
-      name: redact(textField(body, "name")),
-      body: redact(textField(body, "body")),
-      groupId,
-      source: textField(body, "source") || "text",
-      sourceDescription: codyncSourceDescription(loaded.detail.botName),
-      referenceTime: loaded.detail.completedAt ?? "",
-    });
-    const receipt = receiptOf(result.payload);
-    if (!receipt) throw new Error("写入回执缺失");
-    const saved = await deps.codyncImports.save({
-      botId: loaded.detail.botId,
-      taskId: loaded.detail.taskId,
-      botName: loaded.detail.botName,
-      completedAt: loaded.detail.completedAt ?? "",
-      groupId: receipt.groupId || groupId,
-      submissionId: receipt.submissionId,
-      title: loaded.detail.title,
-    });
-    deps.logs.push("Codync", result.status === 200, `${loaded.detail.taskId} ${groupId}`);
-    return c.json(stripSensitive({ ...result.payload, duplicate: false, import: presentImport(saved) }), result.status);
+    const rows: BatchRow[] = [];
+    for (const item of prepared.items) {
+      const result = await executeCodyncImport(deps, {
+        botId: item.botId,
+        taskId: item.taskId,
+        groupId: prepared.groupId,
+        name: item.name,
+        body: item.body,
+        source: "text",
+      });
+      rows.push(presentBatchRow(item, result));
+    }
+    const summary = summarizeCodyncBatch(rows);
+    return c.json(
+      stripSensitive({
+        groupId: prepared.groupId,
+        partial: summary.partial,
+        summary: summary.text,
+        rows,
+      }),
+    );
   });
 
   app.get("/api/codync/imports", (c) => {
     return c.json(stripSensitive({ imports: deps.codyncImports.list().map(presentImport) }));
   });
+}
+
+/**
+ * 单条导入。批量只是按顺序调用它：去重、Bot 授权、提交标识和回执都留在这一处。
+ * 样例传输不查授权列表，避免共用样例任务被派单授权名单挡住。
+ */
+async function executeCodyncImport(deps: CodyncRouteDeps, body: Record<string, unknown>): Promise<ImportExecution> {
+  try {
+    return await importOne(deps, body);
+  } catch (error) {
+    const message = redact(error instanceof Error ? error.message : "请求失败");
+    deps.logs.push("错误", false, message);
+    return { status: failureStatus(error), payload: { error: message } };
+  }
+}
+
+async function importOne(deps: CodyncRouteDeps, body: Record<string, unknown>): Promise<ImportExecution> {
+  const botId = textField(body, "botId").trim();
+  const taskId = textField(body, "taskId").trim();
+  if (!botId || !taskId) return { status: 404, payload: { error: MISSING_MESSAGE } };
+  const groupId = normalizeGroupId(textField(body, "groupId").trim() || deps.settings.current.groupId);
+  const existing = findCodyncImport(deps.codyncImports.list(), botId, taskId, groupId);
+  if (existing) {
+    deps.logs.push("Codync", true, `${botId}/${taskId} 已导入过 ${groupId}`);
+    return { status: 200, payload: duplicatePayload(deps, existing) };
+  }
+  const denied = await botAuthorizationError(deps, botId);
+  if (denied) {
+    deps.logs.push("Codync", false, `${botId} 授权已撤销`);
+    return { status: 403, payload: { error: denied } };
+  }
+  const loaded = await loadDetail(deps, botId, taskId);
+  if (!loaded.ok) {
+    if (loaded.status === 503) return { status: 503, payload: { error: "Codync 未连接", connected: false } };
+    if (loaded.status === 403) return { status: 403, payload: { error: CODYNC_BOT_REVOKED_MESSAGE } };
+    return { status: 404, payload: { error: MISSING_MESSAGE } };
+  }
+  const result = await submitMemory(deps, {
+    name: redact(textField(body, "name")),
+    body: redact(textField(body, "body")),
+    groupId,
+    source: textField(body, "source") || "text",
+    sourceDescription: codyncSourceDescription(loaded.detail.botName),
+    referenceTime: loaded.detail.completedAt ?? "",
+  });
+  const receipt = receiptOf(result.payload);
+  if (!receipt) throw new Error("写入回执缺失");
+  const saved = await deps.codyncImports.save({
+    botId: loaded.detail.botId,
+    taskId: loaded.detail.taskId,
+    botName: loaded.detail.botName,
+    completedAt: loaded.detail.completedAt ?? "",
+    groupId: receipt.groupId || groupId,
+    submissionId: receipt.submissionId,
+    title: loaded.detail.title,
+  });
+  deps.logs.push("Codync", result.status === 200, `${loaded.detail.taskId} ${groupId}`);
+  return {
+    status: result.status,
+    payload: { ...result.payload, duplicate: false, import: presentImport(saved) },
+  };
 }
 
 function connectedMessage(transport: CodyncImportCaller["transport"]): string {
@@ -130,20 +237,49 @@ function missing(c: { json: (body: unknown, status?: number) => Response }): Res
   return c.json({ error: MISSING_MESSAGE }, 404);
 }
 
+function revoked(c: { json: (body: unknown, status?: number) => Response }): Response {
+  return c.json({ error: CODYNC_BOT_REVOKED_MESSAGE }, 403);
+}
+
 function isUnavailable(error: unknown): boolean {
   return error instanceof CodyncUnavailable || (error instanceof Error && error.name === "CodyncUnavailable");
+}
+
+function permissionText(error: unknown): boolean {
+  return codyncBotPermissionDenied(error instanceof Error ? error.message : "");
+}
+
+async function botAuthorizationError(deps: CodyncRouteDeps, botId: string): Promise<string | null> {
+  if (deps.codync.transport === "sample") return null;
+  if (typeof deps.codync.capabilities !== "function") return null;
+  let raw: unknown;
+  try {
+    raw = await deps.codync.capabilities();
+  } catch (error) {
+    if (isUnavailable(error)) return null;
+    if (permissionText(error)) return CODYNC_BOT_REVOKED_MESSAGE;
+    return null;
+  }
+  if (raw == null) return null;
+  try {
+    assertCodyncBotAuthorized(parseWorkerCapabilities(raw), botId);
+    return null;
+  } catch (error) {
+    if (error instanceof SettingsError) return error.message;
+    return null;
+  }
 }
 
 async function loadDetail(
   deps: CodyncRouteDeps,
   botId: string,
   taskId: string,
-): Promise<{ ok: true; detail: CodyncTaskDetail } | { ok: false; status: 404 | 503 }> {
+): Promise<{ ok: true; detail: CodyncTaskDetail } | { ok: false; status: 404 | 503 | 403 }> {
   let raw: unknown;
   try {
     raw = await deps.codync.read(botId, taskId);
   } catch (error) {
-    return { ok: false, status: isUnavailable(error) ? 503 : 404 };
+    return { ok: false, status: failureOf(error) };
   }
   if (raw == null) return { ok: false, status: 404 };
   let listed: CodyncTaskSummary | null = null;
@@ -151,7 +287,8 @@ async function loadDetail(
   try {
     listed = await findListedTask(deps.codync, botId, taskId);
   } catch (error) {
-    if (isUnavailable(error)) return { ok: false, status: 503 };
+    const status = failureOf(error);
+    if (status !== 404) return { ok: false, status };
     listFailed = true;
   }
   if (!listFailed && !listed) return { ok: false, status: 404 };
@@ -165,6 +302,12 @@ async function loadDetail(
   } catch {
     return { ok: false, status: 404 };
   }
+}
+
+function failureOf(error: unknown): 404 | 503 | 403 {
+  if (isUnavailable(error)) return 503;
+  if (permissionText(error)) return 403;
+  return 404;
 }
 
 async function findListedTask(codync: CodyncImportCaller, botId: string, taskId: string): Promise<CodyncTaskSummary | null> {
@@ -197,6 +340,42 @@ function presentImport(record: CodyncImportRecord): CodyncImportRecord {
   };
 }
 
+function presentBatchRow(item: CodyncBatchDraft, result: ImportExecution): BatchRow {
+  const error = typeof result.payload.error === "string" ? result.payload.error : "";
+  const message = typeof result.payload.message === "string" ? result.payload.message : "";
+  const duplicate = result.payload.duplicate === true;
+  const unconfirmed = result.payload.unconfirmed === true;
+  const classified = classifyCodyncImportResult({
+    status: result.status,
+    duplicate,
+    unconfirmed,
+    error: error || message,
+  });
+  const submissionId = submissionIdOf(result.payload);
+  return {
+    botId: item.botId,
+    taskId: item.taskId,
+    name: item.name,
+    outcome: classified.outcome,
+    retryable: classified.retryable,
+    reconcile: classified.reconcile && Boolean(submissionId),
+    permissionRevoked: classified.permissionRevoked,
+    status: result.status,
+    duplicate,
+    unconfirmed: classified.outcome === "unconfirmed",
+    message,
+    error,
+    checkHint: typeof result.payload.checkHint === "string" ? result.payload.checkHint : "",
+    receipt: result.payload.receipt ?? null,
+    import: asImportRecord(result.payload.import),
+  };
+}
+
+function asImportRecord(value: unknown): CodyncImportRecord | null {
+  if (!value || typeof value !== "object") return null;
+  return value as CodyncImportRecord;
+}
+
 function duplicatePayload(deps: CodyncRouteDeps, existing: CodyncImportRecord): Record<string, unknown> {
   const stored = deps.receipts.book.get(existing.submissionId);
   const mode = stored?.mode ?? deps.settings.current.mode;
@@ -227,6 +406,13 @@ function receiptOf(payload: Record<string, unknown>): { submissionId: string; gr
   return { submissionId, groupId };
 }
 
+function submissionIdOf(payload: Record<string, unknown>): string {
+  const receipt = receiptOf(payload);
+  if (receipt?.submissionId) return receipt.submissionId;
+  const record = asRecord(payload.import);
+  return typeof record.submissionId === "string" ? record.submissionId : "";
+}
+
 function botNameFrom(raw: unknown): string {
   const record = asRecord(raw);
   const thread = asRecord(record.thread);
@@ -235,6 +421,13 @@ function botNameFrom(raw: unknown): string {
     if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
   }
   return "";
+}
+
+function failureStatus(error: unknown): 400 | 403 | 502 | 500 {
+  if (error instanceof ToolDeniedError) return 403;
+  if (error instanceof SettingsError) return 400;
+  if (error instanceof McpCallError) return 502;
+  return 500;
 }
 
 async function readObject(c: { req: { json: () => Promise<unknown> } }): Promise<Record<string, unknown>> {

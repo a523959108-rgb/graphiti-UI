@@ -1,71 +1,12 @@
-.codync-page {
-  --bg: #ebe4d8;
-  --bg-2: #e4daca;
-  --ink: #1c1915;
-  --muted: #6e655c;
-  --line: #ddd3c4;
-  --card: #fbf7f1;
-  --green: #1e6b43;
-  --green-soft: #e6f3eb;
-  --amber-soft: #f6edd9;
-  --shadow: 0 1px 0 rgba(255, 252, 247, 0.8) inset, 0 12px 32px rgba(72, 52, 24, 0.06);
-  --radius: 18px;
-  color: var(--ink);
-}
-
-.codync-disconnected {
-  margin: 8px 0 0;
-  font-size: 16px;
-}
-
-.codync-layout {
+.codync-page form {
   display: grid;
-  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.codync-tasks,
-.codync-editor,
-.codync-editor form {
-  display: grid;
-  gap: 12px;
-}
-
-.codync-task {
-  display: grid;
-  gap: 4px;
-  width: 100%;
-  text-align: left;
-  background: var(--card);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 12px 14px;
-  box-shadow: var(--shadow);
-  cursor: pointer;
-}
-
-.codync-task h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.codync-task p {
-  margin: 0;
-}
-
-.codync-task.is-selected {
-  border-color: var(--green);
-  box-shadow: 0 0 0 2px rgba(30, 107, 67, 0.16);
+  gap: var(--space-3);
 }
 
 .codync-preview {
-  background: #ebe4d8;
-  color: #1c1915;
-  border-radius: 12px;
-  padding: 12px 14px;
+  background: var(--color-neutral-soft);
+  border-radius: var(--radius-control);
+  padding: var(--space-3);
 }
 
 .codync-preview p {
@@ -79,17 +20,36 @@
 }
 
 .codync-imports li + li {
-  margin-top: 4px;
+  margin-top: var(--space-1);
 }
 
 .codync-receipt {
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
   justify-items: start;
 }
 
-@media (max-width: 800px) {
-  .codync-layout {
-    grid-template-columns: 1fr;
-  }
+.codync-batch {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.codync-batch-item {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+}
+
+.codync-batch-item p {
+  margin: 0;
+}
+
+.codync-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
 }

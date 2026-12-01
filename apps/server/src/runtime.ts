@@ -1,14 +1,17 @@
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { SampleMemory, redact, taskPrepDraftToSnapshot } from "@graphiti-ui/domain";
+import { SampleMemory, redact } from "@graphiti-ui/domain";
 import { createApp } from "./app.js";
-import { bindDispatchSample, CodyncCaller } from "./codyncClient.js";
+import { createConfiguredIntegrationProbe } from "./integrationProbe.js";
+import { CodyncCaller } from "./codyncClient.js";
 import { CodyncStore } from "./codyncStore.js";
+import { CandidatesStore } from "./candidatesStore.js";
+import { DispatchStore, loadSampleThreads, readTaskDraftFile, saveSampleThreads } from "./dispatchStore.js";
 import { HandoffStore } from "./handoffStore.js";
-import { DispatchStore, loadSampleThreads, saveSampleThreads } from "./dispatchStore.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
 import { TaskPrepStore } from "./taskPrepStore.js";
 import { ReceiptStore } from "./receiptStore.js";
+import { RetrievalBaselineStore } from "./retrievalBaselineStore.js";
 import { RetrievalStore } from "./retrievalStore.js";
 import { SourceAliasStore } from "./sourceAliasStore.js";
 import { fetchTransport, McpClient } from "./mcpClient.js";
@@ -42,23 +45,29 @@ export async function createRuntime(dataFile?: string | null) {
   await receipts.load();
   const retrievalTests = new RetrievalStore(file ? path.join(path.dirname(file), "retrieval-tests.json") : null);
   await retrievalTests.load();
+  const retrievalBaselines = new RetrievalBaselineStore(
+    file ? path.join(path.dirname(file), "retrieval-baselines.json") : null,
+  );
+  await retrievalBaselines.load();
   const sourceAliases = new SourceAliasStore(file ? path.join(path.dirname(file), "source-aliases.json") : null);
   await sourceAliases.load();
   const memoryReviews = new MemoryReviewStore(file ? path.join(path.dirname(file), "memory-reviews.json") : null);
   await memoryReviews.load();
-  const dataDir = file ? path.dirname(file) : null;
-  const codyncImports = new CodyncStore(dataDir ? path.join(dataDir, "codync-imports.json") : null);
+  const codyncImports = new CodyncStore(file ? path.join(path.dirname(file), "codync-imports.json") : null);
   await codyncImports.load();
   const now = () => new Date();
-  const handoffs = new HandoffStore(dataDir ? path.join(dataDir, "agent-handoffs.json") : null);
-  await handoffs.load();
-  const taskPrep = new TaskPrepStore(dataDir ? path.join(dataDir, "task-prep.json") : null, now);
+  const taskPrep = new TaskPrepStore(file ? path.join(path.dirname(file), "task-prep.json") : null, now);
   await taskPrep.load();
+  const dataDir = file ? path.dirname(file) : null;
   const dispatch = new DispatchStore(dataDir ? path.join(dataDir, "dispatch-runs.json") : null, now);
   await dispatch.load();
+  const candidates = new CandidatesStore(dataDir ? path.join(dataDir, "candidates.json") : null, now);
+  await candidates.load();
   const sampleThreads = dataDir ? path.join(dataDir, "codync-sample-threads.json") : null;
   const sampleBoard = await loadSampleThreads(sampleThreads);
-  bindDispatchSample(sampleBoard, () => saveSampleThreads(sampleThreads, sampleBoard));
+  const codync = codyncCaller(settings, sampleBoard, () => saveSampleThreads(sampleThreads, sampleBoard));
+  const handoffs = new HandoffStore(file ? path.join(path.dirname(file), "agent-handoffs.json") : null, now);
+  await handoffs.load();
   const logs = new LogBuffer();
   const mcp = new McpClient(fetchTransport(fetch), () => settings.current.mcpUrl);
   const app = createApp({
@@ -71,18 +80,21 @@ export async function createRuntime(dataFile?: string | null) {
     sample: new SampleMemory(),
     receipts,
     retrievalTests,
+    retrievalBaselines,
     sourceAliases,
     memoryReviews,
-    codync: codyncCaller(settings),
+    codync,
     codyncImports,
-    handoffs,
     taskPrep,
     dispatch,
-    codyncFor: () => codyncCaller(settings),
-    readTaskDrafts: async () => {
-      const drafts = taskPrep.book.listDrafts().map(taskPrepDraftToSnapshot);
-      return drafts.length > 0 ? { drafts, gap: null } : { drafts: null, gap: null };
-    },
+    candidates,
+    codyncFor: () => codync,
+    readTaskDrafts: () => readTaskDraftFile(dataDir ? path.join(dataDir, "task-prep.json") : null),
+    integrationProbe: createConfiguredIntegrationProbe({
+      graphiti: mcp,
+      codync: new CodyncCaller(),
+    }),
+    handoffs,
     now,
     readLogFile: readLogTail,
     staticRoot: existingDirectory(process.env.GRAPHITI_UI_STATIC),
@@ -90,9 +102,13 @@ export async function createRuntime(dataFile?: string | null) {
   return { app };
 }
 
-/** 样例模式走共用样例，不启动子进程。其他模式用 stdio，令牌只留在 CODYNC_MCP_TOKEN。 */
-function codyncCaller(settings: SettingsStore): CodyncCaller {
-  const sample = new CodyncCaller({ transport: "sample" });
+/** 样例模式走共用样例，不启动子进程。其他模式用 stdio，令牌只留在 CODYNC_MCP_TOKEN。导入和派单是同一个调用器。 */
+function codyncCaller(
+  settings: SettingsStore,
+  sampleBoard: Awaited<ReturnType<typeof loadSampleThreads>>,
+  onSampleMutation: () => Promise<void>,
+): CodyncCaller {
+  const sample = new CodyncCaller({ transport: "sample", sampleBoard, onSampleMutation });
   const stdio = new CodyncCaller({ transport: "stdio" });
   const current = () => (settings.current.mode === "sample" ? sample : stdio);
   return {

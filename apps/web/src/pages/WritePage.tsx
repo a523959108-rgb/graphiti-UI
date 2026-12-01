@@ -2,16 +2,19 @@ import { useEffect, useState } from "react";
 import type { Settings } from "@graphiti-ui/domain";
 import { beijingInputToIso, formatBeijing, nowBeijingInput } from "../format";
 import type { GraphIntent } from "../intent";
-import { ReceiptPanel, submitMemory } from "../receipts";
+import { ReceiptHistory, submitMemory } from "../receipts";
+import { Button } from "../ui";
 
 export function WritePage({
   settings,
   liveConnected,
   onOpenGraph,
+  onOpenDiagnostic,
 }: {
   settings: Settings | null;
   liveConnected: boolean;
   onOpenGraph: (intent: Omit<GraphIntent, "nonce">) => void;
+  onOpenDiagnostic?: (submissionId: string) => void;
 }) {
   const sample = settings?.mode === "sample";
   const disconnected = !sample && !liveConnected;
@@ -24,6 +27,7 @@ export function WritePage({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [unconfirmed, setUnconfirmed] = useState(false);
+  const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [receiptKey, setReceiptKey] = useState(0);
 
@@ -39,6 +43,7 @@ export function WritePage({
     setError(null);
     setMessage(null);
     setUnconfirmed(false);
+    setPendingId(null);
     if (!name.trim()) {
       setError("名称不能是空的");
       return;
@@ -72,6 +77,7 @@ export function WritePage({
       });
       setMessage(result.message);
       setUnconfirmed(result.outcome === "unconfirmed");
+      setPendingId(result.outcome === "unconfirmed" ? result.receipt?.submissionId ?? null : null);
       setReceiptKey((value) => value + 1);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "写入失败");
@@ -172,7 +178,14 @@ export function WritePage({
         <div className={unconfirmed ? "banner banner-amber banner-action" : "banner banner-green banner-action"}>
           <p>{message}</p>
           {unconfirmed ? (
-            <span className="hint">请在下方「写入回执」点击「查一下是否已提交」，不要重复提交。</span>
+            <>
+              <span className="hint">请在下方「回执历史」点击「查一下是否已提交」，不要重复提交。</span>
+              {onOpenDiagnostic ? (
+                <Button variant="secondary" onClick={() => onOpenDiagnostic(pendingId ?? "")}>
+                  到集成诊断核对
+                </Button>
+              ) : null}
+            </>
           ) : (
             <button
               type="button"
@@ -192,7 +205,7 @@ export function WritePage({
         </div>
       ) : null}
       {error ? <div className="banner banner-danger">{error}</div> : null}
-      <ReceiptPanel refreshKey={receiptKey} />
+      <ReceiptHistory settings={settings} refreshKey={receiptKey} onOpenGraph={onOpenGraph} />
     </section>
   );
 }

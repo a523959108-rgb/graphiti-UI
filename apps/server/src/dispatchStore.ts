@@ -63,7 +63,7 @@ export async function readTaskDraftFile(filePath: string | null): Promise<{ draf
   } catch (error) {
     if (isMissing(error)) return { drafts: null, gap: null };
     const message = redact(error instanceof Error ? error.message : "任务草稿文件读不了").slice(0, 200);
-    return { drafts: null, gap: `读到了 task-projects.json，但还不能当草稿用：${message}` };
+    return { drafts: null, gap: `读到了 task-prep.json，但还不能当草稿用：${message}` };
   }
 }
 

@@ -1,16 +1,19 @@
 import { normalizeGroupId } from "./args.js";
-import type { TaskDraft } from "./taskPrep.js";
 import { codyncConclusion, codyncReadKey, codyncTimeToIso, CODYNC_SAMPLE_THREAD_LIST, CODYNC_SAMPLE_THREAD_READ } from "./codync.js";
 import { SettingsError } from "./errors.js";
 import { isSubmissionId } from "./receipt.js";
 import { redact } from "./redact.js";
+import { TASK_HISTORICAL_MARK, type TaskFactSnapshot } from "./taskPrep.js";
+import type { TemporalPhase } from "./temporal.js";
+
+export { TASK_HISTORICAL_MARK };
+export type { TaskFactSnapshot };
 
 /**
  * 派单、跟踪、接力评审和回写用的纯函数。
  * 这里不发起网络请求。工具结果里的未声明字段在解析时丢掉。
  */
 
-export const TASK_HISTORICAL_MARK = "历史背景";
 export const DISPATCH_REVIEW_MARK = "请评审";
 export const DISPATCH_REVIEW_FAIL_MARK = "模拟评审失败";
 export const DISPATCH_RETRIEVAL_QUERY = "派单回写";
@@ -19,9 +22,12 @@ export const DISPATCH_SAMPLE_FOLDER = "/Users/demo/paper-studio";
 export const DISPATCH_APPROVAL_NOTE = "请到 Codync 里处理这次审批。本控制台不能代你点批准。";
 
 export const DISPATCH_GAP_TASK_PREP =
-  "还没有已保存的任务草稿。下面这份是契约样例，用来把派单跑通。可以先在项目任务准备里保存草稿。";
+  "还没有读到 task-prep.json 里的草稿。先在项目里保存一份任务草稿，派单会用那一份，而不是样例契约。";
+/** 交接单已从项目工作台按 run 打开，不再放进 GET /api/dispatch 的缺口。 */
 export const DISPATCH_GAP_HANDOFF =
-  "实现和评审两个任务的引用记在 dispatch-runs.json，不改写交接单文件。";
+  "多 Agent 交接单已从当前派单打开。服务端读取 handoffs 里的 implementation / review（botId、taskId）和草稿冻结的 groupId，不另写一份任务编号。";
+export const DISPATCH_GAP_DIAGNOSTICS =
+  "本机集成诊断在左侧导航「集成诊断」。写入超时后用原回执的 submissionId 打开它，核对走现有回执接口，不会重新提交。";
 
 export const DISPATCH_STATUS_LABEL = {
   launching: "正在派单",
@@ -55,6 +61,12 @@ export interface WorkerBot {
   folder: string;
   projects: string[];
   level: AccessLevel;
+  /** worker_capabilities 是否返回了 level。缺失时按 deny 处理，避免把未知当成可派单。 */
+  levelKnown: boolean;
+  /** 实际返回的角色。没有角色字段时为空，不代表不能担任。 */
+  roles: DispatchRole[];
+  /** false 表示这次没有返回角色字段。 */
+  rolesKnown: boolean;
 }
 
 export interface WorkerAgent {
@@ -66,6 +78,8 @@ export interface WorkerAgent {
 
 export interface WorkerCapabilities {
   level: AccessLevel;
+  /** false 表示 you.level 缺失。此时不能把默认的 deny 说成只读授权。 */
+  levelKnown: boolean;
   threadsWithoutABot: boolean;
   folders: string[];
   bots: WorkerBot[];
@@ -77,18 +91,6 @@ export interface DispatchTarget {
   botName: string;
   folder: string;
   approval: ApprovalMode;
-}
-
-export interface TaskFactSnapshot {
-  uuid: string;
-  fact: string;
-  name: string;
-  groupId: string;
-  validAt: string | null;
-  invalidAt: string | null;
-  episodes: string[];
-  temporal: string;
-  historical: boolean;
 }
 
 export interface TaskDraftSnapshot {
@@ -179,6 +181,8 @@ export interface DispatchHandoff {
   implementationConclusion: string;
   reviewConclusion: string;
   reviewFailure: string | null;
+  /** 批准写入之前就落盘的提交标识。超时或进程重开后仍用它核对，不再另开一次写入。 */
+  reservedSubmissionId: string | null;
   adopted: AdoptedMemory | null;
   createdAt: string;
   updatedAt: string;
@@ -258,6 +262,7 @@ export function sampleCapabilitiesPayload(): Record<string, unknown> {
         folder: DISPATCH_SAMPLE_FOLDER,
         projects: [DISPATCH_SAMPLE_FOLDER],
         level: "auto",
+        roles: ["implement"],
       },
       {
         botId: "bot-codex",
@@ -266,6 +271,7 @@ export function sampleCapabilitiesPayload(): Record<string, unknown> {
         folder: DISPATCH_SAMPLE_FOLDER,
         projects: [DISPATCH_SAMPLE_FOLDER],
         level: "ask",
+        roles: ["review"],
       },
     ],
     agents: [
@@ -303,6 +309,7 @@ export function parseWorkerCapabilities(payload: unknown): WorkerCapabilities {
   }) : [];
   return {
     level: parseLevel(you.level),
+    levelKnown: you.level != null && you.level !== "",
     threadsWithoutABot: you.threadsWithoutABot === true,
     folders,
     bots,
@@ -368,32 +375,6 @@ export function parseThreadSummary(payload: unknown): ReadView {
     lastReply,
     conclusion: statusText === "done" ? codyncConclusion(result, lastReply) : "",
     completedAt: codyncTimeToIso(thread.endedAt),
-  };
-}
-
-export function taskPrepDraftToSnapshot(draft: TaskDraft): TaskDraftSnapshot {
-  return {
-    id: draft.id,
-    projectId: draft.projectId,
-    projectName: draft.projectName,
-    groupId: draft.groupId,
-    botId: draft.codyncBot,
-    botName: draft.codyncBot,
-    folder: draft.workdir,
-    goal: draft.goal,
-    acceptance: draft.acceptance,
-    constraints: draft.constraints,
-    facts: draft.facts.map((fact) => ({
-      uuid: fact.uuid,
-      fact: fact.fact,
-      name: fact.name,
-      groupId: fact.groupId,
-      validAt: fact.validAt,
-      invalidAt: fact.invalidAt,
-      episodes: [...fact.episodes],
-      temporal: fact.temporal,
-      historical: fact.historical,
-    })),
   };
 }
 
@@ -523,14 +504,41 @@ export class DispatchBook {
     this.handoffs = state.handoffs.map(cloneHandoff);
   }
 
-  openImplement(input: { draft: TaskDraftSnapshot; target: DispatchTarget; clientRequestId: string }): {
+  /**
+   * 同一个 clientRequestId 回到原来的实现派单。
+   * 超时后还没有 taskId 的那条优先复用，避免页面重开换了新编号又开一条。
+   * 已经有 taskId 时继续跟踪；只有 fresh 才会在上一条已经确认后另开一次。
+   */
+  openImplement(input: {
+    draft: TaskDraftSnapshot;
+    target: DispatchTarget;
+    clientRequestId: string;
+    fresh?: boolean;
+  }): {
     run: DispatchRun;
     handoff: DispatchHandoff;
   } {
     const clientRequestId = requireRequestId(input.clientRequestId);
     const existing = this.runs.find((item) => item.clientRequestId === clientRequestId);
     if (existing) {
+      if (existing.role !== "implement" || existing.draftId !== input.draft.id) {
+        throw new SettingsError("这个 clientRequestId 已经用于另一次派单");
+      }
       return { run: cloneRun(existing), handoff: cloneHandoff(this.mustHandoff(existing.handoffId)) };
+    }
+    const pending = this.latestRun(
+      (item) => item.role === "implement" && item.draftId === input.draft.id && item.status === "launching" && !item.taskId,
+    );
+    if (pending) {
+      return { run: cloneRun(pending), handoff: cloneHandoff(this.mustHandoff(pending.handoffId)) };
+    }
+    if (!input.fresh) {
+      const saved = this.latestRun(
+        (item) => item.role === "implement" && item.draftId === input.draft.id && Boolean(item.taskId),
+      );
+      if (saved) {
+        return { run: cloneRun(saved), handoff: cloneHandoff(this.mustHandoff(saved.handoffId)) };
+      }
     }
     this.assertRoom(true);
     const stamp = this.now().toISOString();
@@ -549,6 +557,7 @@ export class DispatchBook {
       implementationConclusion: "",
       reviewConclusion: "",
       reviewFailure: null,
+      reservedSubmissionId: null,
       adopted: null,
       createdAt: stamp,
       updatedAt: stamp,
@@ -585,6 +594,9 @@ export class DispatchBook {
       throw new SettingsError("实现任务还没完成，不能发起评审");
     }
     const current = handoff.reviewRunId ? this.runs.find((item) => item.id === handoff.reviewRunId) : undefined;
+    if (current && current.status === "launching" && !current.taskId) {
+      return { run: cloneRun(current), handoff: cloneHandoff(handoff) };
+    }
     if (current && current.status !== "failed" && current.status !== "stopped") {
       throw new SettingsError("已经有进行中的评审任务");
     }
@@ -673,6 +685,39 @@ export class DispatchBook {
     return { run: cloneRun(run), handoff: cloneHandoff(handoff) };
   }
 
+  /**
+   * 同一个交接只保留第一次预留的提交标识。
+   * 调用方应先把交接落盘，再去写入；之后无论超时还是重开，都回到这个标识。
+   */
+  reserveSubmission(handoffId: string, submissionId: string): string {
+    const handoff = this.mustHandoff(handoffId);
+    if (handoff.adopted) return handoff.adopted.submissionId;
+    if (handoff.reservedSubmissionId) return handoff.reservedSubmissionId;
+    if (!isSubmissionId(submissionId)) throw new SettingsError("提交标识不合法");
+    handoff.reservedSubmissionId = submissionId.toLowerCase();
+    handoff.updatedAt = this.now().toISOString();
+    return handoff.reservedSubmissionId;
+  }
+
+  resetUnsentAdoption(handoffId: string, submissionId: string, reserved: string | null): void {
+    const handoff = this.mustHandoff(handoffId);
+    if (handoff.adopted?.submissionId !== submissionId) return;
+    handoff.adopted = null;
+    handoff.reservedSubmissionId = reserved;
+  }
+
+  updateAdoption(handoffId: string, submissionId: string, result: Pick<AdoptedMemory,
+    "receiptStatus" | "retrievalCaseId" | "retrievalOutcome" | "factUuid"
+  >): DispatchHandoff {
+    const handoff = this.mustHandoff(handoffId);
+    if (!handoff.adopted || handoff.adopted.submissionId !== submissionId) {
+      throw new SettingsError("回执不属于这次交接");
+    }
+    Object.assign(handoff.adopted, result);
+    handoff.updatedAt = this.now().toISOString();
+    return cloneHandoff(handoff);
+  }
+
   recordAdopted(handoffId: string, adopted: AdoptedMemory): DispatchHandoff {
     const handoff = this.mustHandoff(handoffId);
     if (handoff.adopted) throw new SettingsError("这条交接已经入库");
@@ -687,6 +732,7 @@ export class DispatchBook {
       retrievalOutcome: adopted.retrievalOutcome,
       factUuid: adopted.factUuid ? clean(adopted.factUuid, 80) : null,
     };
+    handoff.reservedSubmissionId = handoff.adopted.submissionId;
     handoff.updatedAt = this.now().toISOString();
     return cloneHandoff(handoff);
   }
@@ -703,6 +749,14 @@ export class DispatchBook {
     if (run.role === "implement") handoff.implementation = ref;
     else handoff.review = ref;
     handoff.updatedAt = run.updatedAt;
+  }
+
+  private latestRun(match: (run: DispatchRun) => boolean): DispatchRun | null {
+    for (let index = this.runs.length - 1; index >= 0; index -= 1) {
+      const run = this.runs[index];
+      if (run && match(run)) return run;
+    }
+    return null;
   }
 
   private assertRoom(withHandoff: boolean): void {
@@ -749,7 +803,20 @@ export class SampleCodyncBoard {
   }
 
   listDone(): unknown {
-    return CODYNC_SAMPLE_THREAD_LIST;
+    const done = this.threads
+      .filter((item) => (item.phases[item.index] ?? "waiting") === "done")
+      .map((item) => ({
+        botId: item.botId,
+        bot: botLabel(item.botId),
+        taskId: item.taskId,
+        title: item.title,
+        status: "done",
+        activity: "已经写完",
+        startedAt: item.startedAt,
+        endedAt: new Date().toISOString(),
+        result: resultFor(item.message),
+      }));
+    return { threads: [...done, ...CODYNC_SAMPLE_THREAD_LIST.threads], next: null };
   }
 
   launch(args: Record<string, unknown>): Record<string, unknown> {
@@ -974,10 +1041,18 @@ function parseHandoff(value: unknown): DispatchHandoff {
     implementationConclusion: clean(record.implementationConclusion, 4000),
     reviewConclusion: clean(record.reviewConclusion, 4000),
     reviewFailure: record.reviewFailure == null || record.reviewFailure === "" ? null : clean(record.reviewFailure, 300),
+    reservedSubmissionId: parseOptionalSubmission(record.reservedSubmissionId),
     adopted,
     createdAt: requireTime(record.createdAt),
     updatedAt: requireTime(record.updatedAt),
   };
+}
+
+function parseOptionalSubmission(value: unknown): string | null {
+  if (value == null || value === "") return null;
+  const submissionId = text(value).toLowerCase();
+  if (!isSubmissionId(submissionId)) throw new SettingsError("提交标识不合法");
+  return submissionId;
 }
 
 function parseAdopted(value: unknown): AdoptedMemory {
@@ -1026,9 +1101,9 @@ function parseDraft(value: unknown): TaskDraftSnapshot {
     projectId: clean(record.projectId, 80),
     projectName: clean(record.projectName, 80) || "未命名项目",
     groupId: normalizeGroupId(text(record.groupId)),
-    botId: clean(record.botId, 80),
-    botName: clean(record.botName ?? record.bot, 80) || "无 Bot",
-    folder: clean(record.folder ?? record.workDirectory, 300),
+    botId: clean(record.botId, 80) || clean(record.codyncBot, 80),
+    botName: clean(record.botName ?? record.bot, 80) || clean(record.codyncBot, 80) || "无 Bot",
+    folder: clean(record.folder ?? record.workDirectory ?? record.workdir, 300),
     goal,
     acceptance: clean(record.acceptance ?? record.acceptanceCriteria, 4000),
     constraints: clean(record.constraints, 4000),
@@ -1036,12 +1111,23 @@ function parseDraft(value: unknown): TaskDraftSnapshot {
   };
 }
 
+function parsePhase(value: string, historical: boolean): TemporalPhase {
+  if (value === "pending" || value === "current" || value === "expired") return value;
+  return historical ? "expired" : "current";
+}
+
+function botLabel(botId: string): string {
+  if (botId === "bot-cursor") return "纸样 Cursor";
+  if (botId === "bot-codex") return "墨线 Codex";
+  return botId || "无 Bot";
+}
+
 function parseFact(value: unknown): TaskFactSnapshot {
   const record = asRecord(value);
   const uuid = clean(record.uuid, 80);
   if (!uuid) throw new SettingsError("事实编号不能是空的");
-  const temporal = clean(record.temporal, 40);
-  const historical = record.historical == null ? Boolean(temporal && temporal !== "current") : record.historical === true;
+  const historical = record.historical == null ? Boolean(clean(record.temporal, 40) && clean(record.temporal, 40) !== "current") : record.historical === true;
+  const temporal = parsePhase(clean(record.temporal, 40), historical);
   const episodes = stringList(record.episodes, 20, 80);
   return {
     uuid,
@@ -1060,6 +1146,7 @@ function parseBot(value: unknown): WorkerBot | null {
   const row = asRecord(value);
   const botId = clean(row.botId, 80);
   if (!botId) return null;
+  const roles = parseRoles(row.roles ?? row.role);
   return {
     botId,
     name: clean(row.name, 80) || "无 Bot",
@@ -1067,7 +1154,21 @@ function parseBot(value: unknown): WorkerBot | null {
     folder: clean(row.folder, 300),
     projects: stringList(row.projects, 40, 300),
     level: parseLevel(row.level),
+    levelKnown: row.level != null && row.level !== "",
+    roles: roles.roles,
+    rolesKnown: roles.known,
   };
+}
+
+function parseRoles(value: unknown): { roles: DispatchRole[]; known: boolean } {
+  if (value == null || value === "") return { roles: [], known: false };
+  const source = Array.isArray(value) ? value : [value];
+  const roles: DispatchRole[] = [];
+  for (const item of source) {
+    if (item !== "implement" && item !== "review") continue;
+    if (!roles.includes(item)) roles.push(item);
+  }
+  return { roles, known: true };
 }
 
 function parseAgent(value: unknown): WorkerAgent | null {
@@ -1182,6 +1283,7 @@ function cloneHandoff(handoff: DispatchHandoff): DispatchHandoff {
     draft: cloneDraft(handoff.draft),
     implementation: handoff.implementation ? { ...handoff.implementation } : null,
     review: handoff.review ? { ...handoff.review } : null,
+    reservedSubmissionId: handoff.reservedSubmissionId,
     adopted: handoff.adopted ? { ...handoff.adopted } : null,
   };
 }

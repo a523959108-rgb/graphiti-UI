@@ -1,0 +1,131 @@
+.context-pack-draft {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: stretch;
+}
+
+.context-pack-draft .task-draft {
+  min-width: 0;
+}
+
+.context-pack-open {
+  align-self: center;
+  min-height: 44px;
+}
+
+.context-pack-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgba(33, 40, 32, 0.28);
+}
+
+.context-pack-dialog {
+  width: min(720px, 100%);
+  max-height: min(90vh, 860px);
+  overflow: auto;
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-overlay);
+}
+
+.context-pack-dialog:focus {
+  outline: none;
+}
+
+.context-pack-dialog:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.context-pack-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.context-pack-head h2 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 30px;
+  font-weight: 600;
+}
+
+.context-pack-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.context-pack-field {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.context-pack-preview {
+  width: 100%;
+  min-height: 220px;
+  max-height: 48vh;
+  margin: 0;
+  padding: var(--space-3);
+  resize: vertical;
+  border: 1px solid var(--color-border);
+  border-left: 2px solid var(--color-accent);
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+  white-space: pre-wrap;
+  overflow: auto;
+}
+
+.context-pack-dialog .btn {
+  min-height: 44px;
+}
+
+@media (max-width: 720px) {
+  .context-pack-draft {
+    grid-template-columns: 1fr;
+  }
+
+  .context-pack-open {
+    width: 100%;
+  }
+
+  .context-pack-backdrop {
+    padding: var(--space-3);
+    align-items: end;
+  }
+
+  .context-pack-dialog {
+    max-height: 92vh;
+    padding: var(--space-4);
+  }
+
+  .context-pack-preview {
+    min-height: 180px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .context-pack-dialog {
+    scroll-behavior: auto;
+  }
+}

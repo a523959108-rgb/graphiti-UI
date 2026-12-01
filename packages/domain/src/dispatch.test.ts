@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DISPATCH_APPROVAL_NOTE,
   DISPATCH_SAMPLE_DRAFT,
+  DISPATCH_SAMPLE_FOLDER,
   DISPATCH_STATUS_LABEL,
   DispatchBook,
   SampleCodyncBoard,
@@ -216,6 +217,78 @@ describe("派单契约", () => {
     expect(JSON.stringify(state)).not.toContain("sk-sample");
     expect(JSON.stringify(state)).not.toContain("hidden");
     expect(state.handoffs[0]?.implementation?.taskId).toBe("task-sim-1");
+    expect(state.handoffs[0]?.reservedSubmissionId).toBeNull();
+  });
+
+  it("未确认的实现和评审会回到原来的 run，已保存的 taskId 不会另开，fresh 才会新开", () => {
+    const book = new DispatchBook(() => NOW);
+    const target = { botId: "bot-cursor", botName: "纸样 Cursor", folder: DISPATCH_SAMPLE_FOLDER, approval: "ask" as const };
+    const opened = book.openImplement({ draft: DISPATCH_SAMPLE_DRAFT, target, clientRequestId: REQUEST });
+    book.markTimeout(opened.run.id, "派单超时");
+    const other = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const again = book.openImplement({
+      draft: DISPATCH_SAMPLE_DRAFT,
+      target: { ...target, approval: "auto" },
+      clientRequestId: other,
+      fresh: true,
+    });
+    expect(again.run.id).toBe(opened.run.id);
+    expect(again.run.clientRequestId).toBe(REQUEST);
+    expect(again.run.target.approval).toBe("ask");
+    expect(book.listRuns()).toHaveLength(1);
+
+    book.markLaunched(opened.run.id, { botId: "bot-cursor", taskId: "task-sim-1", status: "waiting", replayed: false });
+    const tracked = book.openImplement({ draft: DISPATCH_SAMPLE_DRAFT, target, clientRequestId: other });
+    expect(tracked.run.id).toBe(opened.run.id);
+    expect(tracked.run.taskId).toBe("task-sim-1");
+    const fresh = book.openImplement({ draft: DISPATCH_SAMPLE_DRAFT, target, clientRequestId: other, fresh: true });
+    expect(fresh.run.id).not.toBe(opened.run.id);
+    expect(fresh.run.clientRequestId).toBe(other);
+    expect(book.listHandoffs()).toHaveLength(2);
+
+    book.markLaunched(opened.run.id, { botId: "bot-cursor", taskId: "task-sim-1", status: "done", replayed: false });
+    book.applyRead(opened.run.id, {
+      status: "done",
+      title: "实现",
+      result: "冬季样衣应放在最上层。",
+      lastReply: "冬季样衣应放在最上层。",
+      conclusion: "冬季样衣应放在最上层。",
+      completedAt: NOW.toISOString(),
+    });
+    const reviewTarget = { botId: "bot-codex", botName: "墨线 Codex", folder: DISPATCH_SAMPLE_FOLDER, approval: "ask" as const };
+    const review = book.openReview({ handoffId: opened.handoff.id, target: reviewTarget, clientRequestId: REVIEW_REQUEST });
+    book.markTimeout(review.run.id, "评审超时");
+    const retried = book.openReview({
+      handoffId: opened.handoff.id,
+      target: reviewTarget,
+      clientRequestId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    });
+    expect(retried.run.id).toBe(review.run.id);
+    expect(retried.run.clientRequestId).toBe(REVIEW_REQUEST);
+    expect(book.listRuns().filter((item) => item.role === "review")).toHaveLength(1);
+    expect(() => book.openImplement({ draft: DISPATCH_SAMPLE_DRAFT, target, clientRequestId: REVIEW_REQUEST })).toThrow(
+      /另一次派单/,
+    );
+  });
+
+  it("预留的提交标识落盘后不变，第二次预留不会换成新的", () => {
+    const book = new DispatchBook(() => NOW);
+    const opened = book.openImplement({
+      draft: DISPATCH_SAMPLE_DRAFT,
+      target: {
+        botId: "bot-cursor",
+        botName: "纸样 Cursor",
+        folder: DISPATCH_SAMPLE_FOLDER,
+        approval: "ask",
+      },
+      clientRequestId: REQUEST,
+    });
+    const reserved = "dddddddd-dddd-4ddd-8ddd-dddddddddd42";
+    expect(book.reserveSubmission(opened.handoff.id, reserved)).toBe(reserved);
+    expect(book.reserveSubmission(opened.handoff.id, REQUEST)).toBe(reserved);
+    const parsed = parseDispatchState({ version: 1, runs: book.listRuns(), handoffs: book.listHandoffs() });
+    expect(parsed.handoffs[0]?.reservedSubmissionId).toBe(reserved);
+    expect(parsed.handoffs[0]?.adopted).toBeNull();
   });
 
   it("能读对方草稿文件里的别名字段", () => {

@@ -1,0 +1,70 @@
+.card.project-inbox {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.card.project-inbox > .project-inbox-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.card.project-inbox h3.ui-section-title {
+  margin: 0;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+.project-inbox-goal,
+.project-inbox .ui-row-title,
+.project-inbox .ui-row-meta {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.project-inbox-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.project-inbox-filters .btn,
+.project-inbox-action {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
+@media (max-width: 420px) {
+  .card.project-inbox {
+    padding: var(--space-3);
+  }
+
+  .project-inbox-action {
+    width: 100%;
+  }
+
+  .project-inbox .ui-definition {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .project-inbox .ui-definition dt {
+    margin-top: var(--space-2);
+  }
+
+  .project-inbox .ui-definition dt:first-of-type {
+    margin-top: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .project-inbox .btn,
+  .project-inbox .ui-row {
+    transition: none;
+  }
+}
