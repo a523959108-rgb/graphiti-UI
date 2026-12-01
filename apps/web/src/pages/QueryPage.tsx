@@ -27,6 +27,7 @@ import { CorrectionForm, CorrectionLaunchButton } from "../receipts";
 import type { ReviewHandoff } from "../review/handoff";
 import type { TimelineEntityRef, TimelineHandoff } from "../timeline/handoff";
 import { getTemporalState, TEMPORAL_STATE_LABEL } from "../temporal";
+import { Button, Feedback, SelectableList, StatusLabel, statusToneForPhase, Workspace } from "../ui";
 
 interface LastSearchMeta {
   tab: QueryTab;
@@ -34,6 +35,17 @@ interface LastSearchMeta {
   groupId: string;
   limit: number;
 }
+
+interface EpisodeTrace {
+  episodes: MemoryEpisode[];
+  missing: string[];
+  rangeNote: string;
+}
+
+type TraceResult = { fact: MemoryFact } & (
+  | { state: "ready"; data: EpisodeTrace; error: null }
+  | { state: "error"; data: null; error: string }
+);
 
 export function QueryPage({
   settings,
@@ -65,12 +77,29 @@ export function QueryPage({
     nodes: null,
     episodes: null,
   });
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [traceResult, setTraceResult] = useState<TraceResult | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
 
   useEffect(() => {
     const next = settings?.groupId;
     if (!next) return;
     setGroupId((current) => (current === "main" ? next : current));
   }, [settings?.groupId]);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (showTools !== "none") {
+        setShowTools("none");
+        return;
+      }
+      setDetailOpen(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showTools]);
 
   async function runSearch(params: { tab: QueryTab; query: string; groupId: string; limit: number }) {
     setError(null);
@@ -192,6 +221,21 @@ export function QueryPage({
     });
   }
 
+  function selectItem(uuid: string) {
+    setSelectedKey(uuid);
+    setDetailOpen(true);
+    setCopied(null);
+  }
+
+  async function copyUuid(uuid: string) {
+    try {
+      await navigator.clipboard.writeText(uuid);
+      setCopied(uuid);
+    } catch {
+      setCopied("");
+    }
+  }
+
   const activeMeta = lastMeta[tab];
   const visibleFacts = useMemo(() => {
     if (!facts) return null;
@@ -202,14 +246,56 @@ export function QueryPage({
     }
   }, [facts, asOf.asOfDate, asOf.phases]);
 
-  const count = error
-    ? null
-    : tab === "facts"
-      ? visibleFacts?.length
-      : tab === "nodes"
-        ? nodes?.length
-        : episodes?.length;
+  const activeItems: Array<MemoryFact | MemoryNode | MemoryEpisode> =
+    tab === "facts" ? (visibleFacts ?? []) : tab === "nodes" ? (nodes ?? []) : (episodes ?? []);
 
+  useEffect(() => {
+    setSelectedKey((current) => {
+      if (current && activeItems.some((item) => item.uuid === current)) return current;
+      return activeItems[0]?.uuid ?? null;
+    });
+  }, [tab, visibleFacts, nodes, episodes]);
+
+  const selectedFact = tab === "facts" ? ((visibleFacts ?? []).find((item) => item.uuid === selectedKey) ?? null) : null;
+
+  useEffect(() => {
+    if (!selectedFact) return;
+    const fact = selectedFact;
+    if (fact.episodes.length === 0) {
+      setTraceResult({
+        fact,
+        state: "ready",
+        data: { episodes: [], missing: [], rangeNote: "这条事实没有来源 UUID。" },
+        error: null,
+      });
+      return;
+    }
+    const controller = new AbortController();
+    void api<EpisodeTrace>("/api/episodes/trace", {
+      method: "POST",
+      signal: controller.signal,
+      body: JSON.stringify({ groupId: fact.group_id, uuids: fact.episodes }),
+    }).then(
+      (data) => {
+        if (controller.signal.aborted) return;
+        setTraceResult({ fact, state: "ready", data, error: null });
+      },
+      (caught: unknown) => {
+        if (controller.signal.aborted) return;
+        setTraceResult({
+          fact,
+          state: "error",
+          data: null,
+          error: caught instanceof Error ? caught.message : "来源读取失败",
+        });
+      },
+    );
+    return () => controller.abort();
+  }, [selectedFact]);
+
+  const currentTrace = traceResult?.fact === selectedFact ? traceResult : null;
+
+  const count = error ? null : activeItems.length;
   const cutoffDate = useMemo(() => {
     if (!asOf.asOfDate) return null;
     try {
@@ -218,14 +304,21 @@ export function QueryPage({
       return null;
     }
   }, [asOf.asOfDate]);
-
   const now = new Date();
+  const counts: Record<QueryTab, number | null> = {
+    facts: visibleFacts ? visibleFacts.length : null,
+    nodes: nodes ? nodes.length : null,
+    episodes: episodes ? episodes.length : null,
+  };
+
+  const selectedNode = tab === "nodes" ? ((nodes ?? []).find((item) => item.uuid === selectedKey) ?? null) : null;
+  const selectedEpisode = tab === "episodes" ? ((episodes ?? []).find((item) => item.uuid === selectedKey) ?? null) : null;
 
   return (
     <section className="page">
       <div className="page-head">
         <h2>查询</h2>
-        <p>事实和节点需要查询词。近期片段按分组读取，不跑语义搜索。点击结果可带上下文精准跳到图谱。</p>
+        <p>搜索事实或节点，也可按分组读取近期片段。选中结果后查看证据。</p>
       </div>
 
       <div className="query-top-row">
@@ -246,36 +339,38 @@ export function QueryPage({
               onClick={() => {
                 setError(null);
                 setTab(id);
+                setDetailOpen(false);
                 setLimit((current) => Math.min(current, id === "nodes" ? 50 : id === "episodes" ? 30 : 80));
               }}
             >
               {label}
+              {counts[id] != null ? <span className="tab-count">{counts[id]}</span> : null}
             </button>
           ))}
         </div>
 
         <div className="button-row">
-          <button
-            type="button"
-            className={showTools === "asof" ? "btn btn-sm" : "btn btn-ghost btn-sm"}
+          <Button
+            variant="secondary"
+            aria-pressed={showTools === "asof"}
             onClick={() => setShowTools((prev) => (prev === "asof" ? "none" : "asof"))}
           >
             {asOf.asOfDate ? `截至 ${asOf.asOfDate}` : "截至某日"}
-          </button>
-          <button
-            type="button"
-            className={showTools === "saved" ? "btn btn-sm" : "btn btn-ghost btn-sm"}
+          </Button>
+          <Button
+            variant="secondary"
+            aria-pressed={showTools === "saved"}
             onClick={() => setShowTools((prev) => (prev === "saved" ? "none" : "saved"))}
           >
             收藏查询
-          </button>
-          <button
-            type="button"
-            className={showTools === "evidence" ? "btn btn-sm" : "btn btn-ghost btn-sm"}
+          </Button>
+          <Button
+            variant="secondary"
+            aria-pressed={showTools === "evidence"}
             onClick={() => setShowTools((prev) => (prev === "evidence" ? "none" : "evidence"))}
           >
             复制证据
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -292,7 +387,7 @@ export function QueryPage({
             <input
               aria-label="查询词"
               value={query}
-              placeholder={tab === "facts" ? "输入关键字搜索事实，例如：Relate、回环" : "输入关键字搜索节点"}
+              placeholder={tab === "facts" ? "输入关键字搜索事实" : "输入关键字搜索节点"}
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
@@ -313,15 +408,13 @@ export function QueryPage({
           />
         </label>
         <div className="query-submit">
-          <button className="btn" type="submit" disabled={busy}>
+          <Button type="submit" loading={busy}>
             {busy ? "搜索中…" : tab === "episodes" ? "读取片段" : "搜索"}
-          </button>
+          </Button>
         </div>
       </form>
 
-      {showTools === "asof" ? (
-        <AsOfDateControl value={asOf} onChange={setAsOf} facts={facts ?? undefined} />
-      ) : null}
+      {showTools === "asof" ? <AsOfDateControl value={asOf} onChange={setAsOf} facts={facts ?? undefined} /> : null}
       {showTools === "saved" ? (
         <SavedQueryList
           draft={{
@@ -344,9 +437,29 @@ export function QueryPage({
         />
       ) : null}
 
-      {error ? <div className="banner banner-danger">{error}</div> : null}
+      {error ? (
+        <Feedback tone="error" title="请求失败">
+          {error}
+        </Feedback>
+      ) : null}
 
-      {count != null && activeMeta ? (
+      {!error && busy && activeItems.length === 0 ? (
+        <Feedback tone="loading" title={tab === "episodes" ? "正在读取片段" : "正在搜索"} />
+      ) : null}
+      {!error && !busy && !activeMeta ? (
+        <Feedback tone="empty" title="还没有查询">
+          输入查询词后搜索。近期片段可以直接按分组读取。
+        </Feedback>
+      ) : null}
+      {!error && activeMeta && count === 0 ? (
+        <Feedback tone="empty" title="没有结果">
+          {tab === "facts" && asOf.asOfDate && facts && facts.length > 0
+            ? `原始 ${facts.length} 条，已按截至 ${asOf.asOfDate} 筛掉。可以换一个日期，或再打开「截至某日」清空。`
+            : "换一个查询词、分组或截至日期后再搜。"}
+        </Feedback>
+      ) : null}
+
+      {count != null && activeMeta && count > 0 ? (
         <div className="result-summary">
           <span>
             在分组 <strong className="mono-inline">{activeMeta.groupId}</strong> 中找到 <strong>{count}</strong> 条
@@ -356,9 +469,8 @@ export function QueryPage({
               : "。"}
           </span>
           {tab !== "episodes" && activeMeta.query ? (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
+            <Button
+              variant="secondary"
               onClick={() =>
                 onOpenGraph({
                   kind: "search",
@@ -372,226 +484,424 @@ export function QueryPage({
               }
             >
               在图谱中查看这次搜索
-            </button>
+            </Button>
           ) : null}
           {tab === "facts" && facts && facts.length > 0 ? (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
+            <Button
+              variant="secondary"
               title="把这次事实查询结果交给待核对，不再发一次查询"
               onClick={() => onOpenReview({ origin: "query", facts: facts.map((fact) => reviewFactFromMemory(fact)) })}
             >
               待核对这些事实
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : null}
 
-      <div className="results">
-        {tab === "facts"
-          ? (visibleFacts ?? []).map((fact) => {
-              const state = cutoffDate ? phaseOfFact(fact, cutoffDate) : getTemporalState(fact.valid_at, fact.invalid_at, now);
-              const stateLabel = cutoffDate ? AS_OF_LABEL[state] : TEMPORAL_STATE_LABEL[state];
-              const jumpGroup = activeMeta?.groupId ?? (groupId.trim() || fact.group_id);
-              const isCorrecting = correctingId === fact.uuid;
-              return (
-                <article key={fact.uuid} className="result">
-                  <div className="result-head">
-                    <div className="badge-row">
-                      <span className={`state-pill state-${state}`}>{stateLabel}</span>
-                      <span className="tag-pill">{fact.name}</span>
-                      <span className="tag-pill tag-muted">分组 {fact.group_id}</span>
-                      <span className="tag-pill tag-muted">来源 {fact.episodes.length} 条</span>
-                    </div>
-                  </div>
-                  <h3>{fact.fact}</h3>
-                  <p className="meta">
-                    有效自 {formatBeijing(fact.valid_at)}
-                    {fact.invalid_at ? ` · 失效于 ${formatBeijing(fact.invalid_at)}` : ""}
-                  </p>
-                  <div className="result-foot">
-                    <span className="mono">{fact.uuid}</span>
-                    <div className="button-row">
-                      <CorrectionLaunchButton
-                        onLaunch={() => setCorrectingId((cur) => (cur === fact.uuid ? null : fact.uuid))}
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() =>
-                          onOpenGraph({
-                            kind: "fact",
-                            query: activeMeta?.query || fact.fact,
-                            highlight: fact.uuid,
-                            groupId: jumpGroup,
-                            sourceTab: "facts",
-                            limit: activeMeta?.limit ?? limit,
-                            asOf: asOf.asOfDate ? asOf : undefined,
-                            fact,
-                          })
-                        }
-                      >
-                        在图谱中查看
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        title="用这次已加载的事实，包括已失效的关系"
-                        onClick={() =>
-                          openEntityTimeline({
-                            uuid: fact.source_node_uuid,
-                            name: "",
-                            groupId: jumpGroup,
-                            labels: [],
-                          })
-                        }
-                      >
-                        出发实体时间线
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        title="用这次已加载的事实，包括已失效的关系"
-                        onClick={() =>
-                          openEntityTimeline({
-                            uuid: fact.target_node_uuid,
-                            name: "",
-                            groupId: jumpGroup,
-                            labels: [],
-                          })
-                        }
-                      >
-                        目标实体时间线
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        disabled={markingId === fact.uuid || !activeMeta}
-                        onClick={() => void markExpected(fact)}
-                      >
-                        {markingId === fact.uuid ? "保存中…" : markedIds[fact.uuid] ? "已设为预期" : "设为预期命中"}
-                      </button>
-                    </div>
-                  </div>
-                  {isCorrecting ? (
-                    <CorrectionForm
-                      target={{
-                        uuid: fact.uuid,
-                        name: fact.name,
-                        fact: fact.fact,
-                        groupId: fact.group_id || jumpGroup,
-                        validAt: fact.valid_at,
-                        invalidAt: fact.invalid_at,
-                      }}
-                      onCancel={() => setCorrectingId(null)}
-                    />
-                  ) : null}
-                </article>
-              );
-            })
-          : null}
-
-        {tab === "nodes"
-          ? (nodes ?? []).map((node) => {
-              const jumpGroup = activeMeta?.groupId ?? (groupId.trim() || node.group_id);
-              return (
-                <article key={node.uuid} className="result">
-                  <div className="result-head">
-                    <div className="badge-row">
-                      {(node.labels.length > 0 ? node.labels : ["Entity"]).map((label) => (
-                        <span key={label} className="tag-pill">
-                          <span className="swatch" style={{ background: colorFor([label]) }} />
-                          {label}
-                        </span>
-                      ))}
-                      <span className="tag-pill tag-muted">分组 {node.group_id}</span>
-                    </div>
-                  </div>
-                  <h3>{node.name}</h3>
-                  <p className="meta">创建于 {formatBeijing(node.created_at)}</p>
-                  {node.summary ? <p className="result-body">{node.summary}</p> : null}
-                  <div className="result-foot">
-                    <span className="mono">{node.uuid}</span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() =>
-                        onOpenGraph({
-                          kind: "node",
-                          query: activeMeta?.query || node.name,
-                          highlight: node.uuid,
-                          groupId: jumpGroup,
-                          sourceTab: "nodes",
-                          limit: activeMeta?.limit ?? limit,
-                          node,
-                        })
-                      }
-                    >
-                      在图谱中查看
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      title="用已经加载的事实打开这个实体的时间线，缺的关系再由图谱接口补一次"
-                      onClick={() =>
-                        openEntityTimeline({
-                          uuid: node.uuid,
-                          name: node.name,
-                          groupId: jumpGroup,
-                          labels: node.labels,
-                        })
-                      }
-                    >
-                      查看时间线
-                    </button>
-                  </div>
-                </article>
-              );
-            })
-          : null}
-
-        {tab === "episodes"
-          ? (episodes ?? []).map((episode, index) => {
-              const jumpGroup = activeMeta?.groupId ?? (groupId.trim() || episode.group_id);
-              return (
-                <article key={episode.uuid} className="result">
-                  <div className="result-head">
-                    <div className="badge-row">
-                      <span className="tag-pill">#{index + 1}</span>
-                      <span className="tag-pill">{episode.source || "text"}</span>
-                      <span className="tag-pill tag-muted">{episode.source_description || "无来源说明"}</span>
-                      <span className="tag-pill tag-muted">分组 {episode.group_id}</span>
-                    </div>
-                  </div>
-                  <h3>{episode.name}</h3>
-                  <p className="meta">{formatBeijing(episode.created_at)}</p>
-                  <p className="result-body">{episode.content}</p>
-                  <div className="result-foot">
-                    <span className="mono">{episode.uuid}</span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() =>
-                        onOpenGraph({
-                          kind: "episode",
-                          query: "",
-                          episodeName: episode.name,
-                          highlight: episode.uuid,
-                          groupId: jumpGroup,
-                          sourceTab: "episodes",
-                          limit: activeMeta?.limit ?? limit,
-                          episode,
-                        })
-                      }
-                    >
-                      在图谱中查看
-                    </button>
-                  </div>
-                </article>
-              );
-            })
-          : null}
-      </div>
+      {activeItems.length > 0 ? (
+        <Workspace
+          listLabel="查询结果"
+          detailLabel="证据"
+          listTitle="结果"
+          detailTitle="证据"
+          detailOpen={detailOpen}
+          onCloseDetail={() => setDetailOpen(false)}
+          list={
+            <SelectableList
+              items={activeItems}
+              getKey={(item) => item.uuid}
+              selectedKey={selectedKey}
+              onSelect={(item) => selectItem(item.uuid)}
+              label={tab === "facts" ? "事实" : tab === "nodes" ? "节点" : "近期片段"}
+              renderItem={(item) =>
+                tab === "facts" ? (
+                  <FactRow fact={item as MemoryFact} cutoffDate={cutoffDate} now={now} />
+                ) : tab === "nodes" ? (
+                  <NodeRow node={item as MemoryNode} />
+                ) : (
+                  <EpisodeRow episode={item as MemoryEpisode} />
+                )
+              }
+            />
+          }
+          detail={
+            selectedFact ? (
+              <FactDetail
+                fact={selectedFact}
+                cutoffDate={cutoffDate}
+                now={now}
+                jumpGroup={activeMeta?.groupId ?? (groupId.trim() || selectedFact.group_id)}
+                correcting={correctingId === selectedFact.uuid}
+                marking={markingId === selectedFact.uuid}
+                marked={Boolean(markedIds[selectedFact.uuid])}
+                canMark={Boolean(activeMeta)}
+                trace={currentTrace?.data ?? null}
+                traceState={currentTrace?.state ?? "loading"}
+                traceError={currentTrace?.error ?? null}
+                copied={copied}
+                onCopy={(uuid) => void copyUuid(uuid)}
+                onCorrect={() => setCorrectingId((current) => (current === selectedFact.uuid ? null : selectedFact.uuid))}
+                onCancelCorrect={() => setCorrectingId(null)}
+                onGraph={() =>
+                  onOpenGraph({
+                    kind: "fact",
+                    query: activeMeta?.query || selectedFact.fact,
+                    highlight: selectedFact.uuid,
+                    groupId: activeMeta?.groupId ?? (groupId.trim() || selectedFact.group_id),
+                    sourceTab: "facts",
+                    limit: activeMeta?.limit ?? limit,
+                    asOf: asOf.asOfDate ? asOf : undefined,
+                    fact: selectedFact,
+                  })
+                }
+                onSourceTimeline={() =>
+                  openEntityTimeline({
+                    uuid: selectedFact.source_node_uuid,
+                    name: "",
+                    groupId: activeMeta?.groupId ?? (groupId.trim() || selectedFact.group_id),
+                    labels: [],
+                  })
+                }
+                onTargetTimeline={() =>
+                  openEntityTimeline({
+                    uuid: selectedFact.target_node_uuid,
+                    name: "",
+                    groupId: activeMeta?.groupId ?? (groupId.trim() || selectedFact.group_id),
+                    labels: [],
+                  })
+                }
+                onMark={() => void markExpected(selectedFact)}
+              />
+            ) : selectedNode ? (
+              <NodeDetail
+                node={selectedNode}
+                copied={copied}
+                onCopy={(uuid) => void copyUuid(uuid)}
+                onGraph={() =>
+                  onOpenGraph({
+                    kind: "node",
+                    query: activeMeta?.query || selectedNode.name,
+                    highlight: selectedNode.uuid,
+                    groupId: activeMeta?.groupId ?? (groupId.trim() || selectedNode.group_id),
+                    sourceTab: "nodes",
+                    limit: activeMeta?.limit ?? limit,
+                    node: selectedNode,
+                  })
+                }
+                onTimeline={() =>
+                  openEntityTimeline({
+                    uuid: selectedNode.uuid,
+                    name: selectedNode.name,
+                    groupId: activeMeta?.groupId ?? (groupId.trim() || selectedNode.group_id),
+                    labels: selectedNode.labels,
+                  })
+                }
+              />
+            ) : selectedEpisode ? (
+              <EpisodeDetail
+                episode={selectedEpisode}
+                copied={copied}
+                onCopy={(uuid) => void copyUuid(uuid)}
+                onGraph={() =>
+                  onOpenGraph({
+                    kind: "episode",
+                    query: "",
+                    episodeName: selectedEpisode.name,
+                    highlight: selectedEpisode.uuid,
+                    groupId: activeMeta?.groupId ?? (groupId.trim() || selectedEpisode.group_id),
+                    sourceTab: "episodes",
+                    limit: activeMeta?.limit ?? limit,
+                    episode: selectedEpisode,
+                  })
+                }
+              />
+            ) : (
+              <Feedback tone="empty" title="还没有选中">
+                在左侧列表选择一条。
+              </Feedback>
+            )
+          }
+        />
+      ) : null}
     </section>
+  );
+}
+
+function FactRow({ fact, cutoffDate, now }: { fact: MemoryFact; cutoffDate: Date | null; now: Date }) {
+  const state = cutoffDate ? phaseOfFact(fact, cutoffDate) : getTemporalState(fact.valid_at, fact.invalid_at, now);
+  const stateLabel = cutoffDate ? AS_OF_LABEL[state] : TEMPORAL_STATE_LABEL[state];
+  return (
+    <>
+      <span className="ui-row-title">{fact.fact}</span>
+      <span className="ui-row-meta">
+        <StatusLabel tone={statusToneForPhase(state)}>{stateLabel}</StatusLabel>
+        <span>{fact.group_id}</span>
+        <span className="ui-mono">{formatBeijing(fact.valid_at)}</span>
+      </span>
+    </>
+  );
+}
+
+function NodeRow({ node }: { node: MemoryNode }) {
+  return (
+    <>
+      <span className="ui-row-title">{node.name}</span>
+      <span className="ui-row-meta">
+        <StatusLabel tone="neutral">{node.labels[0] || "节点"}</StatusLabel>
+        <span>{node.group_id}</span>
+        <span className="ui-mono">{formatBeijing(node.created_at)}</span>
+      </span>
+    </>
+  );
+}
+
+function EpisodeRow({ episode }: { episode: MemoryEpisode }) {
+  return (
+    <>
+      <span className="ui-row-title">{episode.name}</span>
+      <span className="ui-row-meta">
+        <StatusLabel tone="neutral">{episode.source || "片段"}</StatusLabel>
+        <span>{episode.group_id}</span>
+        <span className="ui-mono">{formatBeijing(episode.created_at)}</span>
+      </span>
+    </>
+  );
+}
+
+function UuidLine({ uuid, copied, onCopy }: { uuid: string; copied: string | null; onCopy: (uuid: string) => void }) {
+  return (
+    <div className="button-row">
+      <span className="ui-mono">{uuid}</span>
+      <Button variant="text" onClick={() => onCopy(uuid)}>
+        {copied === uuid ? "已复制" : copied === "" ? "剪贴板不可用" : "复制 UUID"}
+      </Button>
+    </div>
+  );
+}
+
+function FactDetail({
+  fact,
+  cutoffDate,
+  now,
+  jumpGroup,
+  correcting,
+  marking,
+  marked,
+  canMark,
+  trace,
+  traceState,
+  traceError,
+  copied,
+  onCopy,
+  onCorrect,
+  onCancelCorrect,
+  onGraph,
+  onSourceTimeline,
+  onTargetTimeline,
+  onMark,
+}: {
+  fact: MemoryFact;
+  cutoffDate: Date | null;
+  now: Date;
+  jumpGroup: string;
+  correcting: boolean;
+  marking: boolean;
+  marked: boolean;
+  canMark: boolean;
+  trace: EpisodeTrace | null;
+  traceState: "idle" | "loading" | "ready" | "error";
+  traceError: string | null;
+  copied: string | null;
+  onCopy: (uuid: string) => void;
+  onCorrect: () => void;
+  onCancelCorrect: () => void;
+  onGraph: () => void;
+  onSourceTimeline: () => void;
+  onTargetTimeline: () => void;
+  onMark: () => void;
+}) {
+  const state = cutoffDate ? phaseOfFact(fact, cutoffDate) : getTemporalState(fact.valid_at, fact.invalid_at, now);
+  const stateLabel = cutoffDate ? AS_OF_LABEL[state] : TEMPORAL_STATE_LABEL[state];
+  return (
+    <div>
+      <div className="badge-row">
+        <StatusLabel tone={statusToneForPhase(state)}>{stateLabel}</StatusLabel>
+        <span className="ui-meta">{fact.name}</span>
+      </div>
+      <h3 className="ui-section-title ui-follow">{fact.fact}</h3>
+      <dl className="ui-definition">
+        <dt>分组</dt>
+        <dd>{fact.group_id}</dd>
+        <dt>生效</dt>
+        <dd className="ui-mono">{formatBeijing(fact.valid_at)}</dd>
+        <dt>失效</dt>
+        <dd className="ui-mono">{formatBeijing(fact.invalid_at)}</dd>
+      </dl>
+      <UuidLine uuid={fact.uuid} copied={copied} onCopy={onCopy} />
+      <div className="button-row ui-follow">
+        <Button onClick={onGraph}>在图谱中查看</Button>
+        <CorrectionLaunchButton onLaunch={onCorrect} />
+        <Button variant="secondary" title="用这次已加载的事实，包括已失效的关系" onClick={onSourceTimeline}>
+          出发实体时间线
+        </Button>
+        <Button variant="secondary" title="用这次已加载的事实，包括已失效的关系" onClick={onTargetTimeline}>
+          目标实体时间线
+        </Button>
+        <Button variant="text" disabled={marking || !canMark} onClick={onMark}>
+          {marking ? "保存中…" : marked ? "已设为预期" : "设为预期命中"}
+        </Button>
+      </div>
+      {correcting ? (
+        <CorrectionForm
+          target={{
+            uuid: fact.uuid,
+            name: fact.name,
+            fact: fact.fact,
+            groupId: fact.group_id || jumpGroup,
+            validAt: fact.valid_at,
+            invalidAt: fact.invalid_at,
+          }}
+          onCancel={onCancelCorrect}
+        />
+      ) : null}
+      <SourceTrace trace={trace} traceState={traceState} traceError={traceError} copied={copied} onCopy={onCopy} />
+      {traceState === "error" && fact.episodes.map((uuid) => (
+        <UuidLine key={uuid} uuid={uuid} copied={copied} onCopy={onCopy} />
+      ))}
+    </div>
+  );
+}
+
+function SourceTrace({
+  trace,
+  traceState,
+  traceError,
+  copied,
+  onCopy,
+}: {
+  trace: EpisodeTrace | null;
+  traceState: "idle" | "loading" | "ready" | "error";
+  traceError: string | null;
+  copied: string | null;
+  onCopy: (uuid: string) => void;
+}) {
+  if (traceState === "loading") return <Feedback tone="loading" title="正在读取来源" />;
+  if (traceState === "error") {
+    return (
+      <Feedback tone="unreadable" title="来源不可读">
+        {traceError || "这次没有读到来源正文。"}
+      </Feedback>
+    );
+  }
+  if (!trace || traceState !== "ready") return null;
+  return (
+    <div className="ui-evidence-block">
+      <p className="ui-section-title">来源</p>
+      {trace.rangeNote ? <p className="ui-meta">{trace.rangeNote}</p> : null}
+      {trace.episodes.map((episode) => (
+        <div key={episode.uuid}>
+          <p className="ui-meta">
+            {episode.name || "来源"} · {episode.source_description || "无来源说明"}
+          </p>
+          {episode.content.trim() ? (
+            <p className="ui-evidence-body">{episode.content}</p>
+          ) : (
+            <Feedback tone="unreadable" title="读不到来源正文">
+              来源 UUID 仍保留。
+            </Feedback>
+          )}
+          <UuidLine uuid={episode.uuid} copied={copied} onCopy={onCopy} />
+        </div>
+      ))}
+      {trace.missing.map((uuid) => (
+        <div key={uuid}>
+          <Feedback tone="unreadable" title="来源不在可读范围">
+            正文读不到，UUID 保留。
+          </Feedback>
+          <UuidLine uuid={uuid} copied={copied} onCopy={onCopy} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function NodeDetail({
+  node,
+  copied,
+  onCopy,
+  onGraph,
+  onTimeline,
+}: {
+  node: MemoryNode;
+  copied: string | null;
+  onCopy: (uuid: string) => void;
+  onGraph: () => void;
+  onTimeline: () => void;
+}) {
+  return (
+    <div>
+      <div className="badge-row">
+        {(node.labels.length > 0 ? node.labels : ["Entity"]).map((label) => (
+          <span key={label} className="tag-pill">
+            <span className="swatch" style={{ background: colorFor([label]) }} />
+            {label}
+          </span>
+        ))}
+      </div>
+      <h3 className="ui-section-title ui-follow">{node.name}</h3>
+      {node.summary ? <p className="ui-evidence-body">{node.summary}</p> : null}
+      <dl className="ui-definition">
+        <dt>分组</dt>
+        <dd>{node.group_id}</dd>
+        <dt>创建</dt>
+        <dd className="ui-mono">{formatBeijing(node.created_at)}</dd>
+      </dl>
+      <UuidLine uuid={node.uuid} copied={copied} onCopy={onCopy} />
+      <div className="button-row ui-follow">
+        <Button onClick={onGraph}>在图谱中查看</Button>
+        <Button variant="secondary" title="用已经加载的事实打开这个实体的时间线，缺的关系再由图谱接口补一次" onClick={onTimeline}>
+          查看时间线
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function EpisodeDetail({
+  episode,
+  copied,
+  onCopy,
+  onGraph,
+}: {
+  episode: MemoryEpisode;
+  copied: string | null;
+  onCopy: (uuid: string) => void;
+  onGraph: () => void;
+}) {
+  return (
+    <div>
+      <div className="badge-row">
+        <StatusLabel tone="neutral">{episode.source || "text"}</StatusLabel>
+        <span className="ui-meta">{episode.source_description || "无来源说明"}</span>
+      </div>
+      <h3 className="ui-section-title ui-follow">{episode.name}</h3>
+      <dl className="ui-definition">
+        <dt>分组</dt>
+        <dd>{episode.group_id}</dd>
+        <dt>时间</dt>
+        <dd className="ui-mono">{formatBeijing(episode.created_at)}</dd>
+      </dl>
+      {episode.content.trim() ? (
+        <p className="ui-evidence-body">{episode.content}</p>
+      ) : (
+        <Feedback tone="unreadable" title="读不到来源正文">
+          片段 UUID 仍保留。
+        </Feedback>
+      )}
+      <UuidLine uuid={episode.uuid} copied={copied} onCopy={onCopy} />
+      <div className="button-row ui-follow">
+        <Button onClick={onGraph}>在图谱中查看</Button>
+      </div>
+    </div>
   );
 }
