@@ -18,6 +18,19 @@
 
 有效期沿用控制台的 `temporalPhase`：已失效只看 `invalid_at`，尚未生效只看 `valid_at`。`expired_at` 单独出现不会把事实判成已失效。已失效的事实仍然返回。
 
+## 从设置页生成
+
+控制台左侧「设置」里有「项目记忆连接器」。
+
+- 选择已有项目时，分组用该项目记录里的 Graphiti 分组，页面只展示，不能改成别的。
+- 不选项目时要自己填写分组。空白不会回退到 `main`。手写 `main` 仍然表示就是这个分组。
+- 模式要显式选样例或实时，没有默认。
+- 「生成配置」向服务器要 JSON。入口是服务器解析的 `apps/server/dist/projectMemoryMcp.js`。实时模式的地址是设置里已经保存的回环 URL。请求不能带命令、可执行文件、凭据或另一套地址，服务器也不会按这些字段去执行。
+- 「复制 JSON」复制这一段。页面上的步骤对应 Codync 的 Extensions → Connectors → Custom connector → Config。
+- 「测试连接器」由用户点击后，走现有连接器代码做只读检查：`initialize`、`tools/list`，以及在绑定分组里查询样例项目「同名项目」。四种结果分开显示：还没有构建产物、Graphiti 服务不可用、没有命中、连接器可用。结果里不会出现另一分组的正文。
+
+云上的自动化用样例和假 MCP，不启动 Codync，也不连接真实的 `127.0.0.1:8765`。
+
 ## 粘贴到 Codync
 
 Extensions → Connectors → Custom connector → Config。把下面整段贴进去，并把 `node` 参数里的路径换成这台机器上的绝对路径。样例模式不需要本机 Graphiti 进程。
@@ -90,9 +103,10 @@ npm run accept:project-memory
 
 ## 需要在本机复验
 
-云环境没有 Codync 桌面，也没有真实的 Graphiti 进程。下面两项要在你自己的机器上做：
+云环境没有 Codync 桌面，也没有真实的 Graphiti 进程。设置页、只读测试和 `accept:project-memory` 都在云上用样例或假 MCP 跑过。下面这些要在 Mac 上的 Codync 里做：
 
-1. 把上面的 Config 贴进 Codync Custom connector（路径换成绝对路径）。连接器应能启动，并只列出这三个只读工具。向 Bot 查询「同名项目」，应只看到 alpha 分组的两条样例，其中一条是已失效。
-2. 把环境改成 `live` 和你的真实分组，且 Graphiti 已在 `127.0.0.1:8765` 监听。用一条只存在于该分组的项目名试查询。非回环的 `GRAPHITI_MCP_URL` 应导致进程拒绝启动。
+1. 在那台 Mac 上打开本控制台的「设置」，选项目或填写真实分组，生成 JSON。确认 `args` 是那台机器 `npm run build` 之后的绝对路径。云上生成的 Linux 路径不能直接拿去贴。
+2. 把这段 Config 贴进 Codync：Extensions → Connectors → Custom connector → Config。连接器应能启动，并只列出这三个只读工具。向 Bot 查询「同名项目」，样例模式下应只看到 alpha 分组的两条，其中一条是已失效。
+3. 把模式改成实时，分组写成你的真实 `group_id`，且 Graphiti 已在设置里的回环地址监听。用一条只存在于该分组的项目名试查询。设置页里，Graphiti 没监听时应显示「服务不可用」，而不是「没有命中」。非回环地址仍应在保存设置时被拒绝。
 
-公共导航和跨分支接线不在这个改动里。
+公共导航没有新增入口。设置页原来的来源别名还在同一页下面。

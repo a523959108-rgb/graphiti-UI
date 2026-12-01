@@ -49,6 +49,7 @@ import { mountDispatchRoutes } from "./dispatchRoutes.js";
 import type { DispatchStore } from "./dispatchStore.js";
 import { mountContextPackRoutes } from "./contextPackRoutes.js";
 import { mountProjectInboxRoutes } from "./projectInboxRoutes.js";
+import { mountProjectMemoryRoutes, type ProjectMemoryRouteDeps } from "./projectMemoryRoutes.js";
 import { mountTaskPrepRoutes } from "./taskPrepRoutes.js";
 import { TaskPrepStore } from "./taskPrepStore.js";
 import { RetrievalBaselineStore } from "./retrievalBaselineStore.js";
@@ -88,6 +89,8 @@ export interface AppDeps {
   readTaskDrafts?: () => Promise<{ drafts: TaskDraftSnapshot[] | null; gap: string | null }>;
   /** 未传入时，本机诊断返回「尚未接线」。样例诊断不使用它。 */
   integrationProbe?: IntegrationProbe | null;
+  /** 测试注入。生产环境不传，项目记忆连接器自己解析入口。 */
+  projectMemoryProbe?: Pick<ProjectMemoryRouteDeps, "resolveEntry" | "callTool">;
   now: () => Date;
   readLogFile: (filePath: string) => Promise<string>;
   staticRoot?: string | null;
@@ -368,6 +371,14 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   mountTaskPrepRoutes(app, { logs: deps.logs, taskPrep });
+  mountProjectMemoryRoutes(app, {
+    logs: deps.logs,
+    settings: deps.settings,
+    taskPrep,
+    now: deps.now,
+    resolveEntry: deps.projectMemoryProbe?.resolveEntry,
+    callTool: deps.projectMemoryProbe?.callTool,
+  });
   mountContextPackRoutes(app, {
     logs: deps.logs,
     taskPrep,
