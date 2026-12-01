@@ -22,8 +22,6 @@ export const DISPATCH_GAP_TASK_PREP =
   "还没有已保存的任务草稿。下面这份是契约样例，用来把派单跑通。可以先在项目任务准备里保存草稿。";
 export const DISPATCH_GAP_HANDOFF =
   "多 Agent 交接单页面尚未交付。实现和评审两个任务的引用记在 dispatch-runs.json，没有改写对方的交接单。";
-export const DISPATCH_GAP_IMPORT_SERVER =
-  "任务结论导入的服务端还在对齐，未合并 cursor/codync-import-checks。派单和导入共用同一个 CodyncCaller，没有另写一套客户端。";
 
 export const DISPATCH_STATUS_LABEL = {
   launching: "正在派单",
