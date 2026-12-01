@@ -16,6 +16,12 @@
   margin-top: 12px;
 }
 
+.dispatch-bots {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
 .dispatch-facts {
   margin: 8px 0 0;
   padding-left: 18px;

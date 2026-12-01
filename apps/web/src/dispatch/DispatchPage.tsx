@@ -1,10 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { CandidateSource, DispatchHandoff, DispatchRunView, TaskDraftSnapshot, WorkerCapabilities } from "@graphiti-ui/domain";
-import { DISPATCH_APPROVAL_NOTE } from "@graphiti-ui/domain";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  DISPATCH_APPROVAL_NOTE,
+  suggestDispatchBots,
+  type BotAssignment,
+  type BotChoice as BotChoiceModel,
+  type BotSuggestResult,
+  type CandidateSource,
+  type DispatchHandoff,
+  type DispatchRunView,
+  type TaskDraftSnapshot,
+  type WorkerCapabilities,
+} from "@graphiti-ui/domain";
 import { ApiError, api } from "../api";
 import { formatBeijing } from "../format";
 import { CandidateQueue } from "../candidates/CandidateQueue";
 import { Button } from "../ui";
+import { BotChoice } from "./BotChoice";
 import "./dispatch.css";
 
 interface DispatchBoard {
@@ -12,6 +23,7 @@ interface DispatchBoard {
   transport: string;
   connected: boolean;
   message: string;
+  capabilityDetail?: string;
   draftSource: string;
   gaps: string[];
   capabilities: WorkerCapabilities | null;
@@ -63,12 +75,11 @@ export function DispatchPage({
 } = {}) {
   const [board, setBoard] = useState<DispatchBoard | null>(null);
   const [draftId, setDraftId] = useState("");
-  const [botId, setBotId] = useState("");
-  const [folder, setFolder] = useState("");
   const [approval, setApproval] = useState("ask");
+  const [implementPick, setImplementPick] = useState<BotPick | null>(null);
+  const [reviewPick, setReviewPick] = useState<BotPick | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [handoffId, setHandoffId] = useState<string | null>(null);
-  const [reviewBotId, setReviewBotId] = useState("");
   const [simulateFailure, setSimulateFailure] = useState(false);
   const [decision, setDecision] = useState("");
   const [rationale, setRationale] = useState("");
@@ -85,9 +96,6 @@ export function DispatchPage({
     const next = await api<DispatchBoard>("/api/dispatch");
     setBoard(next);
     setDraftId((current) => current || next.drafts[0]?.id || "");
-    setBotId((current) => current || next.drafts[0]?.botId || next.capabilities?.bots[0]?.botId || "");
-    setFolder((current) => current || next.drafts[0]?.folder || next.capabilities?.bots[0]?.folder || "");
-    setReviewBotId((current) => current || next.capabilities?.bots.find((bot) => bot.botId !== next.drafts[0]?.botId)?.botId || "");
     setError(null);
     return next;
   }, []);
@@ -133,9 +141,20 @@ export function DispatchPage({
   const reviewPending = Boolean(reviewRun && !reviewRun.taskId && reviewRun.status === "launching");
   const reviewCanStart = !reviewRun || reviewRun.status === "failed" || reviewRun.status === "stopped";
   const implementPending = runs.some((item) => item.role === "implement" && !item.taskId && item.status === "launching");
+  const history = useMemo(() => assignmentsFor(board, draft), [board, draft]);
+  const implementSuggestion = useMemo(
+    () => (draft && board ? suggestionFor(board, draft, "implement", history) : null),
+    [board, draft, history],
+  );
+  const reviewSuggestion = useMemo(
+    () => (draft && board ? suggestionFor(board, draft, "review", history) : null),
+    [board, draft, history],
+  );
+  const implement = resolvePick(implementPick, implementSuggestion, draft?.id ?? "");
+  const reviewChoice = resolvePick(reviewPick, reviewSuggestion, draft?.id ?? "");
 
   async function launch(fresh = false) {
-    if (!draft || posting.current) return;
+    if (!draft || !implement.confirmed || !implement.choice || posting.current) return;
     if (!fresh && implementRun?.taskId) {
       focusRun(implementRun);
       setNotice("已有任务编号，继续跟踪，没有重新派单。");
@@ -152,8 +171,8 @@ export function DispatchPage({
     try {
       const result = await postDispatch("/api/dispatch/launch", {
         draftId: draft.id,
-        botId,
-        folder,
+        botId: implement.choice.botId,
+        folder: implement.choice.launchFolder,
         approval,
         clientRequestId: id,
         fresh,
@@ -214,7 +233,7 @@ export function DispatchPage({
   }
 
   async function review() {
-    if (!handoff || posting.current) return;
+    if (!handoff || !reviewChoice.confirmed || !reviewChoice.choice || posting.current) return;
     const pending = Boolean(reviewRun && !reviewRun.taskId && reviewRun.status === "launching");
     let id = pending && reviewRun ? reviewRun.clientRequestId : reviewRequestId;
     if (!pending && reviewRun && (reviewRun.status === "failed" || reviewRun.status === "stopped") && id === reviewRun.clientRequestId) {
@@ -226,8 +245,8 @@ export function DispatchPage({
     setError(null);
     try {
       const result = await postDispatch(`/api/dispatch/handoffs/${handoff.id}/review`, {
-        botId: reviewBotId,
-        folder,
+        botId: reviewChoice.choice.botId,
+        folder: reviewChoice.choice.launchFolder,
         approval: "ask",
         clientRequestId: id,
         simulateFailure,
@@ -373,21 +392,25 @@ export function DispatchPage({
               </ul>
             </>
           ) : null}
+          {implementSuggestion ? (
+            <BotChoice
+              result={implementSuggestion}
+              selectedId={implement.choice?.botId ?? null}
+              confirmed={implement.confirmed}
+              onSelect={(choice) => draft && setImplementPick({ draftId: draft.id, botId: choice.botId, confirmed: false })}
+              onConfirm={(choice) => draft && setImplementPick({ draftId: draft.id, botId: choice.botId, confirmed: true })}
+            />
+          ) : null}
+          {reviewSuggestion ? (
+            <BotChoice
+              result={reviewSuggestion}
+              selectedId={reviewChoice.choice?.botId ?? null}
+              confirmed={reviewChoice.confirmed}
+              onSelect={(choice) => draft && setReviewPick({ draftId: draft.id, botId: choice.botId, confirmed: false })}
+              onConfirm={(choice) => draft && setReviewPick({ draftId: draft.id, botId: choice.botId, confirmed: true })}
+            />
+          ) : null}
           <div className="form-grid" style={{ marginTop: 12 }}>
-            <label>
-              Bot
-              <select value={botId} onChange={(event) => setBotId(event.target.value)}>
-                {(board?.capabilities?.bots ?? []).map((bot) => (
-                  <option key={bot.botId} value={bot.botId}>
-                    {bot.name} · {bot.level}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              目录
-              <input value={folder} onChange={(event) => setFolder(event.target.value)} />
-            </label>
             <label>
               审批
               <select value={approval} onChange={(event) => setApproval(event.target.value)}>
@@ -397,11 +420,16 @@ export function DispatchPage({
               </select>
             </label>
           </div>
+          {implement.confirmed && implement.choice ? (
+            <p className="hint">已确认实施 Bot {implement.choice.name}。目录 {implement.choice.launchFolder}。确认后才会派单。</p>
+          ) : (
+            <p className="hint">先在上面的确认页选定实施 Bot。选择本身不会派单。</p>
+          )}
           <div className="dispatch-actions">
             <button
               className="btn"
               type="button"
-              disabled={busy || !draft}
+              disabled={busy || !draft || !implement.confirmed}
               onClick={() => void launch()}
             >
               {implementRun?.taskId ? "继续跟踪" : "确认并派单"}
@@ -410,7 +438,7 @@ export function DispatchPage({
               超时后沿用原编号重试
             </button>
             {runs.some((item) => item.role === "implement" && item.taskId) ? (
-              <button className="btn btn-ghost" type="button" disabled={busy || implementPending} onClick={() => void launch(true)}>
+              <button className="btn btn-ghost" type="button" disabled={busy || implementPending || !implement.confirmed} onClick={() => void launch(true)}>
                 另开一次派单
               </button>
             ) : null}
@@ -491,17 +519,12 @@ export function DispatchPage({
             <p>评审 {refText(handoff.review)}</p>
             <p className="hint">实现结论：{handoff.implementationConclusion || "还没有"}</p>
             <p className="hint">评审结论：{handoff.reviewConclusion || handoff.reviewFailure || "还没有"}</p>
+            <p className="hint">
+              {reviewChoice.confirmed && reviewChoice.choice
+                ? `已确认评审 Bot ${reviewChoice.choice.name}。`
+                : "评审 Bot 还没有确认。回到上面的选 Bot，确认后再发起评审。"}
+            </p>
             <div className="form-grid">
-              <label>
-                评审 Bot
-                <select value={reviewBotId} onChange={(event) => setReviewBotId(event.target.value)}>
-                  {(board?.capabilities?.bots ?? []).map((bot) => (
-                    <option key={bot.botId} value={bot.botId}>
-                      {bot.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
               <label className="check" style={{ alignSelf: "end" }}>
                 <input
                   type="checkbox"
@@ -516,7 +539,7 @@ export function DispatchPage({
               <button
                 className="btn btn-ghost"
                 type="button"
-                disabled={busy || !handoff.implementationConclusion || (!reviewPending && !reviewCanStart)}
+                disabled={busy || !handoff.implementationConclusion || (!reviewPending && !reviewCanStart) || !reviewChoice.confirmed}
                 onClick={() => void review()}
               >
                 {reviewPending ? "沿用原编号重试评审" : "换一个 Bot 发起评审"}
@@ -588,8 +611,6 @@ export function DispatchPage({
     const next = board?.drafts.find((item) => item.id === id);
     setDraftId(id);
     if (!next || !board) return;
-    setBotId(next.botId);
-    setFolder(next.folder);
     const pool = board.runs.filter((item) => item.draftId === id);
     const saved = readSavedRun();
     const savedRun = saved?.draftId === id ? pool.find((item) => item.id === saved.runId) ?? null : null;
@@ -655,6 +676,57 @@ export function DispatchPage({
     onActiveRun?.(item);
     rememberRun(item.draftId, item.id, item.handoffId);
   }
+}
+
+interface BotPick {
+  draftId: string;
+  botId: string;
+  confirmed: boolean;
+}
+
+function assignmentsFor(board: DispatchBoard | null, draft: TaskDraftSnapshot | null): BotAssignment[] {
+  if (!board || !draft) return [];
+  return board.runs.flatMap((run) => {
+    const owner = board.drafts.find((item) => item.id === run.draftId);
+    if (!owner || owner.projectId !== draft.projectId || run.groupId !== draft.groupId || !run.target.botId) return [];
+    return [
+      {
+        botId: run.target.botId,
+        role: run.role,
+        folder: run.target.folder,
+        projectId: owner.projectId,
+        groupId: run.groupId,
+      },
+    ];
+  });
+}
+
+function suggestionFor(
+  board: DispatchBoard,
+  draft: TaskDraftSnapshot,
+  role: "implement" | "review",
+  history: BotAssignment[],
+): BotSuggestResult {
+  return suggestDispatchBots({
+    role,
+    draft,
+    connected: board.connected,
+    capabilities: board.capabilities,
+    capabilityDetail: board.capabilityDetail,
+    history,
+  });
+}
+
+function resolvePick(
+  pick: BotPick | null,
+  suggestion: BotSuggestResult | null,
+  draftId: string,
+): { choice: BotChoiceModel | null; confirmed: boolean } {
+  if (!suggestion) return { choice: null, confirmed: false };
+  const chosen = pick && pick.draftId === draftId ? suggestion.choices.find((item) => item.botId === pick.botId) ?? null : null;
+  const choice = chosen ?? suggestion.choices.find((item) => item.recommended) ?? suggestion.choices[0] ?? null;
+  const confirmed = Boolean(pick && pick.draftId === draftId && pick.confirmed && chosen?.selectable && choice?.botId === pick.botId);
+  return { choice, confirmed };
 }
 
 function pickResume(runs: DispatchRunView[]): DispatchRunView | null {
