@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CodyncTaskSummary, Settings } from "@graphiti-ui/domain";
 import { api } from "../api";
 import { formatBeijing } from "../format";
+import { Button, Feedback, SelectableList, StatusLabel, Workspace } from "../ui";
 import {
   checkCodyncSubmission,
   CodyncDisconnectedError,
@@ -31,6 +32,7 @@ export function CodyncPage({
   const [listError, setListError] = useState<string | null>(null);
   const [listBusy, setListBusy] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [view, setView] = useState<CodyncTaskView | null>(null);
   const [viewError, setViewError] = useState<string | null>(null);
   const [viewBusy, setViewBusy] = useState(false);
@@ -87,10 +89,20 @@ export function CodyncPage({
     };
   }, []);
 
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      setDetailOpen(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   function disconnect() {
     setTasks([]);
     setView(null);
     setSelectedKey(null);
+    setDetailOpen(false);
     setSubmitResult(null);
     setPhase("disconnected");
   }
@@ -134,6 +146,7 @@ export function CodyncPage({
     const request = detailRequest.current + 1;
     detailRequest.current = request;
     setSelectedKey(key);
+    setDetailOpen(true);
     setView(null);
     setViewError(null);
     setViewBusy(true);
@@ -217,116 +230,149 @@ export function CodyncPage({
     }
   }
 
-  if (phase === "disconnected") {
-    return (
-      <section className="page codync-page">
-        <p className="codync-disconnected">Codync 未连接</p>
-      </section>
-    );
-  }
-
   return (
     <section className="page codync-page">
       <div className="page-head">
         <h2>任务</h2>
-        <p>选择一条已完成的任务，核对结论后写入分组。写入仍走现有记忆通道。</p>
+        <p>选择一条已完成的任务，核对结论后写入分组。</p>
       </div>
-      {phase === "loading" ? <p className="hint">正在读取已完成的任务。</p> : null}
-      {mode === "sample" ? <div className="banner banner-amber">样例模式：列表来自共用样例，不是本机 Codync。</div> : null}
-      {settingsError && phase !== "loading" ? <div className="banner banner-danger">{settingsError}</div> : null}
-      {phase === "error" ? <div className="banner banner-danger">{listError || "任务读取失败"}</div> : null}
+      {phase === "loading" ? <Feedback tone="loading" title="正在读取已完成的任务" /> : null}
+      {phase === "disconnected" ? (
+        <Feedback tone="error" title="Codync 未连接">
+          启动本机 Codync 后，重新打开任务页。
+        </Feedback>
+      ) : null}
+      {mode === "sample" && phase === "ready" ? (
+        <div className="banner banner-amber">样例模式：列表来自共用样例，不是本机 Codync。</div>
+      ) : null}
+      {settingsError && phase !== "loading" ? (
+        <Feedback tone="error" title="设置读取失败">
+          {settingsError}
+        </Feedback>
+      ) : null}
+      {phase === "error" ? (
+        <Feedback tone="error" title="任务读取失败">
+          {listError || "任务读取失败"}
+        </Feedback>
+      ) : null}
       {phase === "ready" ? (
-        <div className="codync-layout">
-          <div className="codync-tasks">
-            {tasks.map((task) => {
-              const key = taskKey(task);
-              const selected = key === selectedKey;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className={selected ? "codync-task is-selected" : "codync-task"}
-                  aria-pressed={selected}
-                  onClick={() => void selectTask(task)}
+        <Workspace
+          split="editor"
+          listLabel="已完成任务"
+          detailLabel="任务详情"
+          listTitle="任务"
+          detailTitle="导入"
+          detailOpen={detailOpen}
+          onCloseDetail={() => setDetailOpen(false)}
+          list={
+            <>
+              {tasks.length > 0 ? (
+                <SelectableList
+                  items={tasks}
+                  getKey={taskKey}
+                  selectedKey={selectedKey}
+                  onSelect={(task) => void selectTask(task)}
+                  label="已完成任务"
+                  renderItem={(task) => (
+                    <>
+                      <span className="ui-row-title">{task.title}</span>
+                      <span className="ui-row-meta">
+                        <StatusLabel tone="success">已完成</StatusLabel>
+                        <span>{task.botName}</span>
+                        <span className="ui-mono">{formatBeijing(task.completedAt)}</span>
+                      </span>
+                      {task.resultExcerpt ? <span className="ui-row-meta">{task.resultExcerpt}</span> : null}
+                    </>
+                  )}
+                />
+              ) : (
+                <Feedback tone="empty" title="没有已完成的任务" />
+              )}
+              {listError ? (
+                <Feedback tone="error" title="任务读取失败">
+                  {listError}
+                </Feedback>
+              ) : null}
+              {nextCursor ? (
+                <Button variant="secondary" disabled={listBusy} onClick={() => void loadMore()}>
+                  {listBusy ? "读取中" : "继续加载"}
+                </Button>
+              ) : null}
+            </>
+          }
+          detail={
+            <>
+              {!selectedKey ? (
+                <Feedback tone="empty" title="先选一条已完成的任务">
+                  选中后可以核对结论、分组和回执。
+                </Feedback>
+              ) : null}
+              {viewBusy ? <Feedback tone="loading" title="正在读取这条任务的结论" /> : null}
+              {viewError ? (
+                <Feedback tone="error" title="结论读取失败">
+                  {viewError}
+                </Feedback>
+              ) : null}
+              {view ? (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void submit();
+                  }}
                 >
-                  <h3>{task.title}</h3>
-                  <p className="meta">
-                    {task.botName} · {formatBeijing(task.completedAt)}
-                  </p>
-                  {task.resultExcerpt ? <p className="hint">{task.resultExcerpt}</p> : null}
-                </button>
-              );
-            })}
-            {tasks.length === 0 ? <p className="hint">没有已完成的任务。</p> : null}
-            {listError ? <div className="banner banner-danger">{listError}</div> : null}
-            {nextCursor ? (
-              <button className="btn btn-ghost" type="button" disabled={listBusy} onClick={() => void loadMore()}>
-                {listBusy ? "读取中" : "继续加载"}
-              </button>
-            ) : null}
-          </div>
-          <div className="codync-editor">
-            {!selectedKey ? <p className="hint">先选一条已完成的任务。</p> : null}
-            {viewBusy ? <p className="hint">正在读取这条任务的结论。</p> : null}
-            {viewError ? <div className="banner banner-danger">{viewError}</div> : null}
-            {view ? (
-              <form
-                className="card"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void submit();
-                }}
-              >
-                <div className="codync-preview">
-                  <p className="meta">结论预览</p>
-                  <p>{conclusionOf(view)}</p>
-                </div>
-                <label>
-                  名称
-                  <input value={name} onChange={(event) => setName(event.target.value)} />
-                </label>
-                <label>
-                  正文
-                  <textarea rows={8} value={body} onChange={(event) => setBody(event.target.value)} />
-                </label>
-                <label>
-                  分组
-                  <input
-                    aria-label="分组"
-                    value={groupId}
-                    onChange={(event) => {
-                      groupTouched.current = true;
-                      setGroupId(event.target.value);
-                    }}
-                  />
-                </label>
-                <p className="hint">默认分组来自当前设置。同一任务换一个分组才会再次写入。</p>
-                {view.draft.sourceDescription ? <p className="hint">来源说明 {view.draft.sourceDescription}</p> : null}
-                {view.imports.length > 0 ? (
-                  <div>
-                    <p className="meta">这个任务已有的导入</p>
-                    <ul className="codync-imports">
-                      {view.imports.map((item) => (
-                        <li key={`${item.groupId}:${item.submissionId}`}>
-                          分组 {item.groupId} · 提交标识 {item.submissionId}
-                        </li>
-                      ))}
-                    </ul>
+                  <div className="codync-preview">
+                    <p className="ui-meta">结论预览</p>
+                    <p>{conclusionOf(view)}</p>
                   </div>
-                ) : null}
-                <div className="button-row end">
-                  <button className="btn" type="submit" disabled={submitBusy}>
-                    {submitBusy ? "提交中" : "确认写入"}
-                  </button>
-                </div>
-              </form>
-            ) : null}
-            {submitResult ? (
-              <ImportReceipt result={submitResult} busy={checkBusy} onCheck={() => void checkSubmission()} />
-            ) : null}
-            {submitError ? <div className="banner banner-danger">{submitError}</div> : null}
-          </div>
-        </div>
+                  <label>
+                    名称
+                    <input value={name} onChange={(event) => setName(event.target.value)} />
+                  </label>
+                  <label>
+                    正文
+                    <textarea rows={8} value={body} onChange={(event) => setBody(event.target.value)} />
+                  </label>
+                  <label>
+                    分组
+                    <input
+                      aria-label="分组"
+                      value={groupId}
+                      onChange={(event) => {
+                        groupTouched.current = true;
+                        setGroupId(event.target.value);
+                      }}
+                    />
+                  </label>
+                  <p className="hint">默认分组来自当前设置。同一任务换一个分组才会再次写入。</p>
+                  {view.draft.sourceDescription ? <p className="hint">来源说明 {view.draft.sourceDescription}</p> : null}
+                  {view.imports.length > 0 ? (
+                    <div>
+                      <p className="meta">这个任务已有的导入</p>
+                      <ul className="codync-imports">
+                        {view.imports.map((item) => (
+                          <li key={`${item.groupId}:${item.submissionId}`}>
+                            分组 {item.groupId} · 提交标识 <span className="ui-mono">{item.submissionId}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                  <div className="button-row end">
+                    <Button type="submit" loading={submitBusy}>
+                      {submitBusy ? "提交中" : "确认写入"}
+                    </Button>
+                  </div>
+                </form>
+              ) : null}
+              {submitResult ? <ImportReceipt result={submitResult} busy={checkBusy} onCheck={() => void checkSubmission()} /> : null}
+              {submitError ? (
+                <Feedback tone="error" title="写入失败">
+                  {submitError}
+                </Feedback>
+              ) : null}
+            </>
+          }
+        />
       ) : null}
     </section>
   );
@@ -343,17 +389,18 @@ function ImportReceipt({
 }) {
   const submissionId = result.receipt?.submissionId || result.import?.submissionId || "";
   const statusLabel = result.unconfirmed ? "暂未确认" : result.receipt?.statusLabel || "";
-  const tone = result.unconfirmed || result.duplicate ? "banner banner-amber codync-receipt" : "banner banner-green codync-receipt";
+  const tone = result.unconfirmed || result.duplicate ? "warning" : "success";
   return (
-    <div className={tone} role="status">
+    <div className={result.unconfirmed || result.duplicate ? "banner banner-amber codync-receipt" : "banner banner-green codync-receipt"} role="status">
+      <StatusLabel tone={tone}>{result.duplicate ? "已有回执" : statusLabel || "已写入"}</StatusLabel>
       {statusLabel ? <p>回执状态 {statusLabel}</p> : null}
-      {submissionId ? <p className="mono">提交标识 {submissionId}</p> : null}
+      {submissionId ? <p className="ui-mono">提交标识 {submissionId}</p> : null}
       {result.message ? <p>{result.message}</p> : null}
       {result.duplicate ? <p>这是已有回执，不是新的一次写入。</p> : null}
       {result.unconfirmed && submissionId ? (
-        <button className="btn btn-ghost btn-sm" type="button" disabled={busy} onClick={onCheck}>
+        <Button variant="secondary" disabled={busy} onClick={onCheck}>
           {busy ? "正在核对" : "查一下是否已提交"}
-        </button>
+        </Button>
       ) : null}
     </div>
   );
