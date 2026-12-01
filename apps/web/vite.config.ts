@@ -9,6 +9,14 @@ export default defineConfig({
       "@graphiti-ui/domain": path.resolve(__dirname, "../../packages/domain/src/index.ts"),
     },
   },
+  build: {
+    rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, "index.html"),
+        tasks: path.resolve(__dirname, "tasks.html"),
+      },
+    },
+  },
   server: {
     host: "127.0.0.1",
     port: 5173,
