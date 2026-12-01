@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import {
+  buildActivityFeed,
   buildEpisodeQuery,
   buildNodeQuery,
+  createActivitySample,
   McpCallError,
   normalizeEpisodeUuids,
   normalizeGroupId,
@@ -10,6 +12,7 @@ import {
   temporalPhase,
   SettingsError,
   stripSensitive,
+  textCarriesSubmission,
   ToolDeniedError,
   assertAllowedTool,
   type ListenerInfo,
@@ -19,6 +22,10 @@ import {
 } from "@graphiti-ui/domain";
 import type { SampleMemory } from "@graphiti-ui/domain";
 import { loadActivity, loadActivityTrace } from "./activityRequest.js";
+import type { CodyncCaller } from "./codyncClient.js";
+import { attachCodyncMarks } from "./codyncProvenance.js";
+import { mountCodyncRoutes } from "./codyncRoutes.js";
+import type { CodyncStore } from "./codyncStore.js";
 import { collectStatus } from "./collectStatus.js";
 import { loadSubgraph, traceEpisodes } from "./graphRequest.js";
 import { queryFacts } from "./factQuery.js";
@@ -48,6 +55,9 @@ export interface AppDeps {
   retrievalTests?: RetrievalStore;
   sourceAliases?: SourceAliasStore;
   memoryReviews?: MemoryReviewStore;
+  /** 两者都传入时才挂上 Codync 路由。验收测试会自己再 mount 一次。 */
+  codync?: CodyncCaller;
+  codyncImports?: CodyncStore;
   now: () => Date;
   readLogFile: (filePath: string) => Promise<string>;
   staticRoot?: string | null;
@@ -203,16 +213,41 @@ export function createApp(deps: AppDeps): Hono {
     const groupId = normalizeGroupId(textField(body, "groupId") || deps.settings.current.groupId);
     const sourceId = textField(body, "sourceId");
     const limit = Number(body.limit ?? 30);
+    const aliases = sourceAliases.book.list();
     const feed = await loadActivity({
       mode: deps.settings.current.mode,
       groupId,
       sourceId,
       limit,
       callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
-      aliases: sourceAliases.book.list(),
+      aliases,
     });
-    deps.logs.push("活动流", true, `${groupId} ${feed.items.length} 条`);
-    return c.json(stripSensitive({ mode: deps.settings.current.mode, ...feed }));
+    const imports = deps.codyncImports?.list() ?? [];
+    let items = feed.items;
+    let sources = feed.sources;
+    let windowNote = feed.windowNote;
+    if (imports.length > 0 && deps.settings.current.mode === "sample") {
+      const written = deps.sample.episodesFor(groupId, 30).filter((episode) =>
+        imports.some(
+          (record) => record.groupId === groupId && textCarriesSubmission(episode.source_description, record.submissionId),
+        ),
+      );
+      if (written.length > 0) {
+        const merged = buildActivityFeed({
+          episodes: [...createActivitySample().episodes, ...written],
+          groupId,
+          sourceId,
+          limit,
+          aliases,
+        });
+        items = merged.items;
+        sources = merged.sources;
+        windowNote = `${feed.windowNote} 另含这次导入到样例内存、并能对上提交标识的片段。`;
+      }
+    }
+    if (imports.length > 0) items = attachCodyncMarks(items, imports);
+    deps.logs.push("活动流", true, `${groupId} ${items.length} 条`);
+    return c.json(stripSensitive({ mode: deps.settings.current.mode, ...feed, items, sources, windowNote }));
   });
 
   app.post("/api/activity/trace", async (c) => {
@@ -241,6 +276,7 @@ export function createApp(deps: AppDeps): Hono {
     settings: deps.settings,
     logs: deps.logs,
     sourceAliases,
+    sample: deps.sample,
     callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
   });
   mountRetrievalRoutes(app, {
@@ -251,6 +287,18 @@ export function createApp(deps: AppDeps): Hono {
     callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
   });
   mountMemoryReviewRoutes(app, { logs: deps.logs, memoryReviews });
+  if (deps.codync && deps.codyncImports) {
+    mountCodyncRoutes(app, {
+      settings: deps.settings,
+      logs: deps.logs,
+      mcp: deps.mcp,
+      sample: deps.sample,
+      now: deps.now,
+      receipts,
+      codync: deps.codync,
+      codyncImports: deps.codyncImports,
+    });
+  }
 
   app.get("/api/logs", async (c) => {
     const filePath = deps.settings.current.logFilePath;

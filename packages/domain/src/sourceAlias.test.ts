@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { createActivitySample } from "./activitySample.js";
 import { buildActivityFeed } from "./activity.js";
+import { stampSourceDescription } from "./receipt.js";
 import {
   SourceAliasBook,
   listSourceAliasRows,
   parseSourceAliasInput,
   parseSourceAliases,
   resolveSourceWithAliases,
+  sourceAliasId,
   type SourceAlias,
 } from "./sourceAlias.js";
 import {
@@ -209,5 +211,97 @@ describe("来源别名", () => {
     expect(book.list()).toEqual([{ sourceDescription: "desk-note", agentName: null }]);
     expect(() => book.upsert({ sourceDescription: "rk-abcdefgh", agentName: "助手" })).toThrow(/密钥/);
     expect(book.list()).toEqual([{ sourceDescription: "desk-note", agentName: null }]);
+  });
+
+  it("提交标识不参与来源比较，同一 Codync 说明归到同一个 Agent", () => {
+    const paper = "11111111-1111-4111-8111-111111111111";
+    const spring = "22222222-2222-4222-8222-222222222222";
+    const description = "Codync 纸样助手";
+    const aliases: SourceAlias[] = [{ sourceDescription: description, agentName: "纸样助手" }];
+    const aliasId = sourceAliasId("纸样助手");
+    const first = stampSourceDescription(description, paper);
+    const second = stampSourceDescription(description, spring);
+    expect(first).toBe(`submission:${paper} ${description}`);
+    expect(second).toBe(`submission:${spring} ${description}`);
+    expect(first).not.toBe(second);
+
+    const firstResolved = resolveSourceWithAliases(first, aliases);
+    const secondResolved = resolveSourceWithAliases(second, aliases);
+    expect(firstResolved.id).toBe(aliasId);
+    expect(secondResolved.id).toBe(aliasId);
+    expect(aliasId).toBe("alias:纸样助手");
+    expect(firstResolved.label).toBe("纸样助手");
+    expect(secondResolved.label).toBe("纸样助手");
+    expect(firstResolved.kind).toBe("agent");
+    expect(secondResolved.kind).toBe("agent");
+    expect(firstResolved.sourceDescription).toBe(first);
+    expect(secondResolved.sourceDescription).toBe(second);
+
+    expect(resolveSourceWithAliases(description, aliases)).toMatchObject({
+      id: aliasId,
+      label: "纸样助手",
+      sourceDescription: description,
+    });
+    expect(resolveSourceWithAliases(`  ${MIGRATION}  `, [{ sourceDescription: MIGRATION, agentName: "导入助手" }])).toMatchObject({
+      id: "alias:导入助手",
+      sourceDescription: MIGRATION,
+    });
+
+    expect(resolveSourceWithAliases(`submission:${paper}a ${description}`, aliases).id).toBe("unknown");
+    expect(resolveSourceWithAliases(`submission:${paper}-extra ${description}`, aliases).id).toBe("unknown");
+    expect(resolveSourceWithAliases(`submission:${paper} ${description} 额外`, aliases).id).toBe("unknown");
+    expect(resolveSourceWithAliases(`submission:${paper}${description}`, aliases).sourceDescription).toBe(
+      `submission:${paper}${description}`,
+    );
+
+    const stampedOri = stampSourceDescription("Ori", paper);
+    expect(resolveSourceWithAliases(stampedOri, [])).toMatchObject({
+      id: "agent:ori",
+      label: "Ori",
+      sourceDescription: stampedOri,
+    });
+    expect(resolveSourceWithAliases(stampedOri, [{ sourceDescription: "Ori", agentName: null }])).toMatchObject({
+      id: "unknown",
+      label: UNKNOWN_SOURCE_LABEL,
+      sourceDescription: stampedOri,
+    });
+
+    const episodes = [
+      episode({
+        uuid: "ep-paper-shelf",
+        name: "整理纸样柜的结论",
+        source_description: first,
+        created_at: "2026-11-30T04:00:00.000Z",
+      }),
+      episode({
+        uuid: "ep-paper-spring",
+        name: "纸样柜第二层的结论",
+        source_description: second,
+        created_at: "2026-11-30T05:00:00.000Z",
+      }),
+    ];
+    const feed = buildActivityFeed({ episodes, groupId: "main", aliases });
+    const shelf = feed.items.find((item) => item.uuid === "ep-paper-shelf");
+    const later = feed.items.find((item) => item.uuid === "ep-paper-spring");
+    expect(shelf?.source.id).toBe(aliasId);
+    expect(later?.source.id).toBe(aliasId);
+    expect(shelf?.source.label).toBe("纸样助手");
+    expect(later?.source.label).toBe("纸样助手");
+    expect(shelf?.source.sourceDescription).toBe(first);
+    expect(later?.source.sourceDescription).toBe(second);
+    expect(feed.sources.filter((item) => item.id === aliasId)).toEqual([
+      expect.objectContaining({ id: aliasId, label: "纸样助手", count: 2 }),
+    ]);
+
+    const rows = listSourceAliasRows({ episodes, groupId: "main", aliases });
+    expect(rows.filter((row) => row.sourceDescription === description)).toHaveLength(1);
+    expect(rows.find((row) => row.sourceDescription === description)).toMatchObject({
+      seen: true,
+      count: 2,
+      origin: "user",
+      id: aliasId,
+      label: "纸样助手",
+    });
+    expect(rows.some((row) => row.sourceDescription === first || row.sourceDescription === second)).toBe(false);
   });
 });

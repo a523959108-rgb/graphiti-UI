@@ -809,3 +809,60 @@ Graphiti 维护者对字段的定义（v0.32 讨论，PR 2175）是：
 
 查询页搜索「待核对样例」后，点一条事实的「出发实体时间线」，看到的是同一份样例项目时间线，已失效的陈宁、赵青仍在。搜索节点「林夏」或「样例项目」后点「查看时间线」，缺的邻域由上面的图谱接口补上。
 
+## 21. Codync 任务结论导入
+
+这一节把本机 Codync 里已经完成的任务结论，交给现有的 `add_memory` 和写入回执。不新开写入通道，不打开数据库文件，不调用 `clear_graph`，不写 Cypher。
+
+Codync 2.55 的本机 MCP 还没有 HTTP `/mcp`（文档写明尚未实现）。服务端用 stdio 连接本机进程，默认参数是 `codync-host`、`mcp`，可用 `CODYNC_MCP_ARGV`（JSON 数组）覆盖。令牌只从环境变量 `CODYNC_MCP_TOKEN` 传给子进程，不写进参数、数据文件、日志或接口响应。若另外设置了 `CODYNC_MCP_URL`，必须先通过现有回环校验；非回环地址拒绝。云端的 `mcp.codync.dev` 不使用。
+
+只调用 `thread_list` 和 `thread_read`。不调用 `thread_launch`、`thread_send`、`thread_steer`、`thread_interrupt`、`routine_run`、`workflow_run`。`thread_list` 传 `status: "done"`。`thread_read` 用 `view: "summary"`。工具结果里的未声明字段丢掉。正文先走现有 `redact`。
+
+列表行保留 `botId`、`bot`（空则显示「无 Bot」）、`taskId`、`title`、`status`、`endedAt`、`result`。`endedAt` 可以是毫秒时间戳、秒时间戳或 ISO-8601，统一存成 UTC ISO。详情在 `thread.result` 非空时用它做结论，否则用 `lastReply`。
+
+### 21.1 页面看到的接口
+
+样例模式不启动 Codync 进程，直接返回 `packages/domain/src/codync.ts` 里的共用样例。实时模式连不上时返回 503，正文是「Codync 未连接」，不要改成样例装成已经连上。
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| GET | `/api/codync/status` | `connected`、`mode`、`transport`（`stdio` / `sample` / `http`）、`message`。没有令牌和命令行。 |
+| GET | `/api/codync/tasks?cursor=` | 已完成任务。`tasks` 字段同 `CodyncTaskSummary`，`next` 是下一页游标或 null。 |
+| GET | `/api/codync/tasks/:botId/:taskId` | 详情、可编辑草稿，以及该任务在当前默认分组之外、各分组已有的导入。 |
+| POST | `/api/codync/imports` | 确认写入。 |
+| GET | `/api/codync/imports` | 已保存的导入记录，给活动流对上来源。 |
+
+详情里的 `draft` 是 `CodyncMemoryDraft`：`source` 固定 `text`，`sourceDescription` 是 `Codync <Bot 名>`，此时还没有 `submission:` 前缀。`referenceTime` 用完成时间；解析不了则为空串，表示不传给 `reference_time`。`groupId` 默认是当前设置里的分组。
+
+提交正文：
+
+```json
+{ "botId": "bot-paper", "taskId": "task-paper-001", "groupId": "main", "name": "整理纸样柜的结论", "body": "用户可以改过的结论", "source": "text" }
+```
+
+服务端再次确认这条任务仍是已完成且调用者可见，然后调用现有 `submitMemory`。`sourceDescription` 仍由 `stampSourceDescription` 把 `submission:<uuid>` 放在开头。成功、样例和 504 的外层字段与 `POST /api/memory` 相同，并多一个 `duplicate` 和一个 `import`。
+
+`import` 记录 `botId`、`taskId`、`botName`、`completedAt`、`groupId`、`submissionId`、`title`。同一 `botId` + `taskId` + `groupId` 再提交时，不再调用 `add_memory`，返回已有回执，`duplicate` 为 true。Codync 当时连不上，只要这条记录还在，也返回已有回执。换一个分组才是新的一次写入。
+
+超时沿用现有回执：504、`unconfirmed: true`、不自动重试。导入记录照样落盘，方便之后用 `POST /api/receipts/:submissionId/check` 核对。MCP 明确返回的错误仍然不是已入队。
+
+### 21.2 持久化与活动流
+
+导入记录写在 `codync-imports.json`，和 `receipts.json` 同一数据目录（`GRAPHITI_UI_DATA` 或 `cwd/data`）。临时文件再改名，模式 `0o600`。解析只保留上面列出的字段。`data/` 已忽略。
+
+活动流不改来源匹配规则。片段的 `source_description` 仍以提交标识开头，因此内置来源表对不上，标签可以仍是「来源未知」。同一分组里恰好一条导入记录的提交标识出现在这条说明里时，活动项带上 `codync`（同一条导入记录）。页面用它显示 Bot 名、任务标题和完成时间。时间用 `Asia/Shanghai`，标注「北京时间」。
+
+### 21.3 共用样例
+
+样例是虚构的纸样和墨线，不是真实任务。原始 `thread_list` 里还有一条 `working` 的「还在整理的纸样」，解析后不出现。纸样行上的 `token` 和详情里的 `apiKey` 必须被丢掉。
+
+| 任务 | botId / taskId | 完成时间（北京时间） | 结论 |
+| --- | --- | --- | --- |
+| 整理纸样柜的结论 | `bot-paper` / `task-paper-001` | 2026-12-01 00:40 | 纸样柜按季节分三层。冬季样衣在最上层，标签写着「冬」。 |
+| 墨线对照的结论 | `bot-ink` / `task-ink-002` | 2026-12-01 02:05 | 墨线对照只保留虚构色号。冬青是 #1E6B43，暖纸是 #EBE4D8。 |
+
+纸样详情的 `lastReply` 比 `result` 多一句。草稿正文用 `result`。
+
+页面是左侧导航「任务」，组件放在 `apps/web/src/codync/`，样式放在该目录自己的 CSS，沿用活动页的暖色纸面变量。不改写 `GraphPage`、`QueryPage`、`WritePage` 和 `styles.css`。活动页只增加这一行来源。
+
+没有真实 Codync 或 Graphiti 时，验收用注入的模拟客户端跑：正常导入、同一分组重复提交、Codync 断开、Graphiti 写入超时。超时后用现有回执核对；进程重新加载数据目录后，仍能用提交标识找到 Bot、任务和分组。不要声称连过 `127.0.0.1:8765` 或本机 Codync，也不要在 Linux 上打 DMG。
+

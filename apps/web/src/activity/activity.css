@@ -86,6 +86,12 @@
   font-weight: 600;
 }
 
+.activity-codync {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
 .endpoint {
   display: grid;
   gap: 2px;

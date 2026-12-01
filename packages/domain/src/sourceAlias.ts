@@ -1,5 +1,6 @@
 import { SettingsError } from "./errors.js";
 import { redact, stripSensitive } from "./redact.js";
+import { isSubmissionId } from "./receipt.js";
 import {
   resolveSource,
   SOURCE_RULES,
@@ -59,14 +60,30 @@ export function sourceAliasId(agentName: string, rules: readonly SourceRule[] = 
   return builtin ? builtin.id : `alias:${name}`;
 }
 
-/** 用户别名优先。没有别名时才用内置规则。匹配仍是 trim 后的全文相等。 */
+const SUBMISSION_MARK = "submission:";
+
+/**
+ * 比较前剥掉开头的 `submission:<uuid>` 和紧跟的一个空格。
+ * 没有这段前缀时原样返回。
+ */
+function stripLeadingSubmissionStamp(value: string): string {
+  if (!value.startsWith(SUBMISSION_MARK)) return value;
+  const rest = value.slice(SUBMISSION_MARK.length);
+  const spaceAt = rest.indexOf(" ");
+  if (spaceAt < 0) return value;
+  if (!isSubmissionId(rest.slice(0, spaceAt))) return value;
+  return rest.slice(spaceAt + 1);
+}
+
+/** 用户别名优先。没有别名时才用内置规则。比较前先剥掉开头的提交标识和紧跟的一个空格，再 trim，然后全文相等。 */
 export function resolveSourceWithAliases(
   sourceDescription: string,
   aliases: readonly SourceAlias[],
   rules: readonly SourceRule[] = SOURCE_RULES,
 ): ResolvedSource {
-  const trimmed = sourceDescription.trim();
-  const alias = aliases.find((item) => item.sourceDescription === trimmed);
+  const seen = sourceDescription.trim();
+  const key = stripLeadingSubmissionStamp(sourceDescription).trim();
+  const alias = aliases.find((item) => item.sourceDescription === key);
   if (alias) {
     const agentName = alias.agentName?.trim() ?? "";
     if (!agentName) {
@@ -74,17 +91,18 @@ export function resolveSourceWithAliases(
         id: UNKNOWN_SOURCE_ID,
         label: UNKNOWN_SOURCE_LABEL,
         kind: "unknown",
-        sourceDescription: trimmed,
+        sourceDescription: seen,
       };
     }
     return {
       id: sourceAliasId(agentName, rules),
       label: agentName,
       kind: "agent",
-      sourceDescription: trimmed,
+      sourceDescription: seen,
     };
   }
-  return resolveSource(trimmed, rules);
+  const resolved = resolveSource(key, rules);
+  return resolved.sourceDescription === seen ? resolved : { ...resolved, sourceDescription: seen };
 }
 
 export function parseSourceAliasInput(input: unknown): SourceAlias {
@@ -189,7 +207,7 @@ function toRow(
 
 /**
  * 列出当前窗口里出现过的来源说明，再加上还没出现的用户别名和内置规则。
- * 像密钥的说明不进入列表。
+ * 像密钥的说明不进入列表。归并前先剥掉开头的提交标识，片段原文不改。
  */
 export function listSourceAliasRows(input: {
   episodes: readonly SourceAliasEpisode[];
@@ -201,7 +219,10 @@ export function listSourceAliasRows(input: {
   const counts = new Map<string, number>();
   for (const episode of input.episodes) {
     if ((episode.group_id ?? "") !== input.groupId) continue;
-    const description = (episode.source_description ?? "").trim();
+    const raw = episode.source_description ?? "";
+    const seen = raw.trim();
+    if (!seen || looksSensitive(seen)) continue;
+    const description = stripLeadingSubmissionStamp(raw).trim();
     if (!description || looksSensitive(description)) continue;
     counts.set(description, (counts.get(description) ?? 0) + 1);
   }
