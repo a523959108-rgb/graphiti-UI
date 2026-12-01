@@ -21,7 +21,7 @@ export const DISPATCH_APPROVAL_NOTE = "请到 Codync 里处理这次审批。本
 export const DISPATCH_GAP_TASK_PREP =
   "还没有已保存的任务草稿。下面这份是契约样例，用来把派单跑通。可以先在项目任务准备里保存草稿。";
 export const DISPATCH_GAP_HANDOFF =
-  "多 Agent 交接单页面尚未交付。实现和评审两个任务的引用记在 dispatch-runs.json，没有改写对方的交接单。";
+  "实现和评审两个任务的引用记在 dispatch-runs.json，不改写交接单文件。";
 
 export const DISPATCH_STATUS_LABEL = {
   launching: "正在派单",

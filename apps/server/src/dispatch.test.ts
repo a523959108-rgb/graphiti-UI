@@ -136,7 +136,7 @@ describe("派单集成", () => {
     expect(listed.message).toContain("样例");
     expect(listed.draftSource).toBe("contract-sample");
     expect(listed.gaps.join("\n")).toContain("还没有已保存的任务草稿");
-    expect(listed.gaps.join("\n")).toContain("交接单页面尚未交付");
+    expect(listed.gaps.join("\n")).toContain("不改写交接单文件");
     expect(listed.capabilities.bots.map((bot) => bot.botId)).toEqual(["bot-cursor", "bot-codex"]);
     expect(JSON.stringify(listed)).not.toContain("cdy_mcp_sample_must_drop");
     expect(JSON.stringify(listed)).not.toContain("sk-samplemustdrop");
