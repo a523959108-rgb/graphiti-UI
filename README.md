@@ -132,3 +132,18 @@ npx vite --config apps/web/vite.activity.config.ts
 5. 同一 Bot 的两条导入：写入后的来源说明是 `submission:<uuid> Codync <Bot 名>`。打开「设置」，出现过的来源说明里是去掉这段前缀后的 `Codync 纸样助手`。把 Agent 名称填成「纸样助手」并保存，`resolveSourceWithAliases` 和 `buildActivityFeed` 的来源 id 都是 `alias:纸样助手`，活动流收成一个筛选项。各自的 `submission:<uuid>` 仍留在活动项的来源说明里，并对上不同的任务和回执，不会串线。共用样例列表里每个 Bot 只有一条已完成任务；第二条纸样任务由验收测试追加，用来锁住这一条。
 
 本机有 Codync 2.55 的 stdio MCP，并且 Graphiti 在 `127.0.0.1:8765` 时，再复验这些：把模式改回实时，用一条真实已完成任务导入一次；Codync 断开时应看到「Codync 未连接」；写入超时后用「查一下是否已提交」核对，不要自动再提交；重启控制台后，活动流仍能对上 Bot 和任务。云端没有这些服务，上面这一段还没有在本环境做过。
+
+## 按项目查询的只读连接器
+
+Codync Bot 用的本机 MCP 连接器只读。启动配置绑定一个 Graphiti 分组，三个工具是按项目检索、按 UUID 取事实、按来源片段溯源。请求不能改分组，也不会在没写分组时回退到 `main`。返回事实、有效期、事实 UUID 和来源 UUID；正文不在可读窗口里时保留来源 UUID 和范围说明。
+
+可粘贴的 Codync Custom connector 配置和验收命令在 [docs/project-memory-connector.md](docs/project-memory-connector.md)。样例验收：
+
+```bash
+npm test
+npm run typecheck
+npm run build
+npm run accept:project-memory
+```
+
+云环境没有真实 Graphiti，也没有 Codync 桌面。`accept:project-memory` 用样例进程验收。接到 `127.0.0.1:8765` 和贴进 Codync 这两步要在本机做。公共导航没有改。

@@ -866,3 +866,39 @@ Codync 2.55 的本机 MCP 还没有 HTTP `/mcp`（文档写明尚未实现）。
 
 没有真实 Codync 或 Graphiti 时，验收用注入的模拟客户端跑：正常导入、同一分组重复提交、Codync 断开、Graphiti 写入超时。超时后用现有回执核对；进程重新加载数据目录后，仍能用提交标识找到 Bot、任务和分组。不要声称连过 `127.0.0.1:8765` 或本机 Codync，也不要在 Linux 上打 DMG。
 
+## 22. 按项目查询记忆的只读连接器
+
+这是给 Codync Bot 用的本机 MCP 服务，不是控制台页面。不增加左侧导航，不改现有 `/api` 的分组回退行为。控制台 HTTP 仍然只绑定回环地址。连接器自己用标准输入输出，不再听一个端口。
+
+### 22.1 启动时绑定一个分组
+
+环境变量：
+
+| 变量 | 要求 |
+| --- | --- |
+| `GRAPHITI_MEMORY_GROUP` | 必填。空白或缺失则进程退出。禁止改用控制台默认分组 `main`。显式写成 `main` 可以。 |
+| `GRAPHITI_MEMORY_MODE` | 必填，`sample` 或 `live`。没有默认模式。 |
+| `GRAPHITI_MCP_URL` | 仅实时模式使用。缺省是 `http://127.0.0.1:8765/mcp`。非回环地址拒绝启动。样例模式不连接这个地址。 |
+
+三个工具的输入模式里都没有分组字段。参数对象（含嵌套）里如果出现 `group`、`group_id`、`group_ids`、`groupId`、`groupIds`，这一次工具调用失败，上游不会被调用，绑定分组保持不变。
+
+### 22.2 三个只读工具
+
+全部标成只读。复用控制台已有的查询、按 UUID 取事实和片段溯源，不调用 `add_memory` 或 `clear_graph`。
+
+| 工具 | 复用 | 成功时返回 |
+| --- | --- | --- |
+| `query_project_memory` | `queryFacts` / `search_memory_facts` | 事实正文、`validAt`、`invalidAt`、`temporal`、事实 UUID、全部 `sourceUuids`。没有命中时 `ok: true`、`empty: true`、`facts: []`。 |
+| `get_project_fact` | `get_entity_edge`（样例则 `factByUuid`） | 同一组字段。UUID 属于其他分组，或上游没有给出 `group_id`，返回 `found: false` 且 `fact: null`。这里不把空分组补成绑定分组；侧栏那条路径仍然可以补，两者分开。 |
+| `trace_project_sources` | `traceEpisodes` | 读得到的片段原文，以及 `missing` 里的来源 UUID 和 `rangeNote`。关联事实先丢掉绑定分组以外的条目。 |
+
+时间状态仍用 `temporalPhase`。已失效的事实要返回，并标成「已失效」。`expired_at` 不参与这个判断。
+
+正文只来自该分组最近 30 条片段。超出这个窗口时不编造原文，UUID 留在 `missing`，并带上与 `EPISODE_RANGE_NOTE` 相同的范围说明。来源 UUID 列表不截断。
+
+超时（含片段溯源那一步超时）是工具失败：`isError: true`，不返回空的 `facts`。这和成功的空结果必须能区分。
+
+返回前再核一次 `group_id === 绑定分组`。对不上的事实和片段不能出现在正文里。样例模式在通用样例之外另放一组虚构的「同名项目」，分别落在 `alpha-memory` 和 `beta-memory`，用来验收跨分组，不改原有样例事实的相对顺序。
+
+可粘贴的 Codync 配置和验收命令写在 `docs/project-memory-connector.md`。
+
