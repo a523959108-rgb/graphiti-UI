@@ -459,6 +459,7 @@ export {
   presentDispatchRun,
   sampleCapabilitiesPayload,
 } from "./dispatch.js";
+export { inspectWorkerCapabilities, suggestDispatchBots } from "./botSuggest.js";
 export type {
   AccessLevel,
   AdoptedMemory,
@@ -479,6 +480,15 @@ export type {
   WorkerBot,
   WorkerCapabilities,
 } from "./dispatch.js";
+export type {
+  BotAssignment,
+  BotChoice,
+  BotSuggestDraft,
+  BotSuggestInput,
+  BotSuggestResult,
+  BotSuggestStatus,
+  CapabilityInspection,
+} from "./botSuggest.js";
 export {
   CODYNC_STDIO_ARGS,
   CODYNC_STDIO_COMMAND,

@@ -104,21 +104,34 @@ async function loadBoard(deps: DispatchRouteDeps) {
   if (!loaded.drafts || loaded.drafts.length === 0) gaps.unshift(loaded.gap ?? DISPATCH_GAP_TASK_PREP);
   let capabilities: WorkerCapabilities | null = null;
   let connected = false;
+  let capabilityDetail = "";
   let message = "Codync 未连接";
   try {
     capabilities = parseWorkerCapabilities(await caller.capabilities());
     connected = true;
     message = caller.transport === "sample" ? "样例 Codync，没有连接本机进程" : "Codync 已连接";
+    if (!capabilities.levelKnown) {
+      capabilityDetail = "worker_capabilities 没有返回当前授权级别，派单能力未知。";
+    }
   } catch (error) {
-    if (mode === "sample") throw error;
-    connected = false;
-    message = error instanceof CodyncUnavailable ? "Codync 未连接" : "Codync 未连接";
+    capabilities = null;
+    if (error instanceof SettingsError) {
+      connected = true;
+      capabilityDetail = `worker_capabilities 的能力无法识别：${error.message}`;
+      message = capabilityDetail;
+    } else if (mode === "sample") {
+      throw error;
+    } else {
+      connected = false;
+      message = "Codync 未连接";
+    }
   }
   return {
     mode,
     transport: caller.transport,
     connected,
     message,
+    capabilityDetail,
     draftSource: loaded.drafts && loaded.drafts.length > 0 ? "task-prep" : "contract-sample",
     gaps,
     approvalNote: DISPATCH_APPROVAL_NOTE,
