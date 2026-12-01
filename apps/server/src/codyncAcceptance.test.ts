@@ -379,4 +379,79 @@ describe("Codync 任务结论导入", () => {
     expect(ready.script.calls).toHaveLength(seen);
     expect(ready.calls).toEqual(["add_memory"]);
   });
+
+  it("Graphiti 写入超时后可以按提交标识核对，且不会自动再提交", async () => {
+    const { app, calls, episodes, memoryArgs } = await harness({ timeoutAddMemory: true });
+    const timedOut = await postImport(app);
+    expect(timedOut.status).toBe(504);
+    const failure = (await timedOut.json()) as ImportPayload;
+    expect(failure.unconfirmed).toBe(true);
+    expect(failure.resubmitted).toBe(false);
+    expect(failure.duplicate).toBe(false);
+    expect(failure.queued).toBe(false);
+    expect(failure.receipt.status).toBe("unconfirmed");
+    expect(failure.receipt.statusLabel).toBe("暂未确认");
+    expect(failure.receipt.groupId).toBe("main");
+    expect(isSubmissionId(failure.receipt.submissionId)).toBe(true);
+    expectPaperImport(failure.import, failure.receipt.submissionId);
+    const stamped = textOf(memoryArgs[0]?.source_description);
+    expect(stamped.startsWith(`submission:${failure.receipt.submissionId}`)).toBe(true);
+    expect(stamped).toContain("Codync 纸样助手");
+    expect(calls.filter((name) => name === "add_memory")).toEqual(["add_memory"]);
+
+    const saved = await app.request("/api/codync/imports");
+    const savedBody = (await saved.json()) as { imports: CodyncImportRecord[] };
+    expect(savedBody.imports).toEqual([failure.import]);
+
+    const submissionId = failure.receipt.submissionId;
+    episodes.push({
+      uuid: "same-name-only",
+      name: "整理纸样柜的结论",
+      content: "只有名称一样，没有这次提交标识",
+      created_at: NOW.toISOString(),
+      source: "text",
+      source_description: "Codync 纸样助手",
+      group_id: "main",
+    });
+    const missed = await app.request(`/api/receipts/${submissionId}/check`, { method: "POST" });
+    expect(missed.status).toBe(200);
+    const missedBody = (await missed.json()) as { resubmitted: boolean; receipt: { status: string; statusLabel: string } };
+    expect(missedBody.resubmitted).toBe(false);
+    expect(missedBody.receipt.status).toBe("unconfirmed");
+    expect(missedBody.receipt.statusLabel).toBe("暂未确认");
+
+    episodes.push(
+      {
+        uuid: "ep-other-group",
+        name: "整理纸样柜的结论",
+        content: PAPER_BODY,
+        created_at: NOW.toISOString(),
+        source: "text",
+        source_description: stamped,
+        group_id: "lab",
+      },
+      {
+        uuid: "ep-found",
+        name: "整理纸样柜的结论",
+        content: PAPER_BODY,
+        created_at: NOW.toISOString(),
+        source: "text",
+        source_description: stamped,
+        group_id: "main",
+      },
+    );
+    const found = await app.request(`/api/receipts/${submissionId}/check`, { method: "POST" });
+    expect(found.status).toBe(200);
+    const foundBody = (await found.json()) as {
+      resubmitted: boolean;
+      receipt: { status: string; statusLabel: string; episodeUuid: string | null };
+    };
+    expect(foundBody.resubmitted).toBe(false);
+    expect(foundBody.receipt.status).toBe("matched");
+    expect(foundBody.receipt.statusLabel).toBe("已找到对应片段");
+    expect(foundBody.receipt.episodeUuid).toBe("ep-found");
+    expect(calls.filter((name) => name === "add_memory")).toEqual(["add_memory"]);
+    expect(calls).not.toContain("clear_graph");
+  });
+
 });
