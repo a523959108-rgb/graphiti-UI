@@ -866,3 +866,78 @@ Codync 2.55 的本机 MCP 还没有 HTTP `/mcp`（文档写明尚未实现）。
 
 没有真实 Codync 或 Graphiti 时，验收用注入的模拟客户端跑：正常导入、同一分组重复提交、Codync 断开、Graphiti 写入超时。超时后用现有回执核对；进程重新加载数据目录后，仍能用提交标识找到 Bot、任务和分组。不要声称连过 `127.0.0.1:8765` 或本机 Codync，也不要在 Linux 上打 DMG。
 
+## 22. 多 Agent 交接单
+
+一张交接单把已经做完的任务交给下一位评审。它记下原始需求、验收标准、实现结论、提交 SHA 或 PR 链接，以及待评审问题。评审按问题逐条给出结论、代码依据和剩余问题。对照页两边都标出 Agent 和来源任务 ID。
+
+这一节不改工作台主导航，也不改 `App.tsx`。入口是独立预览页 `apps/web/handoff.html`（`apps/web/vite.handoff.config.ts`，只绑 `127.0.0.1:5175`）。以后要接到左侧导航时再改主导航。不改 `styles.css`，也不改图谱页、查询页和写入页。新页面沿用现有暖色纸面变量，样式在 `apps/web/src/handoff/handoff.css`。时间用 `Asia/Shanghai`，并标注「北京时间」。
+
+不新开写入通道，不打开数据库文件，不调用 `clear_graph`，不写 Cypher。确认记忆草稿复用现有 `POST /api/memory` / `submitMemory` / `add_memory`。提交标识仍由 `stampSourceDescription` 放在 `source_description` 开头（`submission:<uuid>`）。样例模式的回执写明没有发送到 Graphiti。本环境没有真实 Graphiti 进程，不能据此声称已经连上过 `127.0.0.1:8765`。
+
+### 22.1 交接单
+
+字段：
+
+| 字段 | 含义 |
+| --- | --- |
+| 实现方 Agent、来源任务 | 谁做完的，例如样例里的 Cursor 和 `cursor-task-beijing-time` |
+| 原始需求 | 这次要完成的事 |
+| 验收标准 | 怎样算做完 |
+| 实现结论 | 实现方认为已经做到的结果 |
+| 提交 | SHA 或 PR 链接。样例里的提交明确写着不是仓库里的提交 |
+| 待评审问题 | 至少一条。评审必须逐条回答 |
+
+页面可以编辑这些字段并保存。复制评审提示按当前编辑内容生成。提示写明实现方和来源任务，并要求每一条都给出结论、代码依据和剩余问题。没有剩余问题时写「无」。像密钥的正文拒绝保存，也不放进提示。
+
+### 22.2 实现与评审对照
+
+对照的左边是实现，右边是评审。两边都显示 Agent 和来源任务。
+
+每条评审意见可以标成：
+
+| 标记 | 含义 |
+| --- | --- |
+| 采纳 | 这条意见可以转成记忆草稿 |
+| 需复查 | 先不要写成记忆 |
+| 暂缓 | 先不要写成记忆 |
+
+采纳之后可以编辑记忆草稿。草稿包含最终决策、理由、适用范围，以及实现任务和评审任务。确认前可以改这些文字。
+
+- 双方一致：不必先标采纳，就可以直接生成草稿。
+- 双方有分歧：先标采纳。草稿保留实现依据、评审依据和最终选择。最终选择默认为评审结论，可以改成别的句子。依据来自交接单上已经记下的双方文字，不由页面另编。
+- 评审失败：显示失败说明，不生成草稿。原始需求、验收标准、实现结论、提交和待评审问题都还在，可以继续编辑并再复制评审提示。
+
+确认调用现有写入。成功或超时都留下原来的回执。页面显示带 `submission:` 前缀的来源说明，并复用写入回执面板。实时模式没有连上时，确认按钮禁用，不会悄悄改存成样例。
+
+也可以记下另一轮评审：填评审方 Agent、来源任务，以及逐条结论；或者把状态记成评审失败。失败不会清掉实现结果。
+
+### 22.3 持久化
+
+交接单写在 `agent-handoffs.json`，和 `settings.json`、`receipts.json` 同一目录。`createRuntime` 用 `GRAPHITI_UI_DATA`，没有时用进程工作目录下的 `data/`。开发时服务从 `apps/server` 启动，所以文件是 `apps/server/data/agent-handoffs.json`（该目录已忽略）。
+
+文件形如 `{ "version": 1, "handoffs": [ ... ] }`。写入方式和回执一样：临时文件再改名，模式 `0o600`。解析时只留下声明过的字段，丢掉 `apiKey`、`token`、`password`、`startCommand` 以及其他未声明字段。不放进浏览器 `localStorage`，也不提交到仓库。返回给页面的内容先走 `stripSensitive` / `redact`。正文若像密钥，拒绝保存。
+
+接口：
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| `GET` | `/api/handoffs` | 已保存的交接单，以及三份样例的目录 |
+| `GET` | `/api/handoffs/:id` | 一张交接单 |
+| `POST` | `/api/handoffs/samples` | 载入或恢复一份样例。再次载入会回到样例原文 |
+| `PUT` | `/api/handoffs/:id` | 保存实现方编辑的交接单 |
+| `PUT` | `/api/handoffs/:id/review` | 记下评审或评审失败 |
+| `PUT` | `/api/handoffs/:id/opinions/:questionId` | 标记采纳、需复查或暂缓 |
+| `POST` | `/api/handoffs/:id/memories` | 确认草稿。内部调用现有 `submitMemory`，不另开工具 |
+
+### 22.4 三份样例
+
+都是虚构内容，实现方是 Cursor。不要为了看它们去连接 `127.0.0.1:8765`。
+
+| 场景 | 编号 | 来源任务 | 预览页上 |
+| --- | --- | --- | --- |
+| 双方一致 | `sample-handoff-agree` | `cursor-task-beijing-time` | 评审助手 `review-task-beijing-time` 同意时间标注和主导航没改。可以直接生成草稿 |
+| 双方分歧 | `sample-handoff-diverge` | `cursor-task-receipt-reuse` | 实现方声称可以绕开本地回执，评审不同意。采纳后草稿同时留下双方依据和最终选择 |
+| 评审失败 | `sample-handoff-failed` | `cursor-task-review-keep` | 评审助手 `review-task-keep-failed` 没有跑完。页面显示失败，实现结论仍在，不能生成草稿 |
+
+先在预览页把模式改成样例，或让设置里的 `mode` 为 `sample`。载入「双方一致」，改一句实现结论并保存，复制评审提示，确认一条草稿。回执应写明没有发送到 Graphiti，来源说明以 `submission:` 开头。再载入「双方分歧」和「评审失败」，分别看到双方依据和失败说明。刷新页面后，已保存的交接单还在。
+
