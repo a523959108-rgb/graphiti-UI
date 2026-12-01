@@ -160,6 +160,11 @@ export function ActivityPage() {
               来源说明 {item.source.sourceDescription || "空"} · 分组 {item.groupId}
               {item.sourceType ? ` · ${item.sourceType}` : ""}
             </p>
+            {item.codync ? (
+              <p className="activity-codync">
+                Bot {item.codync.botName || "无 Bot"} · {item.codync.title || item.codync.taskId} · {formatBeijing(item.codync.completedAt)}
+              </p>
+            ) : null}
             {item.contentAvailable ? <p>{item.content}</p> : <p className="hint">{item.contentScope}</p>}
             <p className="mono">{item.uuid}</p>
             <button className="btn btn-ghost" type="button" onClick={() => void openTrace(item.uuid)}>
