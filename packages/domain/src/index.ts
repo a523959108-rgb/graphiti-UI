@@ -533,3 +533,20 @@ export type {
   Settings,
   StatusReport,
 } from "./types.js";
+export {
+  CANDIDATE_QUEUE_NOTE,
+  CANDIDATE_STATUS_LABEL,
+  CandidateBook,
+  formatCandidateCopy,
+  parseCandidates,
+  presentCandidate,
+  resolveCandidateSource,
+} from "./candidates.js";
+export type {
+  CandidateClaim,
+  CandidateConfirmResult,
+  CandidateRecord,
+  CandidateSource,
+  CandidateStatus,
+  CandidateView,
+} from "./candidates.js";
