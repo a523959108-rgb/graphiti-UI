@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   HANDOFF_DISPOSITION_LABEL,
   HANDOFF_RULE,
@@ -8,17 +8,22 @@ import {
   buildHandoffReviewPrompt,
   type HandoffDisposition,
   type HandoffMemoryDraft,
+  type HandoffRunContext,
   type HandoffScenario,
   type HandoffSheet,
   type Settings,
 } from "@graphiti-ui/domain";
 import { formatBeijing } from "../format";
 import { ReceiptPanel } from "../receipts";
+import { Button, Feedback, StatusLabel, type StatusTone } from "../ui";
+import { HandoffCitationDrift } from "./HandoffCitationDrift";
 import {
   confirmHandoff,
   loadHandoff,
   loadHandoffIndex,
   loadListening,
+  loadRunHandoff,
+  openRunHandoff,
   loadSettings,
   materializeHandoff,
   saveDisposition,
@@ -63,7 +68,7 @@ interface DraftEdit {
   reviewTask?: string;
 }
 
-export function HandoffPage() {
+export function HandoffPage({ runId = null }: { runId?: string | null } = {}) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [listening, setListening] = useState(false);
   const [index, setIndex] = useState<HandoffIndex | null>(null);
@@ -78,6 +83,10 @@ export function HandoffPage() {
   const [busy, setBusy] = useState(false);
   const [receiptKey, setReceiptKey] = useState(0);
   const [stamped, setStamped] = useState<string | null>(null);
+  const [context, setContext] = useState<HandoffRunContext | null>(null);
+  const [blocker, setBlocker] = useState<string | null>(null);
+  const [runLoading, setRunLoading] = useState(false);
+  const seenKey = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -101,6 +110,59 @@ export function HandoffPage() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!runId) return;
+    let cancelled = false;
+    seenKey.current = null;
+    setSheet(null);
+    setEditor(null);
+    setContext(null);
+    setBlocker(null);
+    setError(null);
+    setRunLoading(true);
+    void loadRunHandoff(runId)
+      .then((view) => {
+        if (cancelled) return;
+        setContext(view.context);
+        setBlocker(view.blocker);
+        if (view.handoff) adoptSheet(view.handoff);
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setError(caught instanceof Error ? caught.message : "打不开这次任务的交接单");
+      })
+      .finally(() => {
+        if (!cancelled) setRunLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [runId]);
+
+  function adoptSheet(next: HandoffSheet) {
+    const key = `${next.id}:${next.updatedAt}`;
+    if (seenKey.current === key) return;
+    seenKey.current = key;
+    show(next);
+  }
+
+  async function openRun() {
+    if (!runId) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const view = await openRunHandoff(runId);
+      setContext(view.context);
+      setBlocker(view.blocker);
+      if (view.handoff) adoptSheet(view.handoff);
+      setError(null);
+      setNotice(view.created ? "已按这次派单建立交接单。" : "打开的是原来那张交接单，已保存的编辑还在。");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "建立交接单失败");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   function show(next: HandoffSheet) {
     setSheet(next);
@@ -272,11 +334,24 @@ export function HandoffPage() {
       <div className="page-head">
         <h2>多 Agent 交接单</h2>
         <p>
-          一张交接单包含原始需求、验收标准、实现结论、提交 SHA 或 PR 链接，以及待评审问题。先用样例看 Cursor
-          已完成的任务，再编辑并复制成评审提示。{HANDOFF_SAMPLE_NOTE}
+          {runId
+            ? "这张交接单来自项目里当前这次派单。阶段、任务编号、目标和分组由服务端读取，浏览器不填写身份。"
+            : `一张交接单包含原始需求、验收标准、实现结论、提交 SHA 或 PR 链接，以及待评审问题。先用样例看 Cursor 已完成的任务，再编辑并复制成评审提示。${HANDOFF_SAMPLE_NOTE}`}
         </p>
       </div>
       <p className="hint">{HANDOFF_RULE}</p>
+      {runId ? (
+        <RunHandoffBar
+          context={context}
+          blocker={blocker}
+          error={error}
+          busy={busy}
+          loading={runLoading}
+          hasSheet={Boolean(sheet)}
+          onOpen={() => void openRun()}
+        />
+      ) : null}
+      {runId ? <HandoffCitationDrift key={runId} runId={runId} /> : null}
       {sample ? (
         <div className="sample-strip" role="status">
           样例模式：确认的记忆只在本进程内存里，不会写入 Graphiti。交接单本身写在本机数据目录，不进仓库。
@@ -293,13 +368,14 @@ export function HandoffPage() {
           </button>
         </div>
       )}
-      {error ? (
+      {!runId && error ? (
         <div className="banner banner-danger" role="alert">
           {error}
         </div>
       ) : null}
       {notice ? <div className="banner banner-green">{notice}</div> : null}
 
+      {runId ? null : (
       <div className="button-row">
         {(Object.keys(SCENARIO_LABEL) as HandoffScenario[]).map((scenario) => (
           <button key={scenario} type="button" className="btn" disabled={busy} onClick={() => void loadScenario(scenario)}>
@@ -307,7 +383,8 @@ export function HandoffPage() {
           </button>
         ))}
       </div>
-      {index && index.handoffs.length > 0 ? (
+      )}
+      {!runId && index && index.handoffs.length > 0 ? (
         <div>
           <p className="handoff-kicker">已保存的交接单</p>
           <div className="handoff-saved">
@@ -318,9 +395,9 @@ export function HandoffPage() {
             ))}
           </div>
         </div>
-      ) : (
+      ) : !runId ? (
         <p className="hint">还没有保存的交接单。载入一份样例后可以编辑、复制评审提示，并在下面对照实现和评审。</p>
-      )}
+      ) : null}
 
       {sheet && editor && comparison ? (
         <>
@@ -717,7 +794,11 @@ function DraftCard({
           <input value={current.reviewTask} onChange={(event) => onEdit({ ...current, reviewTask: event.target.value })} />
         </label>
       </div>
-      <p className="handoff-kicker">将通过现有 add_memory 写入</p>
+      <p className="handoff-kicker">
+        将通过现有 add_memory 写入
+        {sheet.origin ? `，分组 ${sheet.origin.groupId}` : ""}
+        。回执仍用原来的提交标识。
+      </p>
       <pre className="handoff-preview">{preview}</pre>
       {previewError ? <p className="hint">{previewError}</p> : null}
       <button
@@ -776,6 +857,103 @@ function updateOpinion(
     ...form,
     opinions: form.opinions.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)),
   });
+}
+
+function RunHandoffBar({
+  context,
+  blocker,
+  error,
+  busy,
+  loading,
+  hasSheet,
+  onOpen,
+}: {
+  context: HandoffRunContext | null;
+  blocker: string | null;
+  error: string | null;
+  busy: boolean;
+  loading: boolean;
+  hasSheet: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <section className="handoff-origin" aria-label="这次派单">
+      {loading && !context ? <Feedback tone="loading" title="正在读取这次派单" /> : null}
+      {error ? <Feedback tone="error" title="交接单没有打开">{error}</Feedback> : null}
+      {context ? (
+        <>
+          <div className="handoff-origin-row">
+            <StatusLabel tone={phaseTone(context.phase)}>
+              {context.roleLabel} · {context.phaseLabel}
+            </StatusLabel>
+            <StatusLabel tone="neutral">分组 {context.groupId}</StatusLabel>
+          </div>
+          <p className="ui-meta">来自{context.sourceTask}</p>
+          <p className="ui-meta">
+            项目 {context.projectName} · 编号 {context.projectId} · 草稿 {context.draftId}
+          </p>
+          <p>{context.goal}</p>
+          {context.needsApproval ? <p className="ui-meta">{context.approvalNote}</p> : null}
+          {context.citations.length > 0 ? (
+            <ul className="handoff-citations">
+              {context.citations.map((item) => (
+                <li key={`${item.groupId}:${item.uuid}`}>
+                  <span className="handoff-origin-row">
+                    <StatusLabel tone={citationTone(item)}>{citationLabel(item)}</StatusLabel>
+                    <span>{item.fact}</span>
+                  </span>
+                  <p className="ui-mono">
+                    {item.uuid}
+                    {item.episodes.length > 0 ? ` · ${item.episodes.join(" ")}` : ""}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </>
+      ) : null}
+      {blocker ? <Feedback tone="error" title="还不能建立交接单">{blocker}</Feedback> : null}
+      {!loading && !error && !blocker && context && !hasSheet ? (
+        <Feedback
+          tone="empty"
+          title="这次任务还没有交接单"
+          action={
+            <Button loading={busy} onClick={onOpen}>
+              创建交接单
+            </Button>
+          }
+        >
+          服务端会读取这次 run 的实现、评审、任务目标和已复核引用。分组用草稿上冻结的那一个。
+        </Feedback>
+      ) : null}
+      {hasSheet ? (
+        <Button variant="secondary" loading={busy} onClick={onOpen}>
+          重新打开
+        </Button>
+      ) : null}
+    </section>
+  );
+}
+
+function phaseTone(phase: HandoffRunContext["phase"]): StatusTone {
+  if (phase === "done") return "success";
+  if (phase === "failed" || phase === "stopped") return "danger";
+  if (phase === "needsYou" || phase === "launching" || phase === "waiting" || phase === "working") return "warning";
+  return "neutral";
+}
+
+function citationTone(item: HandoffRunContext["citations"][number]): StatusTone {
+  if (item.historical) return "warning";
+  if (item.temporal === "expired") return "danger";
+  if (item.temporal === "pending") return "neutral";
+  return "success";
+}
+
+function citationLabel(item: HandoffRunContext["citations"][number]): string {
+  if (item.historical) return "历史背景";
+  if (item.temporal === "expired") return "已失效";
+  if (item.temporal === "pending") return "尚未生效";
+  return "当前";
 }
 
 function nextQuestionId(questions: { id: string }[]): string {

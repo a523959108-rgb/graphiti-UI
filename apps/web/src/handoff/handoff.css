@@ -1,6 +1,59 @@
 .handoff-page {
   display: grid;
-  gap: 16px;
+  gap: var(--space-4);
+}
+
+.handoff-drift {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.handoff-drift-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.handoff-drift-head .ui-section-title {
+  margin-bottom: var(--space-2);
+}
+
+.handoff-drift-detail {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.handoff-origin {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+}
+
+.handoff-origin-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.handoff-citations {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.handoff-citations li {
+  display: grid;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
 }
 
 .handoff-kicker {

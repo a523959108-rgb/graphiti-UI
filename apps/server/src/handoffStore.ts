@@ -1,6 +1,13 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { HandoffBook, SettingsError, parseHandoffs, type HandoffSheet } from "@graphiti-ui/domain";
+import {
+  HandoffBook,
+  SettingsError,
+  parseHandoffs,
+  type HandoffRunView,
+  type HandoffSheet,
+  type RunHandoffSource,
+} from "@graphiti-ui/domain";
 
 export class HandoffStore {
   readonly book: HandoffBook;
@@ -54,6 +61,16 @@ export class HandoffStore {
     const saved = this.book.rememberWrite(id, questionId, submissionId);
     await this.persist();
     return saved;
+  }
+
+  previewFromDispatch(source: RunHandoffSource): HandoffRunView {
+    return this.book.previewFromDispatch(source);
+  }
+
+  async openFromDispatch(source: RunHandoffSource): Promise<HandoffRunView> {
+    const opened = this.book.openFromDispatch(source);
+    if (opened.created) await this.persist();
+    return opened;
   }
 
   private async persist(): Promise<void> {

@@ -14,7 +14,7 @@ createRoot(root).render(
         <div className="brand">
           <div>
             <h1>Graphiti 共享记忆</h1>
-            <p>多 Agent 交接单预览。这一页还没有接进工作台主导航。</p>
+            <p>多 Agent 交接单预览。项目工作台也能从当前任务打开同一张单。</p>
           </div>
         </div>
       </header>

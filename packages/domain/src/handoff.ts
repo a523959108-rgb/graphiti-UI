@@ -1,6 +1,16 @@
+import {
+  DISPATCH_APPROVAL_NOTE,
+  DISPATCH_STATUS_LABEL,
+  type DispatchHandoff,
+  type DispatchPhase,
+  type DispatchRole,
+  type DispatchRun,
+  type TaskDraftSnapshot,
+} from "./dispatch.js";
 import { SettingsError } from "./errors.js";
 import { redact } from "./redact.js";
 import { isSubmissionId } from "./receipt.js";
+import type { TemporalPhase } from "./temporal.js";
 
 /**
  * 多 Agent 交接单。
@@ -77,6 +87,65 @@ export interface HandoffWrite {
   submittedAt: string;
 }
 
+/** 草稿里和分组一致、并且能写进交接单的已复核引用。 */
+export interface HandoffCitation {
+  uuid: string;
+  fact: string;
+  name: string;
+  groupId: string;
+  historical: boolean;
+  temporal: TemporalPhase;
+  episodes: string[];
+}
+
+/** 打开时从派单冻结下来的身份。再次打开不改这些字段，页面上的阶段用实时 context。 */
+export interface HandoffOrigin {
+  dispatchHandoffId: string;
+  openedFromRunId: string;
+  draftId: string;
+  projectId: string;
+  projectName: string;
+  groupId: string;
+  stage: DispatchPhase;
+  role: DispatchRole;
+  implementation: { botId: string; botName: string; taskId: string };
+  review: { botId: string; botName: string; taskId: string } | null;
+  citations: HandoffCitation[];
+}
+
+export interface RunHandoffSource {
+  run: DispatchRun;
+  collaboration: DispatchHandoff;
+  implementRun: DispatchRun | null;
+  reviewRun: DispatchRun | null;
+}
+
+export interface HandoffRunContext {
+  runId: string;
+  role: DispatchRole;
+  roleLabel: string;
+  phase: DispatchPhase;
+  phaseLabel: string;
+  needsApproval: boolean;
+  approvalNote: string | null;
+  draftId: string;
+  projectId: string;
+  projectName: string;
+  groupId: string;
+  goal: string;
+  implementation: { botId: string; botName: string; taskId: string } | null;
+  review: { botId: string; botName: string; taskId: string } | null;
+  sourceTask: string;
+  citations: HandoffCitation[];
+}
+
+export interface HandoffRunView {
+  handoff: HandoffSheet | null;
+  created: boolean;
+  context: HandoffRunContext;
+  blocker: string | null;
+}
+
 export interface HandoffSheet {
   id: string;
   scenario: HandoffScenario | "custom";
@@ -90,6 +159,8 @@ export interface HandoffSheet {
   questions: HandoffQuestion[];
   review: HandoffReview | null;
   writes: HandoffWrite[];
+  /** 样例单没有来源。从派单打开的单子记下冻结的分组、任务和引用。 */
+  origin: HandoffOrigin | null;
   updatedAt: string;
 }
 
@@ -324,6 +395,7 @@ export function presentHandoff(sheet: HandoffSheet): HandoffSheet {
       submissionId: item.submissionId,
       submittedAt: item.submittedAt,
     })),
+    origin: sheet.origin ? presentOrigin(sheet.origin) : null,
     updatedAt: sheet.updatedAt,
   };
 }
@@ -384,6 +456,7 @@ export class HandoffBook {
       questions,
       review,
       writes: current.writes.filter((item) => kept.has(item.questionId)),
+      origin: current.origin,
       updatedAt: this.now().toISOString(),
     });
   }
@@ -409,6 +482,32 @@ export class HandoffBook {
       opinions: current.review.opinions.map((item) => (item.questionId === key ? { ...item, disposition } : item)),
     };
     return this.upsert({ ...current, review, updatedAt: this.now().toISOString() });
+  }
+
+  findByDispatch(dispatchHandoffId: string): HandoffSheet | null {
+    const id = sheetIdForDispatch(dispatchHandoffId);
+    const found = this.items.find((item) => item.id === id || item.origin?.dispatchHandoffId === dispatchHandoffId);
+    return found ? presentHandoff(found) : null;
+  }
+
+  previewFromDispatch(source: RunHandoffSource): HandoffRunView {
+    const context = handoffRunContext(source);
+    const existing = this.findByDispatch(source.collaboration.id);
+    if (existing) return { handoff: existing, created: false, context, blocker: null };
+    return { handoff: null, created: false, context, blocker: runHandoffBlocker(source) };
+  }
+
+  /** 已有这张单就原样返回。请求里的身份和分组不参与。 */
+  openFromDispatch(source: RunHandoffSource): HandoffRunView {
+    const context = handoffRunContext(source);
+    const existing = this.findByDispatch(source.collaboration.id);
+    if (existing) return { handoff: existing, created: false, context, blocker: null };
+    const blocker = runHandoffBlocker(source);
+    if (blocker) throw new SettingsError(blocker);
+    const built = buildSheetFromDispatch(source, this.now().toISOString());
+    const [sheet] = parseHandoffs({ version: 1, handoffs: [built] });
+    if (!sheet) throw new SettingsError("交接单没有建成");
+    return { handoff: this.upsert(sheet), created: true, context, blocker: null };
   }
 
   rememberWrite(id: string, questionId: string, submissionId: string, submittedAt?: string): HandoffSheet {
@@ -510,6 +609,7 @@ function agreeSample(at: string): HandoffSheet {
       ],
     },
     writes: [],
+    origin: null,
     updatedAt: at,
   };
 }
@@ -545,6 +645,7 @@ function divergeSample(at: string): HandoffSheet {
       ],
     },
     writes: [],
+    origin: null,
     updatedAt: at,
   };
 }
@@ -569,6 +670,7 @@ function failedSample(at: string): HandoffSheet {
       opinions: [],
     },
     writes: [],
+    origin: null,
     updatedAt: at,
   };
 }
@@ -596,6 +698,7 @@ function parseSheet(value: unknown): HandoffSheet {
     questions,
     review,
     writes: parseWrites(record.writes),
+    origin: record.origin == null ? null : parseOrigin(record.origin, id),
     updatedAt: cleanLine(record.updatedAt, "更新时间", 40),
   };
 }
@@ -718,4 +821,273 @@ function clip(value: string, max: number): string {
 function asRecord(value: unknown, field: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new SettingsError(`${field} 必须是对象`);
   return value as Record<string, unknown>;
+}
+
+export function sheetIdForDispatch(dispatchHandoffId: string): string {
+  const id = `dh-${dispatchHandoffId.trim().toLowerCase()}`;
+  if (!SHEET_ID.test(id)) throw new SettingsError("这份交接的编号不能用来建立交接单");
+  return id;
+}
+
+export function runHandoffBlocker(source: RunHandoffSource): string | null {
+  const draft = source.collaboration.draft;
+  const implementation = source.collaboration.implementation;
+  if (!implementation?.botId || !implementation.taskId) {
+    return "实现任务还没有编号。先完成派单，再打开交接单。";
+  }
+  if (!draft.projectId.trim()) return "草稿没有项目编号，同名项目无法分开。";
+  if (!draft.groupId.trim()) return "草稿没有固定分组，不能建立交接单。";
+  if (!draft.goal.trim()) return "任务目标是空的，不能建立交接单。";
+  const inGroup = draft.facts.filter((fact) => fact.groupId === draft.groupId);
+  if (draft.facts.length === 0) return "还没有已复核引用。先在项目里勾选事实并复核，再打开交接单。";
+  if (inGroup.length === 0) return "已复核引用和草稿分组对不上，没有建立交接单。";
+  if (reviewedCitations(draft).length === 0) return "已复核引用是空的，或看起来像密钥，没有建立交接单。";
+  return null;
+}
+
+export function handoffRunContext(source: RunHandoffSource): HandoffRunContext {
+  const { run, collaboration } = source;
+  const implementation = collaboration.implementation
+    ? {
+        botId: collaboration.implementation.botId,
+        botName: collaboration.implementation.botName,
+        taskId: collaboration.implementation.taskId,
+      }
+    : null;
+  const review = collaboration.review
+    ? { botId: collaboration.review.botId, botName: collaboration.review.botName, taskId: collaboration.review.taskId }
+    : null;
+  const needsApproval = run.needsApproval || run.status === "needsYou";
+  const sourceTask = [
+    implementation ? `实现 ${implementation.botId} / ${implementation.taskId}` : "实现任务还没有编号",
+    review ? `评审 ${review.botId} / ${review.taskId}` : "评审任务还没有编号",
+  ].join("；");
+  return {
+    runId: run.id,
+    role: run.role,
+    roleLabel: run.role === "review" ? "评审" : "实现",
+    phase: run.status,
+    phaseLabel: DISPATCH_STATUS_LABEL[run.status],
+    needsApproval,
+    approvalNote: needsApproval ? DISPATCH_APPROVAL_NOTE : null,
+    draftId: collaboration.draft.id,
+    projectId: collaboration.draft.projectId,
+    projectName: collaboration.draft.projectName,
+    groupId: collaboration.draft.groupId,
+    goal: collaboration.draft.goal,
+    implementation,
+    review,
+    sourceTask,
+    citations: reviewedCitations(collaboration.draft),
+  };
+}
+
+function reviewedCitations(draft: TaskDraftSnapshot): HandoffCitation[] {
+  return draft.facts.flatMap((fact) => {
+    if (fact.groupId !== draft.groupId) return [];
+    const text = clipClean(fact.fact, QUESTION_MAX);
+    const name = clipClean(fact.name, 80) || "关系";
+    const uuid = clipClean(fact.uuid, 80);
+    if (!text || !uuid) return [];
+    const episodes = fact.episodes.flatMap((episode) => {
+      const next = clipClean(oneLine(episode), 80);
+      return next ? [next] : [];
+    }).slice(0, 8);
+    return [
+      {
+        uuid,
+        fact: text,
+        name,
+        groupId: draft.groupId,
+        historical: fact.historical,
+        temporal: fact.temporal,
+        episodes,
+      },
+    ];
+  });
+}
+
+function buildSheetFromDispatch(source: RunHandoffSource, at: string): HandoffSheet {
+  const draft = source.collaboration.draft;
+  const implementation = source.collaboration.implementation;
+  if (!implementation) throw new SettingsError("实现任务还没有编号。先完成派单，再打开交接单。");
+  const citations = reviewedCitations(draft);
+  const reviewRef = source.collaboration.review;
+  const stageRun = source.run;
+  const projectName = clip(oneLine(draft.projectName) || "未命名项目", TITLE_MAX);
+  const conclusions =
+    source.collaboration.implementationConclusion.trim() ||
+    `实现任务 ${implementation.botId} / ${implementation.taskId} 还没有结论。当前阶段：${DISPATCH_STATUS_LABEL[source.implementRun?.status ?? stageRun.status]}。`;
+  const acceptance = draft.acceptance.trim() || `按分组 ${draft.groupId} 里已复核的引用验收。`;
+  const question = clip(questionText(draft.goal, citations), QUESTION_MAX);
+  return {
+    id: sheetIdForDispatch(source.collaboration.id),
+    scenario: "custom",
+    title: clip(oneLine(`${projectName} · ${draft.groupId}`), TITLE_MAX),
+    agent: clip(oneLine(implementation.botName || implementation.botId), AGENT_MAX),
+    taskId: clip(oneLine(implementation.taskId), TASK_MAX),
+    requirements: clip(draft.goal.trim(), BLOCK_MAX),
+    acceptance: clip(acceptance, BLOCK_MAX),
+    conclusions: clip(conclusions.trim(), BLOCK_MAX),
+    commitRef: clip(
+      oneLine(`来自实现任务 ${implementation.botId} / ${implementation.taskId}，分组 ${draft.groupId}`),
+      COMMIT_MAX,
+    ),
+    questions: [{ id: "q-citations", text: question }],
+    review: reviewOf(source, citations),
+    writes: [],
+    origin: {
+      dispatchHandoffId: source.collaboration.id,
+      openedFromRunId: source.run.id,
+      draftId: draft.id,
+      projectId: draft.projectId,
+      projectName,
+      groupId: draft.groupId,
+      stage: stageRun.status,
+      role: stageRun.role,
+      implementation: {
+        botId: clip(oneLine(implementation.botId), AGENT_MAX),
+        botName: clip(oneLine(implementation.botName || implementation.botId), AGENT_MAX),
+        taskId: clip(oneLine(implementation.taskId), TASK_MAX),
+      },
+      review: reviewRef
+        ? {
+            botId: clip(oneLine(reviewRef.botId), AGENT_MAX),
+            botName: clip(oneLine(reviewRef.botName || reviewRef.botId), AGENT_MAX),
+            taskId: clip(oneLine(reviewRef.taskId), TASK_MAX),
+          }
+        : null,
+      citations,
+    },
+    updatedAt: at,
+  };
+}
+
+function reviewOf(source: RunHandoffSource, citations: readonly HandoffCitation[]): HandoffReview | null {
+  const review = source.collaboration.review;
+  const failure = source.collaboration.reviewFailure?.trim() ?? "";
+  if (failure) {
+    return {
+      agent: clip(oneLine(review?.botName || review?.botId || "评审"), AGENT_MAX) || "评审",
+      taskId: clip(oneLine(review?.taskId || source.reviewRun?.taskId || "review-missing"), TASK_MAX),
+      status: "failed",
+      failure: clip(failure, FAILURE_MAX),
+      opinions: [],
+    };
+  }
+  const conclusion = source.collaboration.reviewConclusion.trim();
+  if (!review || !conclusion || source.reviewRun?.status !== "done") return null;
+  const evidence = clip(
+    `代码依据来自评审任务 ${review.botId} / ${review.taskId}，分组 ${source.collaboration.draft.groupId}。引用 ${citations.map((item) => item.uuid).join("、")}。`,
+    OPINION_MAX,
+  );
+  return {
+    agent: clip(oneLine(review.botName || review.botId), AGENT_MAX) || "评审",
+    taskId: clip(oneLine(review.taskId), TASK_MAX),
+    status: "recorded",
+    failure: "",
+    opinions: [
+      {
+        questionId: "q-citations",
+        conclusion: clip(conclusion, OPINION_MAX),
+        evidence,
+        remaining: "无",
+        agrees: !/不同意|不一致/.test(conclusion),
+        disposition: null,
+      },
+    ],
+  };
+}
+
+function questionText(goal: string, citations: readonly HandoffCitation[]): string {
+  const lines = [
+    `目标「${oneLine(goal)}」是否被下面这些已复核引用支持？`,
+    ...citations.map((item) => `${item.historical ? "历史背景" : "当前"} ${item.uuid} ${oneLine(item.fact)}`),
+  ];
+  return lines.join("\n");
+}
+
+function presentOrigin(origin: HandoffOrigin): HandoffOrigin {
+  return {
+    dispatchHandoffId: origin.dispatchHandoffId,
+    openedFromRunId: origin.openedFromRunId,
+    draftId: origin.draftId,
+    projectId: origin.projectId,
+    projectName: origin.projectName,
+    groupId: origin.groupId,
+    stage: origin.stage,
+    role: origin.role,
+    implementation: { ...origin.implementation },
+    review: origin.review ? { ...origin.review } : null,
+    citations: origin.citations.map((item) => ({ ...item, episodes: [...item.episodes] })),
+  };
+}
+
+function parseOrigin(value: unknown, sheetId: string): HandoffOrigin {
+  const record = asRecord(value, "交接来源");
+  const dispatchHandoffId = cleanLine(record.dispatchHandoffId, "派单交接", 80);
+  if (sheetIdForDispatch(dispatchHandoffId) !== sheetId) throw new SettingsError("交接单和派单对不上");
+  const role = record.role === "review" || record.role === "implement" ? record.role : null;
+  if (!role) throw new SettingsError("交接来源的角色无法识别");
+  const stage = typeof record.stage === "string" ? record.stage : "";
+  if (!isDispatchPhase(stage)) throw new SettingsError("交接来源的阶段无法识别");
+  const citations = parseCitations(record.citations, cleanLine(record.groupId, "分组", 128));
+  return {
+    dispatchHandoffId,
+    openedFromRunId: cleanLine(record.openedFromRunId, "来源派单", 80),
+    draftId: cleanLine(record.draftId, "草稿", 80),
+    projectId: cleanLine(record.projectId, "项目", 80),
+    projectName: cleanLine(record.projectName, "项目名称", 80),
+    groupId: cleanLine(record.groupId, "分组", 128),
+    stage,
+    role,
+    implementation: parseParty(record.implementation, "实现任务"),
+    review: record.review == null ? null : parseParty(record.review, "评审任务"),
+    citations,
+  };
+}
+
+function parseParty(value: unknown, field: string): { botId: string; botName: string; taskId: string } {
+  const record = asRecord(value, field);
+  return {
+    botId: cleanLine(record.botId, `${field} Bot`, 80),
+    botName: cleanLine(record.botName, `${field}名称`, 80),
+    taskId: cleanLine(record.taskId, `${field}编号`, TASK_MAX),
+  };
+}
+
+function parseCitations(value: unknown, groupId: string): HandoffCitation[] {
+  if (!Array.isArray(value) || value.length === 0) throw new SettingsError("交接来源缺少已复核引用");
+  return value.map((item) => {
+    const record = asRecord(item, "已复核引用");
+    const temporal = record.temporal === "pending" || record.temporal === "current" || record.temporal === "expired" ? record.temporal : null;
+    if (!temporal) throw new SettingsError("引用的时间状态无法识别");
+    const factGroup = cleanLine(record.groupId, "引用分组", 128);
+    if (factGroup !== groupId) throw new SettingsError("已复核引用和草稿分组对不上");
+    const episodes = Array.isArray(record.episodes) ? record.episodes.map((episode) => cleanLine(episode, "来源", 80)).slice(0, 8) : [];
+    return {
+      uuid: cleanLine(record.uuid, "引用", 80),
+      fact: cleanBlock(record.fact, "引用正文", QUESTION_MAX),
+      name: cleanLine(record.name, "关系", 80),
+      groupId: factGroup,
+      historical: record.historical === true,
+      temporal,
+      episodes,
+    };
+  });
+}
+
+function isDispatchPhase(value: string): value is DispatchPhase {
+  return value === "launching" || value === "waiting" || value === "working" || value === "needsYou" || value === "done" || value === "failed" || value === "stopped";
+}
+
+function oneLine(value: string): string {
+  return value.replace(/[\r\n]+/g, " ").trim();
+}
+
+function clipClean(value: string, max: number): string {
+  const trimmed = value.trim();
+  if (!trimmed || redact(trimmed) !== trimmed) return "";
+  const clipped = trimmed.length > max ? trimmed.slice(0, max) : trimmed;
+  return redact(clipped) === clipped ? clipped : "";
 }

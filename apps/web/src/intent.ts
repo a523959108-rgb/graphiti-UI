@@ -13,6 +13,9 @@ export interface GraphIntent {
   limit?: number;
   episodeName?: string;
   asOf?: AsOfSelection;
+  showInactive?: boolean;
+  disabledLabels?: string[];
+  centerNodeUuid?: string;
   fact?: MemoryFact;
   node?: MemoryNode;
   episode?: MemoryEpisode;

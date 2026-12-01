@@ -425,6 +425,33 @@ describe("Codync 客户端", () => {
     expect(seen.join("\n")).toContain("thread_list");
     expect(seen.join("\n")).not.toContain("thread_launch");
   });
+
+  it("thread_launch 连接超时仍是 TimeoutError，不会被说成未连接", async () => {
+    const fetchImpl = (async (_url: string | URL, init?: RequestInit) => {
+      const message = JSON.parse(String(init?.body ?? "{}")) as RpcMessage;
+      if (message.method === "notifications/initialized") return new Response("", { status: 202 });
+      if (message.method === "initialize") {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: { protocolVersion: message.params?.protocolVersion, serverInfo: { name: "codync-fake", version: "2.55" } },
+        });
+      }
+      const error = new Error("The operation was aborted due to timeout");
+      error.name = "TimeoutError";
+      throw error;
+    }) as typeof fetch;
+    const caller = new CodyncCaller({
+      env: { CODYNC_MCP_URL: "http://127.0.0.1:9/mcp" },
+      fetchImpl,
+      spawn() {
+        throw new Error("不应该启动");
+      },
+    });
+    await expect(
+      caller.launch({ message: "写一条决定", botId: "bot-cursor", clientRequestId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }),
+    ).rejects.toMatchObject({ name: "TimeoutError" });
+  });
 });
 
 describe("Codync 导入记录", () => {

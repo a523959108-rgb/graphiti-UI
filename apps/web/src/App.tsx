@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Settings, StatusReport } from "@graphiti-ui/domain";
+import { isSubmissionId, type Settings, type StatusReport } from "@graphiti-ui/domain";
 import { ActivityPage } from "./activity/ActivityPage";
 import { api } from "./api";
 import { CodyncPage } from "./codync/CodyncPage";
+import { INTEGRATION_DIAGNOSTIC_HANDOFF } from "./diagnostic/handoff";
+import { IntegrationDiagnosticPage } from "./diagnostic/IntegrationDiagnosticPage";
+import { DispatchPage } from "./dispatch/DispatchPage";
+import { WorkbenchPage } from "./workbench/WorkbenchPage";
 import type { GraphIntent } from "./intent";
 import { GraphPage } from "./pages/GraphPage";
 import { LogsPage } from "./pages/LogsPage";
@@ -14,19 +18,20 @@ import type { TimelineBundle } from "./timeline/handoff";
 import { TimelinePage } from "./timeline/TimelinePage";
 import { SourceAliasPage } from "./settings/SourceAliasPage";
 import { StatusPage } from "./pages/StatusPage";
-import { DispatchPage } from "./dispatch/DispatchPage";
 import { WritePage } from "./pages/WritePage";
 
-type Page = "status" | "query" | "retrieval" | "activity" | "codync" | "write" | "dispatch" | "logs" | "graph" | "review" | "timeline" | "settings";
+type Page = "status" | "query" | "retrieval" | "activity" | "project" | "codync" | "write" | "dispatch" | "diagnostic" | "logs" | "graph" | "review" | "timeline" | "settings";
 
 const PAGES: { id: Page; label: string }[] = [
   { id: "status", label: "状态" },
   { id: "query", label: "查询" },
   { id: "retrieval", label: "检索测试" },
   { id: "activity", label: "活动" },
+  { id: "project", label: "项目" },
   { id: "codync", label: "任务" },
   { id: "write", label: "写入" },
   { id: "dispatch", label: "派单" },
+  { id: "diagnostic", label: INTEGRATION_DIAGNOSTIC_HANDOFF.navLabel },
   { id: "logs", label: "日志" },
   { id: "graph", label: "图谱" },
   { id: "review", label: "待核对" },
@@ -34,8 +39,30 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "settings", label: "设置" },
 ];
 
+function diagnosticIdFromHash(hash: string): string | null {
+  const bare = hash.replace(/^#/, "");
+  if (!bare.startsWith("diagnostic/")) return null;
+  const raw = decodeURIComponent(bare.slice("diagnostic/".length));
+  return isSubmissionId(raw) ? raw.toLowerCase() : null;
+}
+
+function initialPage(): Page {
+  const hash = window.location.hash;
+  if (hash.startsWith("#workbench")) return "project";
+  if (hash.startsWith("#diagnostic")) return "diagnostic";
+  if (hash.startsWith("#dispatch")) return "dispatch";
+  return "status";
+}
+
 export function App() {
-  const [page, setPage] = useState<Page>("status");
+  const [page, setPage] = useState<Page>(initialPage);
+  const [diagnosticHandoff, setDiagnosticHandoff] = useState(() => ({
+    submissionId: diagnosticIdFromHash(window.location.hash),
+    nonce: 0,
+  }));
+  const diagnosticRef = useRef(diagnosticHandoff);
+  diagnosticRef.current = diagnosticHandoff;
+  const [codyncFocus, setCodyncFocus] = useState<{ botId: string; taskId: string; groupId: string } | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<StatusReport | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +107,22 @@ export function App() {
     setPage("timeline");
   }
 
+  function openDiagnostic(submissionId?: string) {
+    const nextId =
+      submissionId && isSubmissionId(submissionId)
+        ? submissionId.toLowerCase()
+        : submissionId === ""
+          ? null
+          : diagnosticRef.current.submissionId;
+    const next = { submissionId: nextId, nonce: diagnosticRef.current.nonce + 1 };
+    diagnosticRef.current = next;
+    setDiagnosticHandoff(next);
+    setPage("diagnostic");
+    const url = new URL(window.location.href);
+    url.hash = nextId ? `diagnostic/${nextId}` : "diagnostic";
+    window.history.replaceState(null, "", url);
+  }
+
   const sample = status?.mode === "sample";
   const liveUp = status?.mode === "live" && status.listener.listening;
 
@@ -114,7 +157,30 @@ export function App() {
               type="button"
               className={page === item.id ? "rail-item is-active" : "rail-item"}
               aria-current={page === item.id ? "page" : undefined}
-              onClick={() => setPage(item.id)}
+              onClick={() => {
+                const url = new URL(window.location.href);
+                if (item.id === "project") {
+                  if (!url.hash.startsWith("#workbench")) url.hash = "workbench";
+                  window.history.replaceState(null, "", url);
+                  setPage(item.id);
+                  return;
+                }
+                if (item.id === "diagnostic") {
+                  openDiagnostic();
+                  return;
+                }
+                if (item.id === "dispatch") {
+                  url.hash = "dispatch";
+                  window.history.replaceState(null, "", url);
+                  setPage(item.id);
+                  return;
+                }
+                if (url.hash.startsWith("#workbench") || url.hash.startsWith("#diagnostic") || url.hash.startsWith("#dispatch")) {
+                  url.hash = "";
+                  window.history.replaceState(null, "", url);
+                }
+                setPage(item.id);
+              }}
             >
               <NavIcon id={item.id} />
               <span>{item.label}</span>
@@ -139,11 +205,33 @@ export function App() {
           ) : null}
           {page === "retrieval" ? <RetrievalTestsPage settings={settings} onOpenGraph={openGraph} /> : null}
           {page === "activity" ? <ActivityPage /> : null}
-          {page === "codync" ? <CodyncPage /> : null}
-          {page === "write" ? (
-            <WritePage settings={settings} liveConnected={Boolean(liveUp)} onOpenGraph={openGraph} />
+          {page === "project" ? (
+            <WorkbenchPage
+              onOpenDiagnostic={openDiagnostic}
+              onOpenTask={(botId, taskId, groupId) => {
+                setCodyncFocus({ botId, taskId, groupId });
+                setPage("codync");
+              }}
+            />
           ) : null}
-          {page === "dispatch" ? <DispatchPage /> : null}
+          {page === "codync" ? <CodyncPage focus={codyncFocus} onOpenDiagnostic={openDiagnostic} /> : null}
+          {page === "write" ? (
+            <WritePage
+              settings={settings}
+              liveConnected={Boolean(liveUp)}
+              onOpenGraph={openGraph}
+              onOpenDiagnostic={openDiagnostic}
+            />
+          ) : null}
+          {page === "dispatch" ? <DispatchPage onOpenDiagnostic={openDiagnostic} /> : null}
+          {page === "diagnostic" ? (
+            <IntegrationDiagnosticPage
+              consoleMode={status?.mode ?? null}
+              groupId={status?.groupId ?? settings?.groupId ?? "main"}
+              initialSubmissionId={diagnosticHandoff.submissionId}
+              submissionNonce={diagnosticHandoff.nonce}
+            />
+          ) : null}
           {page === "logs" ? <LogsPage /> : null}
           {page === "graph" ? (
             <GraphPage settings={settings} intent={graphIntent} onOpenReview={openReview} onOpenTimeline={openTimeline} />
@@ -216,6 +304,14 @@ function NavIcon({ id }: { id: Page }) {
       </svg>
     );
   }
+  if (id === "project") {
+    return (
+      <svg {...props}>
+        <path d="M4 7.2h12M4 10h12M4 12.8h8" />
+        <rect x="3.2" y="3.4" width="13.6" height="13.2" rx="2" />
+      </svg>
+    );
+  }
   if (id === "codync") {
     return (
       <svg {...props}>
@@ -252,12 +348,19 @@ function NavIcon({ id }: { id: Page }) {
       </svg>
     );
   }
+  if (id === "diagnostic") {
+    return (
+      <svg {...props}>
+        <path d="M3.2 10h2.6l1.5-3.2 2.2 6.4L11.2 10H16.8" />
+      </svg>
+    );
+  }
   if (id === "dispatch") {
     return (
       <svg {...props}>
-        <path d="M4 10h8" />
-        <path d="M10 6.5 14.5 10 10 13.5" />
-        <circle cx="15.2" cy="10" r="1.2" />
+        <path d="M3.5 10h9" />
+        <path d="M9.2 6.2 13.8 10l-4.6 3.8" />
+        <path d="M16.2 4.2v11.6" />
       </svg>
     );
   }

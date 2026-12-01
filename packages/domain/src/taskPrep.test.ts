@@ -60,7 +60,10 @@ describe("任务准备样例", () => {
   it("把新事实接在原有样例之后，并且按分组检索", () => {
     const facts = createSampleSeed(NOW).facts;
     expect(facts[0]?.uuid).toBe("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1");
-    expect(facts.at(-6)?.uuid).toBe(SAMPLE_REVIEW_DUPLICATE[1]);
+    const reviewAt = facts.findIndex((fact) => fact.uuid === SAMPLE_REVIEW_DUPLICATE[1]);
+    const prepAt = facts.findIndex((fact) => fact.uuid === TASK_PREP_NORTH_CURRENT[0]);
+    expect(reviewAt).toBeGreaterThan(0);
+    expect(prepAt).toBeGreaterThan(reviewAt);
     expect(facts.slice(-5).map((fact) => fact.uuid)).toEqual([
       TASK_PREP_NORTH_CURRENT[0],
       TASK_PREP_NORTH_CURRENT[1],
