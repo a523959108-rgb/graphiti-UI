@@ -115,3 +115,17 @@ npx vite --config apps/web/vite.activity.config.ts
 别名写在 `source-aliases.json`，与 `settings.json`、`receipts.json` 同一目录。开发时是 `apps/server/data/source-aliases.json`，该目录已忽略，不进仓库，也不进浏览器本地存储。像密钥的来源说明或 Agent 名称会拒绝保存。规格在 [docs/PRD.md](docs/PRD.md) 第 18 节。
 
 样例演示：状态页改成样例模式，打开「设置」，把 `local-agent-migration import-ready` 和 `共享记忆-可导入事实草稿.md (2026-11-30)` 都填成同一个 Agent 名称并保存，再打开「活动」查看筛选和标签。
+
+## 项目任务准备
+
+独立页面 `http://127.0.0.1:5173/tasks.html`（构建后是 `http://127.0.0.1:4177/tasks.html`）。工作台左侧导航这次不加入口，集成时再接。
+
+页面保存项目名称、Graphiti 分组、Codync Bot 和工作目录。分组决定检索哪一组记忆。Bot 和目录只记下来，这一轮不向 Codync 派单。编辑项目之后，已经生成的草稿仍用创建时的分组和目标。
+
+事实复用 `POST /api/query/facts`。默认先看当前有效的事实；勾选「显示历史决策」后才能把旧决定作为历史背景加入。只有勾选的事实进草稿。重新搜索会保留已选项。切换项目要重新确认。
+
+草稿包含目标、验收标准、项目约束、事实快照和来源 UUID。「发送前预览」和「复制任务到 Codync」是同一段文字，可直接贴给 Codync Bot。保存时记下当时的事实快照。
+
+文件是 `task-prep.json`，与 `settings.json` 同一目录。开发时是 `apps/server/data/task-prep.json`，该目录已忽略，不进仓库。写入是临时文件再改名，模式 `0o600`，解析时丢掉未声明字段。规格在 [docs/PRD.md](docs/PRD.md) 第 21 节。
+
+样例演示：打开 `/tasks.html`，改成样例模式。建两个项目，分组分别是 `task-north` 和 `task-south`。在北窗搜索「任务准备样例」，勾选两条当前决定和一条历史决定。复制文本里只有这三条，历史项标成「历史背景」，南窗和没勾选的「操作日志」都不会出现。重启后再打开，项目和草稿还在。不要为了看这个去连接 `127.0.0.1:8765`。
