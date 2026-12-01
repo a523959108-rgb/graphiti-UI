@@ -4,7 +4,7 @@
 
 默认是只读。写入要同时写上已授权的测试 Bot 和独立测试分组。云主机和持续集成只跑内置夹具，不连接本机服务。真实写入由使用者在已经配好的测试环境里执行。
 
-诊断页的规则仍在 [INTEGRATION_DIAGNOSTIC.md](INTEGRATION_DIAGNOSTIC.md)。这里只加可重跑的命令。
+诊断页的规则仍在 [INTEGRATION_DIAGNOSTIC.md](INTEGRATION_DIAGNOSTIC.md)。集成诊断页里的「Codync 验收」调用 `POST /api/integration/acceptance`，走的是同一份验收和同一份脱敏报告。原来的 `POST /api/integration/diagnose` 仍然只读。
 
 ## 命令
 
@@ -15,6 +15,7 @@ npm test
 npm run typecheck
 npm run accept:codync -- --fixture unconfigured
 npm run accept:codync -- --fixture read-only
+npm run accept:codync -- --fixture permission
 npm run accept:codync -- --fixture timeout
 npm run accept:codync -- --fixture duplicate
 npm run accept:codync -- --fixture redaction
@@ -61,6 +62,7 @@ npm run accept:codync -- --write --bot <已授权的测试 Bot> --group <独立�
 | --- | --- |
 | `unconfigured` | Graphiti 与 Codync 都是未配置。不握手，不写。 |
 | `read-only` | 握手成功。目标 Bot 可以读取、不能派单。任务列表是空任务列表。不调用 `add_memory` 或 `thread_launch`。 |
+| `permission` | 已经连上，但授权列表里没有目标 Bot。任务列表不写成空任务列表。不写入，不派单。 |
 | `timeout` | 合成结论走现有回写时超时。回执状态是暂未确认，按提交标识仍能找到。再提交一次返回已有回执，`add_memory` 只出现一次。 |
 | `duplicate` | 第一次写入后，核对能找到对应片段。再提交一次返回同一条回执，没有重新写入。 |
 | `redaction` | 探测原文里故意放了凭证、家目录和任务正文。报告里这些都不再出现。 |

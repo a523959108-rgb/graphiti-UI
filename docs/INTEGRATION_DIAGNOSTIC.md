@@ -79,6 +79,14 @@ npx vite --config apps/web/vite.diagnostic.config.ts
 
 `source=sample` 始终走内存样例，方便没有服务时回归。`source=live` 才调用注入的探针。导航文案在 `apps/web/src/diagnostic/handoff.ts`。
 
+## Codync 验收
+
+同一页下方有「Codync 验收」。它调用 `POST /api/integration/acceptance`，复用 `npm run accept:codync` 的验收服务和脱敏报告。请求只接受来源、夹具、模式、测试 Bot 和测试分组，不接受命令或凭证。
+
+打开时是样例、只读。样例可以切换未配置、只读、无权限、写入超时、重复提交和脱敏，这些都不会连接本机服务。本机只读要点「只读验收」才会按当前配置检查。「写入合成结论」是另一条动作：先做本机探测，再从可以读取的授权 Bot 里选择，并填写不是 `main` 的测试分组。服务端会再核对。写入走现有回执、超时核对和导入去重。
+
+`POST /api/integration/diagnose` 不因为这张面板而变成可写。说明见 [CODYNC_ACCEPTANCE.md](CODYNC_ACCEPTANCE.md)。
+
 ## Mac 上需要复验的项目
 
 下面这些没有在 Linux 云主机上跑过。样例通过不能代替它们。
