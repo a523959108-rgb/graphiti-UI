@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { DispatchHandoff, DispatchRunView, TaskDraftSnapshot, WorkerCapabilities } from "@graphiti-ui/domain";
+import type { CandidateSource, DispatchHandoff, DispatchRunView, TaskDraftSnapshot, WorkerCapabilities } from "@graphiti-ui/domain";
 import { DISPATCH_APPROVAL_NOTE } from "@graphiti-ui/domain";
 import { api } from "../api";
 import { formatBeijing } from "../format";
+import { CandidateQueue } from "../candidates/CandidateQueue";
 import { Button } from "../ui";
 import "./dispatch.css";
 
@@ -71,6 +72,7 @@ export function DispatchPage({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [queueTick, setQueueTick] = useState(0);
 
   const load = useCallback(async () => {
     const next = await api<DispatchBoard>("/api/dispatch");
@@ -105,6 +107,7 @@ export function DispatchPage({
   const handoff = board?.handoffs.find((item) => item.id === handoffId && item.draft.id === draft?.id) ?? null;
   const runs = board?.runs.filter((item) => item.draftId === draft?.id) ?? [];
   const run = runs.find((item) => item.id === activeRunId) ?? null;
+  const canQueue = Boolean(run && run.status === "done" && run.taskId && run.conclusion.trim());
   const adoption = handoff?.adopted;
   const reviewRun = handoff?.reviewRunId ? board?.runs.find((item) => item.id === handoff.reviewRunId) ?? null : null;
 
@@ -218,6 +221,29 @@ export function DispatchPage({
     }
   }
 
+  async function enqueue() {
+    if (!run || !canQueue) return;
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    try {
+      const result = await api<{ duplicate: boolean }>(`/api/candidates/runs/${run.id}`, {
+        method: "POST",
+        body: "{}",
+      });
+      setNotice(
+        result.duplicate
+          ? "这条结论已在队列里，沿用原来的记录。"
+          : "已加入待采纳队列。采纳只记在队列里，不会写入 Graphiti。",
+      );
+      setQueueTick((value) => value + 1);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "加入队列失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="dispatch-page">
       <section className="card">
@@ -312,7 +338,7 @@ export function DispatchPage({
           <p className="hint mono">clientRequestId {requestId}</p>
         </section>
 
-        <section className="card">
+        <section className="card" id="dispatch-current-task">
           <h3>跟踪</h3>
           {run ? (
             <>
@@ -335,7 +361,13 @@ export function DispatchPage({
                     打开交接单
                   </Button>
                 ) : null}
+                {canQueue ? (
+                  <Button variant="secondary" disabled={busy} onClick={() => void enqueue()}>
+                    加入待采纳队列
+                  </Button>
+                ) : null}
               </div>
+              {canQueue ? null : <p className="hint">完成后才能把结论放进待采纳队列。</p>}
             </>
           ) : (
             <p className="hint">还没有派单。重启后已保存的任务会留在下面。</p>
@@ -353,7 +385,7 @@ export function DispatchPage({
         </section>
       </div>
 
-      <section className="card">
+      <section className="card" id="dispatch-handoff">
         <h3>交接</h3>
         {handoff ? (
           <>
@@ -452,6 +484,16 @@ export function DispatchPage({
           <p className="hint">派单成功后，这里会留下实现和评审两个任务的引用。</p>
         )}
       </section>
+      {draft ? (
+        <CandidateQueue
+          key={JSON.stringify([draft.projectId, draft.groupId])}
+          projectId={draft.projectId}
+          groupId={draft.groupId}
+          reloadToken={queueTick}
+          pinnedRunId={run?.id ?? null}
+          onTrace={traceCandidate}
+        />
+      ) : null}
     </div>
   );
 
@@ -472,6 +514,27 @@ export function DispatchPage({
     setDecision("");
     setRationale("");
     setScope("");
+  }
+
+  function traceCandidate(source: CandidateSource, target: "task" | "writeback") {
+    const found = board?.runs.find((item) => item.id === source.runId);
+    const original = board?.drafts.find((item) => item.id === source.draftId);
+    if (
+      !draft || !original || !found ||
+      source.projectId !== draft.projectId || source.groupId !== draft.groupId ||
+      original.projectId !== source.projectId || original.groupId !== source.groupId ||
+      found.draftId !== original.id || found.groupId !== source.groupId || found.handoffId !== source.handoffId
+    ) {
+      setError("当前项目与分组中找不到这条来源任务。");
+      return;
+    }
+    if (original.id !== draft.id) applyDraft(original.id);
+    focusRun(found);
+    setError(null);
+    setNotice(target === "writeback" ? "已打开这条结论的交接与回写。" : "已打开来源任务。");
+    document.getElementById(target === "writeback" ? "dispatch-handoff" : "dispatch-current-task")?.scrollIntoView({
+      block: "nearest",
+    });
   }
 
   function focusRun(item: DispatchRunView) {

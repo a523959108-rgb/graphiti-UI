@@ -5,6 +5,7 @@ import { createApp } from "./app.js";
 import { createConfiguredIntegrationProbe } from "./integrationProbe.js";
 import { CodyncCaller } from "./codyncClient.js";
 import { CodyncStore } from "./codyncStore.js";
+import { CandidatesStore } from "./candidatesStore.js";
 import { DispatchStore, loadSampleThreads, readTaskDraftFile, saveSampleThreads } from "./dispatchStore.js";
 import { HandoffStore } from "./handoffStore.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
@@ -55,6 +56,8 @@ export async function createRuntime(dataFile?: string | null) {
   const dataDir = file ? path.dirname(file) : null;
   const dispatch = new DispatchStore(dataDir ? path.join(dataDir, "dispatch-runs.json") : null, now);
   await dispatch.load();
+  const candidates = new CandidatesStore(dataDir ? path.join(dataDir, "candidates.json") : null, now);
+  await candidates.load();
   const sampleThreads = dataDir ? path.join(dataDir, "codync-sample-threads.json") : null;
   const sampleBoard = await loadSampleThreads(sampleThreads);
   const codync = codyncCaller(settings, sampleBoard, () => saveSampleThreads(sampleThreads, sampleBoard));
@@ -78,6 +81,7 @@ export async function createRuntime(dataFile?: string | null) {
     codyncImports,
     taskPrep,
     dispatch,
+    candidates,
     codyncFor: () => codync,
     readTaskDrafts: () => readTaskDraftFile(dataDir ? path.join(dataDir, "task-prep.json") : null),
     integrationProbe: createConfiguredIntegrationProbe({
