@@ -61,6 +61,12 @@ export interface WorkerBot {
   folder: string;
   projects: string[];
   level: AccessLevel;
+  /** worker_capabilities 是否返回了 level。缺失时按 deny 处理，避免把未知当成可派单。 */
+  levelKnown: boolean;
+  /** 实际返回的角色。没有角色字段时为空，不代表不能担任。 */
+  roles: DispatchRole[];
+  /** false 表示这次没有返回角色字段。 */
+  rolesKnown: boolean;
 }
 
 export interface WorkerAgent {
@@ -72,6 +78,8 @@ export interface WorkerAgent {
 
 export interface WorkerCapabilities {
   level: AccessLevel;
+  /** false 表示 you.level 缺失。此时不能把默认的 deny 说成只读授权。 */
+  levelKnown: boolean;
   threadsWithoutABot: boolean;
   folders: string[];
   bots: WorkerBot[];
@@ -254,6 +262,7 @@ export function sampleCapabilitiesPayload(): Record<string, unknown> {
         folder: DISPATCH_SAMPLE_FOLDER,
         projects: [DISPATCH_SAMPLE_FOLDER],
         level: "auto",
+        roles: ["implement"],
       },
       {
         botId: "bot-codex",
@@ -262,6 +271,7 @@ export function sampleCapabilitiesPayload(): Record<string, unknown> {
         folder: DISPATCH_SAMPLE_FOLDER,
         projects: [DISPATCH_SAMPLE_FOLDER],
         level: "ask",
+        roles: ["review"],
       },
     ],
     agents: [
@@ -299,6 +309,7 @@ export function parseWorkerCapabilities(payload: unknown): WorkerCapabilities {
   }) : [];
   return {
     level: parseLevel(you.level),
+    levelKnown: you.level != null && you.level !== "",
     threadsWithoutABot: you.threadsWithoutABot === true,
     folders,
     bots,
@@ -1135,6 +1146,7 @@ function parseBot(value: unknown): WorkerBot | null {
   const row = asRecord(value);
   const botId = clean(row.botId, 80);
   if (!botId) return null;
+  const roles = parseRoles(row.roles ?? row.role);
   return {
     botId,
     name: clean(row.name, 80) || "无 Bot",
@@ -1142,7 +1154,21 @@ function parseBot(value: unknown): WorkerBot | null {
     folder: clean(row.folder, 300),
     projects: stringList(row.projects, 40, 300),
     level: parseLevel(row.level),
+    levelKnown: row.level != null && row.level !== "",
+    roles: roles.roles,
+    rolesKnown: roles.known,
   };
+}
+
+function parseRoles(value: unknown): { roles: DispatchRole[]; known: boolean } {
+  if (value == null || value === "") return { roles: [], known: false };
+  const source = Array.isArray(value) ? value : [value];
+  const roles: DispatchRole[] = [];
+  for (const item of source) {
+    if (item !== "implement" && item !== "review") continue;
+    if (!roles.includes(item)) roles.push(item);
+  }
+  return { roles, known: true };
 }
 
 function parseAgent(value: unknown): WorkerAgent | null {
