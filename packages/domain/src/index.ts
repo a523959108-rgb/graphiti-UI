@@ -299,6 +299,14 @@ export type {
   RetrievalFactMeta,
   RetrievalScope,
 } from "./retrievalRegression.js";
+export { presentRetrievalSuite, retrievalSuiteDownload, selectRetrievalSuite } from "./retrievalSuite.js";
+export type {
+  RetrievalSuiteDownload,
+  RetrievalSuiteDownloadCase,
+  RetrievalSuiteMode,
+  RetrievalSuiteScope,
+  RetrievalSuiteView,
+} from "./retrievalSuite.js";
 export { ACCEPTANCE_SAMPLE_IDS, acceptanceSampleCases } from "./acceptanceSamples.js";
 export {
   MEMORY_REVIEW_CONFLICT_RULE,
