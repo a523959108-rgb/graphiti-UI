@@ -23,6 +23,7 @@ import {
   SavedQueryList,
   type AsOfSelection,
 } from "../p2";
+import { evidenceEpisodes, planSavedReplay, projectFacts } from "../p2/viewState";
 import { CorrectionForm, CorrectionLaunchButton } from "../receipts";
 import type { ReviewHandoff } from "../review/handoff";
 import type { TimelineEntityRef, TimelineHandoff } from "../timeline/handoff";
@@ -164,43 +165,54 @@ export function QueryPage({
   }
 
   function handleRerunSaved(saved: SavedQuery) {
-    const nextAsOf: AsOfSelection = {
-      asOfDate: saved.filters.asOfDate,
-      phases: saved.filters.phases,
-    };
-    setAsOf(nextAsOf);
-    if (saved.target === "graph") {
+    let plan;
+    try {
+      plan = planSavedReplay(saved);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "无法重跑收藏");
+      return;
+    }
+    setAsOf(plan.view.asOf);
+    if (plan.saved.target === "graph") {
       onOpenGraph({
         kind: "search",
-        query: saved.query,
+        query: plan.request.query,
         highlight: null,
-        groupId: saved.groupId,
-        limit: saved.limit,
-        asOf: nextAsOf,
+        groupId: plan.request.groupId,
+        limit: plan.request.limit,
+        ...(plan.view.asOf.asOfDate ? { asOf: plan.view.asOf } : {}),
+        showInactive: plan.view.showInactive,
+        disabledLabels: plan.view.disabledLabels,
+        ...(plan.request.centerNodeUuid ? { centerNodeUuid: plan.request.centerNodeUuid } : {}),
       });
       return;
     }
-    setTab(saved.target);
-    setQuery(saved.query);
-    setGroupId(saved.groupId);
-    setLimit(saved.limit);
+    setTab(plan.saved.target);
+    setQuery(plan.request.query);
+    setGroupId(plan.request.groupId);
+    setLimit(plan.request.limit);
     void runSearch({
-      tab: saved.target,
-      query: saved.query,
-      groupId: saved.groupId,
-      limit: saved.limit,
+      tab: plan.saved.target,
+      query: plan.request.query,
+      groupId: plan.request.groupId,
+      limit: plan.request.limit,
     });
   }
 
   const activeMeta = lastMeta[tab];
   const visibleFacts = useMemo(() => {
     if (!facts) return null;
-    try {
-      return filterFactsAsOf(facts, asOf.asOfDate, asOf.phases);
-    } catch {
-      return facts;
-    }
-  }, [facts, asOf.asOfDate, asOf.phases]);
+    return projectFacts(
+      facts,
+      {
+        query: activeMeta?.query ?? "",
+        groupId: activeMeta?.groupId || groupId.trim() || settings?.groupId || "main",
+        limit: activeMeta?.limit ?? limit,
+        view: { asOf, showInactive: false, disabledLabels: [] },
+      },
+      filterFactsAsOf,
+    );
+  }, [activeMeta, asOf, facts, groupId, limit, settings?.groupId]);
 
   const count = error
     ? null
@@ -337,7 +349,7 @@ export function QueryPage({
       {showTools === "evidence" ? (
         <CopyEvidenceButton
           facts={visibleFacts ?? undefined}
-          episodes={episodes ?? undefined}
+          episodes={evidenceEpisodes(episodes ?? [], (visibleFacts ?? []).flatMap((fact) => fact.episodes))}
           asOfDate={asOf.asOfDate}
           query={activeMeta?.query ?? query}
           groupId={activeMeta?.groupId ?? groupId}
@@ -345,14 +357,17 @@ export function QueryPage({
       ) : null}
 
       {error ? <div className="banner banner-danger">{error}</div> : null}
+      {tab === "facts" && facts && facts.length > 0 && visibleFacts && visibleFacts.length === 0 ? (
+        <p className="hint">这次已加载的事实里，没有留在当前截至日期和时间状态中的条目。换日期或勾选状态不会重新请求 MCP。</p>
+      ) : null}
 
       {count != null && activeMeta ? (
         <div className="result-summary">
           <span>
             在分组 <strong className="mono-inline">{activeMeta.groupId}</strong> 中找到 <strong>{count}</strong> 条
             {tab === "facts" ? "事实" : tab === "nodes" ? "节点" : "片段"}
-            {tab === "facts" && asOf.asOfDate && facts && visibleFacts && visibleFacts.length !== facts.length
-              ? `（原始 ${facts.length} 条，已按截至 ${asOf.asOfDate} 筛选）`
+            {tab === "facts" && asOf.asOfDate && facts && visibleFacts
+              ? `。截至 ${asOf.asOfDate}（北京时间该日结束）只筛选这次已加载的 ${facts.length} 条，当前显示 ${visibleFacts.length} 条，不会再请求 MCP。`
               : "。"}
           </span>
           {tab !== "episodes" && activeMeta.query ? (
@@ -473,6 +488,14 @@ export function QueryPage({
                       </button>
                     </div>
                   </div>
+                  <CopyEvidenceButton
+                    variant="inline"
+                    facts={[fact]}
+                    episodes={evidenceEpisodes(episodes ?? [], fact.episodes)}
+                    asOfDate={asOf.asOfDate}
+                    query={activeMeta?.query ?? query}
+                    groupId={fact.group_id || jumpGroup}
+                  />
                   {isCorrecting ? (
                     <CorrectionForm
                       target={{

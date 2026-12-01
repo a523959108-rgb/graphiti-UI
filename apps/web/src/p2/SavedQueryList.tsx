@@ -9,6 +9,7 @@ import {
   type SavedQuery,
   type SavedQueryDraft,
   type SavedQueryStore,
+  type SavedQueryTarget,
 } from "@graphiti-ui/domain";
 import "./p2.css";
 
@@ -48,9 +49,11 @@ function browserStore(): { store: SavedQueryStore; persistent: boolean } {
 export function SavedQueryList({
   draft,
   onRerun,
+  targets,
 }: {
   draft: SavedQueryDraft;
   onRerun: (saved: SavedQuery) => void;
+  targets?: readonly SavedQueryTarget[];
 }) {
   const [holder] = useState(browserStore);
   const [items, setItems] = useState<SavedQuery[]>([]);
@@ -68,6 +71,8 @@ export function SavedQueryList({
   function refresh() {
     setItems(loadSavedQueries(holder.store));
   }
+
+  const visible = targets ? items.filter((item) => targets.includes(item.target)) : items;
 
   return (
     <section className="p2-panel" aria-label="收藏的查询">
@@ -109,9 +114,9 @@ export function SavedQueryList({
         </button>
       </div>
       {error ? <div className="banner banner-danger">{error}</div> : null}
-      {items.length === 0 ? <p className="hint">还没有收藏。</p> : null}
+      {visible.length === 0 ? <p className="hint">还没有收藏。</p> : null}
       <ul className="p2-list">
-        {items.map((item) => (
+        {visible.map((item) => (
           <li key={item.id}>
             <div>
               <strong>{item.name}</strong>
@@ -121,6 +126,8 @@ export function SavedQueryList({
                 {item.filters.asOfDate
                   ? ` · 截至 ${item.filters.asOfDate}（${item.filters.phases.map((phase) => AS_OF_LABEL[phase]).join("、")}）`
                   : " · 不按日期筛选"}
+                {item.filters.showInactive ? " · 显示已失效边" : ""}
+                {item.filters.disabledLabels.length > 0 ? ` · 关掉 ${item.filters.disabledLabels.join("、")}` : ""}
               </p>
             </div>
             <div className="button-row">
