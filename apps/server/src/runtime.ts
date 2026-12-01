@@ -2,6 +2,7 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { SampleMemory, redact } from "@graphiti-ui/domain";
 import { createApp } from "./app.js";
+import { createConfiguredIntegrationProbe } from "./integrationProbe.js";
 import { CodyncCaller } from "./codyncClient.js";
 import { CodyncStore } from "./codyncStore.js";
 import { DispatchStore, loadSampleThreads, readTaskDraftFile, saveSampleThreads } from "./dispatchStore.js";
@@ -76,6 +77,10 @@ export async function createRuntime(dataFile?: string | null) {
     dispatch,
     codyncFor: () => codync,
     readTaskDrafts: () => readTaskDraftFile(dataDir ? path.join(dataDir, "task-prep.json") : null),
+    integrationProbe: createConfiguredIntegrationProbe({
+      graphiti: mcp,
+      codync: new CodyncCaller(),
+    }),
     now,
     readLogFile: readLogTail,
     staticRoot: existingDirectory(process.env.GRAPHITI_UI_STATIC),

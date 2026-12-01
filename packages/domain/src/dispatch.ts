@@ -26,7 +26,7 @@ export const DISPATCH_GAP_TASK_PREP =
 export const DISPATCH_GAP_HANDOFF =
   "多 Agent 交接单页面尚未纳入这条集成。实现和评审两个任务的引用记在 dispatch-runs.json 的 handoffs 里，交接单落地后按 botId、taskId 和 groupId 读取，不另写一份任务编号。";
 export const DISPATCH_GAP_DIAGNOSTICS =
-  "本机集成诊断尚未纳入。样例链路可以在控制台走完；真实 Graphiti 和 Codync 的核对步骤写在集成说明里。";
+  "本机集成诊断在左侧导航「集成诊断」。写入超时后用原回执的 submissionId 打开它，核对走现有回执接口，不会重新提交。";
 
 export const DISPATCH_STATUS_LABEL = {
   launching: "正在派单",

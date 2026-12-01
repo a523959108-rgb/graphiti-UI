@@ -21,7 +21,11 @@ import "./codync.css";
  */
 export function CodyncPage({
   focus = null,
-}: { focus?: { botId: string; taskId: string; groupId?: string } | null } = {}) {
+  onOpenDiagnostic,
+}: {
+  focus?: { botId: string; taskId: string; groupId?: string } | null;
+  onOpenDiagnostic?: (submissionId: string) => void;
+} = {}) {
   const [phase, setPhase] = useState<"loading" | "disconnected" | "error" | "ready">("loading");
   const [mode, setMode] = useState<"live" | "sample" | null>(null);
   const [settingsGroupId, setSettingsGroupId] = useState("main");
@@ -364,7 +368,14 @@ export function CodyncPage({
                   </div>
                 </form>
               ) : null}
-              {submitResult ? <ImportReceipt result={submitResult} busy={checkBusy} onCheck={() => void checkSubmission()} /> : null}
+              {submitResult ? (
+                <ImportReceipt
+                  result={submitResult}
+                  busy={checkBusy}
+                  onCheck={() => void checkSubmission()}
+                  onOpenDiagnostic={onOpenDiagnostic}
+                />
+              ) : null}
               {submitError ? (
                 <Feedback tone="error" title="写入失败">
                   {submitError}
@@ -382,10 +393,12 @@ function ImportReceipt({
   result,
   busy,
   onCheck,
+  onOpenDiagnostic,
 }: {
   result: CodyncImportResult;
   busy: boolean;
   onCheck: () => void;
+  onOpenDiagnostic?: (submissionId: string) => void;
 }) {
   const submissionId = result.receipt?.submissionId || result.import?.submissionId || "";
   const statusLabel = result.unconfirmed ? "暂未确认" : result.receipt?.statusLabel || "";
@@ -398,9 +411,16 @@ function ImportReceipt({
       {result.message ? <p>{result.message}</p> : null}
       {result.duplicate ? <p>这是已有回执，不是新的一次写入。</p> : null}
       {result.unconfirmed && submissionId ? (
-        <Button variant="secondary" disabled={busy} onClick={onCheck}>
-          {busy ? "正在核对" : "查一下是否已提交"}
-        </Button>
+        <div className="button-row">
+          <Button variant="secondary" disabled={busy} onClick={onCheck}>
+            {busy ? "正在核对" : "查一下是否已提交"}
+          </Button>
+          {onOpenDiagnostic ? (
+            <Button variant="secondary" onClick={() => onOpenDiagnostic(submissionId)}>
+              到集成诊断核对
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

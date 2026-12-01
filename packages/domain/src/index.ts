@@ -439,6 +439,51 @@ export type {
   WorkerBot,
   WorkerCapabilities,
 } from "./dispatch.js";
+export {
+  CODYNC_STDIO_ARGS,
+  CODYNC_STDIO_COMMAND,
+  DIAGNOSTIC_FACT_QUERY,
+  DIAGNOSTIC_FORBIDDEN_TOOLS,
+  DIAGNOSTIC_NEXT,
+  DIAGNOSTIC_READ_ONLY_TOOLS,
+  INTEGRATION_SAMPLE_TARGET,
+  accessFromLevel,
+  classifyProbeFailure,
+  diagnoseIntegration,
+  forbiddenDiagnosticTools,
+  formatDiagnosticTime,
+  redactDiagnosticText,
+} from "./integrationDiagnostic.js";
+export type {
+  CodyncBotObservation,
+  CodyncCapabilitiesObservation,
+  CodyncCommandObservation,
+  CodyncTaskObservation,
+  DiagnosticBotView,
+  DiagnosticCheck,
+  DiagnosticKind,
+  DiagnosticReadOnlyTool,
+  DiagnosticTone,
+  GraphitiQueryObservation,
+  IntegrationDiagnosis,
+  IntegrationOutcome,
+  IntegrationProbe,
+  IntegrationProbeRequest,
+  IntegrationProbeSnapshot,
+  LevelAccess,
+  ProbeFailureInput,
+  ServiceHandshakeObservation,
+} from "./integrationDiagnostic.js";
+export {
+  INTEGRATION_SAMPLE_CHECKED_AT,
+  INTEGRATION_SAMPLE_HOME,
+  INTEGRATION_SAMPLE_SCENARIOS,
+  INTEGRATION_SAMPLE_SECRET,
+  integrationSampleSnapshot,
+  isIntegrationSampleId,
+  unwiredIntegrationSnapshot,
+} from "./integrationSample.js";
+export type { IntegrationSampleId, IntegrationSampleOptions } from "./integrationSample.js";
 export { DEFAULT_SETTINGS } from "./types.js";
 export type {
   ConsoleMode,
