@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { MemoryFact, Settings, TaskDraft, TaskFactSnapshot, TaskProject, TemporalPhase } from "@graphiti-ui/domain";
 import {
   TASK_DRAFT_TARGET_NOTE,
@@ -46,6 +46,7 @@ interface ProjectForm {
   name: string;
   groupId: string;
   codyncBot: string;
+  botId: string;
   workdir: string;
 }
 
@@ -56,7 +57,9 @@ type Pending =
   | { kind: "fresh" }
   | null;
 
-const EMPTY_FORM: ProjectForm = { name: "", groupId: "", codyncBot: "", workdir: "" };
+const EMPTY_FORM: ProjectForm = { name: "", groupId: "", codyncBot: "", botId: "", workdir: "" };
+
+const SAMPLE_BOT = { codyncBot: "纸样 Cursor", botId: "bot-cursor", workdir: "/Users/demo/paper-studio" };
 
 function toSnapshot(fact: AnnotatedFact): TaskFactSnapshot {
   return {
@@ -86,11 +89,20 @@ function sameTarget(project: TaskProject, draft: TaskDraft): boolean {
     project.name === draft.projectName &&
     project.groupId === draft.groupId &&
     project.codyncBot === draft.codyncBot &&
+    project.botId === draft.botId &&
     project.workdir === draft.workdir
   );
 }
 
-export function TaskPrepPage() {
+export function TaskPrepPage({
+  embedded = false,
+  initialDraftId = null,
+  onActiveDraft,
+}: {
+  embedded?: boolean;
+  initialDraftId?: string | null;
+  onActiveDraft?: (draft: TaskDraft | null) => void;
+} = {}) {
   const [mode, setMode] = useState<"live" | "sample" | null>(null);
   const [projects, setProjects] = useState<TaskProject[]>([]);
   const [drafts, setDrafts] = useState<TaskDraft[]>([]);
@@ -133,11 +145,25 @@ export function TaskPrepPage() {
     };
   }, []);
 
+  const openedInitial = useRef(false);
+  useEffect(() => {
+    if (openedInitial.current || !initialDraftId) return;
+    const found = drafts.find((item) => item.id === initialDraftId);
+    if (!found) return;
+    openedInitial.current = true;
+    openDraft(found.id, drafts);
+  }, [drafts, initialDraftId]);
+
+  useEffect(() => {
+    onActiveDraft?.(drafts.find((item) => item.id === draftId) ?? null);
+  }, [drafts, draftId, onActiveDraft]);
+
   const frozen = draft
     ? {
         projectName: draft.projectName,
         groupId: draft.groupId,
         codyncBot: draft.codyncBot,
+        botId: draft.botId,
         workdir: draft.workdir,
       }
     : project
@@ -145,6 +171,7 @@ export function TaskPrepPage() {
           projectName: project.name,
           groupId: project.groupId,
           codyncBot: project.codyncBot,
+          botId: project.botId,
           workdir: project.workdir,
         }
       : null;
@@ -163,6 +190,7 @@ export function TaskPrepPage() {
     form.name !== (project?.name ?? "") ||
     form.groupId !== (project?.groupId ?? "") ||
     form.codyncBot !== (project?.codyncBot ?? "") ||
+    form.botId !== (project?.botId ?? "") ||
     form.workdir !== (project?.workdir ?? "");
 
   function applyPrep(body: PrepBody) {
@@ -186,7 +214,7 @@ export function TaskPrepPage() {
     if (!next) return;
     setProjectId(id);
     setCreating(false);
-    setForm({ name: next.name, groupId: next.groupId, codyncBot: next.codyncBot, workdir: next.workdir });
+    setForm({ name: next.name, groupId: next.groupId, codyncBot: next.codyncBot, botId: next.botId, workdir: next.workdir });
     resetEditor();
     setPending(null);
   }
@@ -211,6 +239,18 @@ export function TaskPrepPage() {
     setTrace(null);
     setIncludeHistory(next.facts.some((fact) => fact.historical));
     setPending(null);
+    const owner = projects.find((item) => item.id === next.projectId);
+    if (owner) {
+      setProjectId(owner.id);
+      setCreating(false);
+      setForm({
+        name: owner.name,
+        groupId: owner.groupId,
+        codyncBot: owner.codyncBot,
+        botId: owner.botId,
+        workdir: owner.workdir,
+      });
+    }
     setNotice("已打开保存时的事实快照。分组和目标仍是创建这份草稿时的那一份。");
   }
 
@@ -271,13 +311,14 @@ export function TaskPrepPage() {
           name: body.project.name,
           groupId: body.project.groupId,
           codyncBot: body.project.codyncBot,
+          botId: body.project.botId,
           workdir: body.project.workdir,
         });
       }
       setNotice(
         wasCreating
-          ? "项目已保存。分组用来检索记忆，Bot 和目录先留着，这一轮不派单。"
-          : "项目已更新。已经生成的草稿仍用创建时的分组和目标。",
+          ? "项目已保存。分组用来检索记忆。Bot ID 和目录会冻进之后保存的草稿。"
+          : "项目已更新。已经生成的草稿仍用创建时的分组、Bot 和目录。",
       );
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "项目保存失败");
@@ -347,7 +388,7 @@ export function TaskPrepPage() {
         setConstraints(body.draft.constraints);
         setSelected(body.draft.facts);
       }
-      setNotice("草稿已保存，并记下了当时勾选的事实。还没有派单。");
+      setNotice("草稿已保存，并记下了当时勾选的事实。可以接着按 UUID 复核，确认后再派单。");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "草稿保存失败");
     } finally {
@@ -366,8 +407,8 @@ export function TaskPrepPage() {
   }
 
   return (
-    <div className="shell">
-      <header className="topbar">
+    <div className={embedded ? "task-embed" : "shell"}>
+      {embedded ? null : <header className="topbar">
         <div className="brand">
           <div>
             <h1>项目任务准备</h1>
@@ -383,8 +424,8 @@ export function TaskPrepPage() {
             返回工作台
           </a>
         </div>
-      </header>
-      {mode === "sample" ? (
+      </header>}
+      {!embedded && mode === "sample" ? (
         <div className="sample-strip" role="status">
           样例模式：数据只在本进程内存里，不会写入 Graphiti。任务草稿写在本机数据目录，重启后还在。
         </div>
@@ -394,8 +435,7 @@ export function TaskPrepPage() {
           <header className="page-head">
             <h2>从项目记忆准备一份任务</h2>
             <p>
-              保存项目名称、Graphiti 分组、Codync Bot 和工作目录。分组决定从哪里检索事实。Bot
-              和目录先记下来，留给以后派单。这一轮只生成可以贴给 Codync Bot 的草稿。时间都是北京时间。
+              保存项目名称、Graphiti 分组、Bot 名称、Bot ID 和工作目录。分组决定从哪里检索事实。保存草稿时会冻住这一份 Bot 和目录，之后改项目不会改写已有草稿。时间都是北京时间。
             </p>
           </header>
           {mode === "live" ? (
@@ -473,11 +513,20 @@ export function TaskPrepPage() {
                   />
                 </label>
                 <label>
-                  Codync Bot
+                  Bot 名称
                   <input
                     value={form.codyncBot}
                     onChange={(event) => setForm({ ...form, codyncBot: event.target.value })}
                     required
+                    spellCheck={false}
+                  />
+                </label>
+                <label>
+                  Bot ID
+                  <input
+                    value={form.botId}
+                    onChange={(event) => setForm({ ...form, botId: event.target.value })}
+                    placeholder="不填则与 Bot 名称相同"
                     spellCheck={false}
                   />
                 </label>
@@ -490,7 +539,14 @@ export function TaskPrepPage() {
                     spellCheck={false}
                   />
                 </label>
-                <p className="hint-inline">分组用来检索这一个项目的记忆。Bot 和目录只保存，这一轮不会拿它们去派单。</p>
+                <p className="hint-inline">分组用来检索这一个项目的记忆。样例派单请用 Bot ID bot-cursor，目录 /Users/demo/paper-studio。</p>
+                <button
+                  className="btn btn-ghost btn-sm"
+                  type="button"
+                  onClick={() => setForm({ ...form, ...SAMPLE_BOT })}
+                >
+                  填入样例 Bot
+                </button>
                 <button className="btn" type="submit" disabled={busy}>
                   保存项目
                 </button>
@@ -507,7 +563,7 @@ export function TaskPrepPage() {
                     >
                       <strong>{item.name}</strong>
                       <span>
-                        分组 {item.groupId} · {item.codyncBot}
+                        分组 {item.groupId} · {item.botId}
                       </span>
                     </button>
                   </li>
@@ -647,8 +703,10 @@ export function TaskPrepPage() {
                       <dd>{frozen.groupId}</dd>
                     </div>
                     <div>
-                      <dt>Codync Bot</dt>
-                      <dd>{frozen.codyncBot}</dd>
+                      <dt>Bot</dt>
+                      <dd>
+                        {frozen.codyncBot} · {frozen.botId}
+                      </dd>
                     </div>
                     <div>
                       <dt>工作目录</dt>

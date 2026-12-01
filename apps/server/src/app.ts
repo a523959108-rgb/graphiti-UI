@@ -22,6 +22,7 @@ import {
   type MemoryEpisode,
   type MemoryFact,
   type MemoryNode,
+  type TaskDraftSnapshot,
 } from "@graphiti-ui/domain";
 import type { SampleMemory } from "@graphiti-ui/domain";
 import { loadActivity, loadActivityTrace } from "./activityRequest.js";
@@ -38,6 +39,8 @@ import type { LogBuffer } from "./logBuffer.js";
 import { ReceiptStore } from "./receiptStore.js";
 import { mountMemoryReviewRoutes } from "./memoryReviewRoutes.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
+import { mountDispatchRoutes } from "./dispatchRoutes.js";
+import type { DispatchStore } from "./dispatchStore.js";
 import { mountTaskPrepRoutes } from "./taskPrepRoutes.js";
 import { TaskPrepStore } from "./taskPrepStore.js";
 import { mountRetrievalRoutes } from "./retrievalRoutes.js";
@@ -65,6 +68,10 @@ export interface AppDeps {
   codync?: CodyncCaller;
   codyncImports?: CodyncStore;
   taskPrep?: TaskPrepStore;
+  dispatch?: DispatchStore;
+  /** 和导入页同一个 CodyncCaller。样例或实时由调用方按当前模式选择。 */
+  codyncFor?: (mode: "sample" | "live") => CodyncCaller;
+  readTaskDrafts?: () => Promise<{ drafts: TaskDraftSnapshot[] | null; gap: string | null }>;
   now: () => Date;
   readLogFile: (filePath: string) => Promise<string>;
   staticRoot?: string | null;
@@ -339,6 +346,15 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   mountTaskPrepRoutes(app, { logs: deps.logs, taskPrep });
+  if (deps.dispatch && deps.codyncFor && deps.readTaskDrafts) {
+    mountDispatchRoutes(app, {
+      ...memoryDeps,
+      dispatch: deps.dispatch,
+      codyncFor: deps.codyncFor,
+      readTaskDrafts: deps.readTaskDrafts,
+      retrievalTests,
+    });
+  }
 
   app.get("/api/logs", async (c) => {
     const filePath = deps.settings.current.logFilePath;

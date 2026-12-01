@@ -36,7 +36,11 @@ export interface TaskProject {
   id: string;
   name: string;
   groupId: string;
+  /** 给人看的 Bot 名称。旧文件里这一个字段同时充当 Bot ID。 */
   codyncBot: string;
+  /** 派单使用的 Bot ID。缺省时与 codyncBot 相同。 */
+  botId: string;
+  botName: string;
   workdir: string;
   createdAt: string;
   updatedAt: string;
@@ -61,6 +65,8 @@ export interface TaskDraft {
   projectName: string;
   groupId: string;
   codyncBot: string;
+  botId: string;
+  botName: string;
   workdir: string;
   goal: string;
   acceptance: string;
@@ -74,6 +80,7 @@ export interface TaskBriefInput {
   projectName: string;
   groupId: string;
   codyncBot: string;
+  botId?: string;
   workdir: string;
   goal: string;
   acceptance: string;
@@ -248,15 +255,25 @@ function parseStoredFacts(input: unknown, groupId: string): TaskFactSnapshot[] {
 
 function projectFrom(input: unknown, id: string, createdAt: string, updatedAt: string): TaskProject {
   const record = asRecord(input, "项目");
+  const codyncBot = cleanLine(record.codyncBot, "Codync Bot", NAME_MAX);
+  const botId = optionalLine(record.botId, "Bot ID", NAME_MAX) || codyncBot;
+  const botName = optionalLine(record.botName, "Bot 名称", NAME_MAX) || codyncBot;
   return {
     id,
     name: cleanLine(record.name, "项目名称", NAME_MAX),
     groupId: normalizeGroupId(cleanLine(record.groupId, "Graphiti 分组", 128)),
-    codyncBot: cleanLine(record.codyncBot, "Codync Bot", NAME_MAX),
+    codyncBot,
+    botId,
+    botName,
     workdir: cleanLine(record.workdir, "工作目录", PATH_MAX),
     createdAt,
     updatedAt,
   };
+}
+
+function optionalLine(value: unknown, field: string, max: number): string {
+  if (value == null || value === "") return "";
+  return cleanLine(value, field, max);
 }
 
 export function presentTaskProject(project: TaskProject): TaskProject {
@@ -265,6 +282,8 @@ export function presentTaskProject(project: TaskProject): TaskProject {
     name: project.name,
     groupId: project.groupId,
     codyncBot: project.codyncBot,
+    botId: project.botId,
+    botName: project.botName,
     workdir: project.workdir,
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
@@ -275,6 +294,8 @@ export function presentTaskProject(project: TaskProject): TaskProject {
     name: String(record.name),
     groupId: String(record.groupId),
     codyncBot: String(record.codyncBot),
+    botId: String(record.botId),
+    botName: String(record.botName),
     workdir: String(record.workdir),
     createdAt: String(record.createdAt),
     updatedAt: String(record.updatedAt),
@@ -288,6 +309,8 @@ export function presentTaskDraft(draft: TaskDraft): TaskDraft {
     projectName: draft.projectName,
     groupId: draft.groupId,
     codyncBot: draft.codyncBot,
+    botId: draft.botId,
+    botName: draft.botName,
     workdir: draft.workdir,
     goal: draft.goal,
     acceptance: draft.acceptance,
@@ -314,6 +337,8 @@ function parseStoredDraft(input: unknown): TaskDraft {
     projectName: cleanLine(record.projectName, "项目名称", NAME_MAX),
     groupId,
     codyncBot: cleanLine(record.codyncBot, "Codync Bot", NAME_MAX),
+    botId: optionalLine(record.botId, "Bot ID", NAME_MAX) || cleanLine(record.codyncBot, "Codync Bot", NAME_MAX),
+    botName: optionalLine(record.botName, "Bot 名称", NAME_MAX) || cleanLine(record.codyncBot, "Codync Bot", NAME_MAX),
     workdir: cleanLine(record.workdir, "工作目录", PATH_MAX),
     goal: cleanText(record.goal, "目标", TEXT_MAX),
     acceptance: cleanText(record.acceptance, "验收标准", TEXT_MAX),
@@ -373,6 +398,7 @@ export function buildTaskBrief(input: TaskBriefInput): string {
     `项目：${show(input.projectName)}`,
     `Graphiti 分组：${show(input.groupId)}`,
     `Codync Bot：${show(input.codyncBot)}`,
+    `Bot ID：${show(input.botId || input.codyncBot)}`,
     `工作目录：${show(input.workdir)}`,
     "",
     "目标",
@@ -477,6 +503,8 @@ export class TaskPrepBook {
       projectName: project.name,
       groupId: project.groupId,
       codyncBot: project.codyncBot,
+      botId: project.botId,
+      botName: project.botName,
       workdir: project.workdir,
       goal: cleanText(record.goal, "目标", TEXT_MAX),
       acceptance: cleanText(record.acceptance, "验收标准", TEXT_MAX),

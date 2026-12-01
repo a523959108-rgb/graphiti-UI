@@ -1112,3 +1112,13 @@ npx vite --config apps/web/vite.citation.config.ts
 
 停掉进程再启动。项目和草稿还在，打开后仍能看到这三条快照。样例图本身仍只在内存里，草稿文件在数据目录。
 
+## 26. 项目任务主流程
+
+左侧导航「项目」把第 25 节的草稿、第 24 节的引用复核和第 21 节的 Codync 客户端接成一条路径。查询页和图谱页不在这条改动里。
+
+草稿只写 `task-prep.json`。派单读同一份文件：`codyncBot` 是名称，`botId` 缺省时等于它，`workdir` 是目录。分组、Bot ID、任务编号和回执的 `submissionId` 记在同一条 handoff 上。写入仍走 `submitMemory`，`source_description` 以 `submission:<uuid>` 开头。样例和实时共用一个 `CodyncCaller`。样例派单的线程记在 `codync-sample-threads.json`，完成后会出现在「任务」列表里。从交接打开「任务」时，分组输入用这份草稿的分组，而不是设置里的默认分组。
+
+刷新后地址是 `#workbench/<草稿 ID>`。派单记录在 `dispatch-runs.json`，所以还能回到同一条任务。
+
+交接单页面和本机集成诊断还没有并入。`GET /api/dispatch` 的 `gaps` 会写明：交接单应读取 handoffs 里的 `implementation` / `review`（`botId`、`taskId`）和草稿 `groupId`；诊断应沿用原回执的 `submissionId` 调用现有核对，不要新开一次写入。
+

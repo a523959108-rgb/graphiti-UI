@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import { assertLoopbackUrl, parseMcpBody, redact } from "@graphiti-ui/domain";
-import type { JsonRpcResponse } from "@graphiti-ui/domain";
+import { assertLoopbackUrl, parseMcpBody, redact, ToolDeniedError } from "@graphiti-ui/domain";
+import type { JsonRpcResponse, SampleCodyncBoard } from "@graphiti-ui/domain";
 import { CODYNC_SAMPLE_THREAD_LIST, CODYNC_SAMPLE_THREAD_READ, codyncReadKey } from "@graphiti-ui/domain";
 
 /**
@@ -15,7 +15,14 @@ const PROTOCOL_VERSIONS = ["2025-03-26", "2024-11-05"] as const;
 const MAX_FRAME_BYTES = 8 * 1024 * 1024;
 
 export type CodyncTransport = "stdio" | "sample" | "http";
-type CodyncTool = "thread_list" | "thread_read";
+const CODYNC_TOOLS = ["worker_capabilities", "thread_list", "thread_read", "thread_launch", "thread_wait"] as const;
+type CodyncTool = (typeof CODYNC_TOOLS)[number];
+
+/** 派单只开放这五个工具。导入仍只用 thread_list 和 thread_read。 */
+export function assertCodyncTool(name: string): CodyncTool {
+  if ((CODYNC_TOOLS as readonly string[]).includes(name)) return name as CodyncTool;
+  throw new ToolDeniedError(name);
+}
 
 export class CodyncUnavailable extends Error {
   constructor(message = "Codync 未连接") {
@@ -52,6 +59,11 @@ export interface CodyncCallerOptions {
   env?: NodeJS.ProcessEnv;
   spawn?: CodyncSpawn;
   fetchImpl?: typeof fetch;
+  /** 测试注入。设置后不再走样例板或本机进程。 */
+  invoke?: (name: string, args: Record<string, unknown>, timeoutMs: number) => Promise<unknown>;
+  /** 样例派单的可变线程。导入用的已完成样例仍从共用列表读取。 */
+  sampleBoard?: SampleCodyncBoard;
+  onSampleMutation?: () => Promise<void>;
 }
 
 interface CodyncState {
@@ -59,6 +71,9 @@ interface CodyncState {
   spawn: CodyncSpawn;
   fetchImpl: typeof fetch;
   fixed: CodyncTransport | null;
+  invoke: CodyncCallerOptions["invoke"] | null;
+  sampleBoard: SampleCodyncBoard | null;
+  onSampleMutation: (() => Promise<void>) | null;
 }
 
 const states = new WeakMap<CodyncCaller, CodyncState>();
@@ -70,6 +85,9 @@ export class CodyncCaller {
       spawn: options.spawn ?? defaultSpawn,
       fetchImpl: options.fetchImpl ?? fetch,
       fixed: options.transport ?? null,
+      invoke: options.invoke ?? null,
+      sampleBoard: options.sampleBoard ?? null,
+      onSampleMutation: options.onSampleMutation ?? null,
     });
   }
 
@@ -87,6 +105,24 @@ export class CodyncCaller {
 
   read(botId: string, taskId: string): Promise<unknown> {
     return readThread(requireState(this), botId, taskId);
+  }
+
+  capabilities(): Promise<unknown> {
+    return callTool(requireState(this), "worker_capabilities", {}, 8_000);
+  }
+
+  launch(args: Record<string, unknown>): Promise<unknown> {
+    return callTool(requireState(this), "thread_launch", args, 20_000);
+  }
+
+  wait(botId: string, taskId: string, timeoutSecs = 0): Promise<unknown> {
+    const timeout = Number.isFinite(timeoutSecs) && timeoutSecs > 0 ? timeoutSecs : 0;
+    return callTool(
+      requireState(this),
+      "thread_wait",
+      { botId, taskId, timeoutSecs: timeout },
+      Math.min(60_000, (timeout + 5) * 1000),
+    );
   }
 }
 
@@ -112,16 +148,48 @@ function defaultSpawn(command: string, args: string[], options: CodyncSpawnOptio
 }
 
 async function loadDonePage(state: CodyncState, cursor?: string): Promise<unknown> {
-  if (transportOf(state) === "sample") return sampleList(cursor);
   const args: Record<string, unknown> = { status: "done" };
   const page = cursor?.trim();
   if (page) args.cursor = page;
-  return run(state, "thread_list", 20_000, args);
+  return callTool(state, "thread_list", args, 20_000);
 }
 
 async function readThread(state: CodyncState, botId: string, taskId: string): Promise<unknown> {
-  if (transportOf(state) === "sample") return sampleRead(botId, taskId);
-  return run(state, "thread_read", 20_000, { botId, taskId, view: "summary" });
+  return callTool(state, "thread_read", { botId, taskId, view: "summary" }, 20_000);
+}
+
+async function callTool(
+  state: CodyncState,
+  name: CodyncTool,
+  args: Record<string, unknown>,
+  timeoutMs: number,
+): Promise<unknown> {
+  assertCodyncTool(name);
+  if (state.invoke) return state.invoke(name, args, timeoutMs);
+  if (transportOf(state) === "sample") return sampleTool(state, name, args);
+  return run(state, name, timeoutMs, args);
+}
+
+async function sampleTool(state: CodyncState, name: CodyncTool, args: Record<string, unknown>): Promise<unknown> {
+  const board = state.sampleBoard;
+  const cursor = typeof args.cursor === "string" ? args.cursor : undefined;
+  let result: unknown;
+  if (name === "thread_list") result = board && !cursor?.trim() ? board.listDone() : sampleList(cursor);
+  else if (name === "thread_read") {
+    result = board
+      ? board.read(textArg(args.botId), textArg(args.taskId))
+      : sampleRead(textArg(args.botId), textArg(args.taskId));
+  } else if (!board) throw new CodyncUnavailable();
+  else if (name === "worker_capabilities") result = board.capabilities();
+  else if (name === "thread_launch") result = board.launch(args);
+  else if (name === "thread_wait") result = board.wait(textArg(args.botId), textArg(args.taskId));
+  else throw new ToolDeniedError(name);
+  if (state.onSampleMutation && (name === "thread_launch" || name === "thread_wait")) await state.onSampleMutation();
+  return result;
+}
+
+function textArg(value: unknown): string {
+  return typeof value === "string" ? value : "";
 }
 
 async function run(

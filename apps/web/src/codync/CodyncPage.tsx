@@ -18,7 +18,9 @@ import "./codync.css";
  * 已完成任务的结论导入。左侧导航「任务」由集成者挂上。
  * 列表只来自接口。503 或未连接时不编造任务。
  */
-export function CodyncPage() {
+export function CodyncPage({
+  focus = null,
+}: { focus?: { botId: string; taskId: string; groupId?: string } | null } = {}) {
   const [phase, setPhase] = useState<"loading" | "disconnected" | "error" | "ready">("loading");
   const [mode, setMode] = useState<"live" | "sample" | null>(null);
   const [settingsGroupId, setSettingsGroupId] = useState("main");
@@ -111,6 +113,21 @@ export function CodyncPage() {
       setListBusy(false);
     }
   }
+
+  const focused = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focus?.botId || !focus.taskId) return;
+    const key = taskKey({ botId: focus.botId, taskId: focus.taskId });
+    if (focused.current === key) return;
+    const task = tasks.find((item) => item.botId === focus.botId && item.taskId === focus.taskId);
+    if (!task) return;
+    focused.current = key;
+    if (focus.groupId) {
+      groupTouched.current = true;
+      setGroupId(focus.groupId);
+    }
+    void selectTask(task);
+  }, [focus, tasks]);
 
   async function selectTask(task: CodyncTaskSummary) {
     const key = taskKey(task);

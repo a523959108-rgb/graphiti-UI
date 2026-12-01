@@ -182,9 +182,9 @@ npx vite --config apps/web/vite.citation.config.ts
 打开 `http://127.0.0.1:5175/citation.html`。先把模式改成「样例」。五条样例覆盖仍有效、后来失效、主动历史背景、服务超时，以及跌出 Top 4 仍能按 UUID 核实。云环境没有真实的 `127.0.0.1:8765`，用这页和样例接口验收。真实 MCP 上的 `get_entity_edge` 需要在本机再看一次。
 ## 项目任务准备
 
-独立页面 `http://127.0.0.1:5173/tasks.html`（构建后是 `http://127.0.0.1:4177/tasks.html`）。工作台左侧导航这次不加入口，集成时再接。
+工作台左侧有「项目」，从准备草稿、按 UUID 复核引用，到样例 Codync 派单、评审和回写。独立页面仍是 `http://127.0.0.1:4177/tasks.html`。
 
-页面保存项目名称、Graphiti 分组、Codync Bot 和工作目录。分组决定检索哪一组记忆。Bot 和目录只记下来，这一轮不向 Codync 派单。编辑项目之后，已经生成的草稿仍用创建时的分组和目标。
+页面保存项目名称、Graphiti 分组、Bot 名称、Bot ID 和工作目录。分组决定检索哪一组记忆。保存草稿时冻住 Bot ID 和目录，派单读的就是这份 `task-prep.json`。编辑项目之后，已经生成的草稿仍用创建时的那一份。
 
 事实复用 `POST /api/query/facts`。默认先看当前有效的事实；勾选「显示历史决策」后才能把旧决定作为历史背景加入。只有勾选的事实进草稿。重新搜索会保留已选项。切换项目要重新确认。
 
@@ -192,4 +192,8 @@ npx vite --config apps/web/vite.citation.config.ts
 
 文件是 `task-prep.json`，与 `settings.json` 同一目录。开发时是 `apps/server/data/task-prep.json`，该目录已忽略，不进仓库。写入是临时文件再改名，模式 `0o600`，解析时丢掉未声明字段。规格在 [docs/PRD.md](docs/PRD.md) 第 25 节。
 
-样例演示：打开 `/tasks.html`，改成样例模式。建两个项目，分组分别是 `task-north` 和 `task-south`。在北窗搜索「任务准备样例」，勾选两条当前决定和一条历史决定。复制文本里只有这三条，历史项标成「历史背景」，南窗和没勾选的「操作日志」都不会出现。重启后再打开，项目和草稿还在。不要为了看这个去连接 `127.0.0.1:8765`。
+样例演示：状态页改成样例，打开「项目」。建两个同名项目，分组分别是 `task-north` 和 `task-south`，Bot ID 用 `bot-cursor`，目录用 `/Users/demo/paper-studio`。在北窗搜索「任务准备样例」，勾选两条当前决定和一条历史决定。预览里只有这三条。复核引用后确认派单，刷新跟踪到完成，再用墨线 Codex 评审。确认入库后，回执分组是 `task-north`，检索为命中。刷新后仍是同一条草稿和任务编号。不要为了看这个去连接 `127.0.0.1:8765`。
+
+## 还没接进这条集成的部分
+
+多 Agent 交接单（#22，`cursor/agent-handoff-9857`）和本机集成诊断还没有并进来。派单页会标明这两处缺口。实现和评审的 `botId`、`taskId` 写在 `dispatch-runs.json` 的 handoffs 里。交接单落地后按这两个编号和草稿的 `groupId` 读取，不要再写一套任务编号。诊断落地后，用同一条回执的 `submissionId` 继续核对，不要重新提交。
