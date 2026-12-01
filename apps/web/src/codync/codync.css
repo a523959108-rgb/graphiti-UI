@@ -28,3 +28,28 @@
   gap: var(--space-2);
   justify-items: start;
 }
+
+.codync-batch {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.codync-batch-item {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+}
+
+.codync-batch-item p {
+  margin: 0;
+}
+
+.codync-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
