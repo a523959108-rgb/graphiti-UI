@@ -55,6 +55,7 @@ describe("决策日志路由", () => {
       target: target(),
       clientRequestId: NORTH_REQUEST,
     });
+    dispatch.book.markLaunched(north.run.id, { botId: "bot-cursor", taskId: "task-alpha-impl", status: "done", replayed: false });
     dispatch.book.recordAdopted(north.handoff.id, {
       decision: "只属于 alpha 分组的决定",
       rationale: "alpha 的理由",
@@ -84,6 +85,7 @@ describe("决策日志路由", () => {
       draft: draftFor("project-alpha", ALPHA),
       target: target(),
       clientRequestId: OLD_REQUEST,
+      fresh: true,
     });
     dispatch.book.reserveSubmission(older.handoff.id, OLD_SUB);
 

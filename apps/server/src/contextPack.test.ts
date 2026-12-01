@@ -587,6 +587,7 @@ function currentItem(uuid: string, text: string): CitationCheckItem {
     validityChanged: false,
     sourcesChanged: false,
     keepSnapshot: false,
+    lookupFailure: null,
   };
 }
 
@@ -630,5 +631,6 @@ function expiredItem(uuid: string): CitationCheckItem {
     validityChanged: true,
     sourcesChanged: false,
     keepSnapshot: false,
+    lookupFailure: null,
   };
 }

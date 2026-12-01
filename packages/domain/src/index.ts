@@ -563,3 +563,12 @@ export type {
   CandidateStatus,
   CandidateView,
 } from "./candidates.js";
+export { deriveProjectInbox, filterProjectInbox, PROJECT_INBOX_ACTION_LABEL } from "./projectInbox.js";
+export type {
+  ProjectInboxAction,
+  ProjectInboxDisposition,
+  ProjectInboxDraft,
+  ProjectInboxFilter,
+  ProjectInboxItem,
+  ProjectInboxView,
+} from "./projectInbox.js";

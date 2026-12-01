@@ -48,6 +48,7 @@ import { CandidatesStore } from "./candidatesStore.js";
 import { mountDispatchRoutes } from "./dispatchRoutes.js";
 import type { DispatchStore } from "./dispatchStore.js";
 import { mountContextPackRoutes } from "./contextPackRoutes.js";
+import { mountProjectInboxRoutes } from "./projectInboxRoutes.js";
 import { mountTaskPrepRoutes } from "./taskPrepRoutes.js";
 import { TaskPrepStore } from "./taskPrepStore.js";
 import { mountRetrievalRoutes } from "./retrievalRoutes.js";
@@ -377,6 +378,14 @@ export function createApp(deps: AppDeps): Hono {
       codyncFor: deps.codyncFor,
       readTaskDrafts: deps.readTaskDrafts,
       retrievalTests,
+    });
+  }
+  if (deps.dispatch) {
+    mountProjectInboxRoutes(app, {
+      dispatch: deps.dispatch,
+      candidates,
+      readDrafts: () => taskPrep.book.listDrafts(),
+      readReceipts: () => receipts.book.list(),
     });
   }
   mountCandidatesRoutes(app, { logs: deps.logs, candidates, dispatch: deps.dispatch });

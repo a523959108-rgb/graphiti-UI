@@ -46,12 +46,16 @@ const RUN_KEY = "graphiti-workbench-run";
 
 export function DispatchPage({
   preferredDraftId = null,
+  preferredRunId = null,
   onOpenTask,
+  onSelectDraft,
   onActiveRun,
   onOpenHandoff,
   onOpenDiagnostic,
 }: {
   preferredDraftId?: string | null;
+  preferredRunId?: string | null;
+  onSelectDraft?: (draftId: string) => void;
   onOpenTask?: (botId: string, taskId: string, groupId: string) => void;
   onActiveRun?: (run: DispatchRunView | null) => void;
   onOpenHandoff?: (run: DispatchRunView) => void;
@@ -72,9 +76,9 @@ export function DispatchPage({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [requestId, setRequestId] = useState<string>(() => crypto.randomUUID());
   const [queueTick, setQueueTick] = useState(0);
-  const [reviewRequestId, setReviewRequestId] = useState(() => crypto.randomUUID());
+  const [reviewRequestId, setReviewRequestId] = useState<string>(() => crypto.randomUUID());
   const posting = useRef(false);
 
   const load = useCallback(async () => {
@@ -92,15 +96,16 @@ export function DispatchPage({
     load().catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "派单页加载失败"));
   }, [load]);
 
-  const appliedDraft = useRef<string | null>(null);
+  const appliedTarget = useRef<string | null>(null);
   useEffect(() => {
     if (!board) return;
-    if (preferredDraftId && board.drafts.some((item) => item.id === preferredDraftId) && appliedDraft.current !== preferredDraftId) {
-      appliedDraft.current = preferredDraftId;
-      applyDraft(preferredDraftId);
+    const target = preferredDraftId ? JSON.stringify([preferredDraftId, preferredRunId]) : null;
+    if (preferredDraftId && board.drafts.some((item) => item.id === preferredDraftId) && appliedTarget.current !== target) {
+      appliedTarget.current = target;
+      applyDraft(preferredDraftId, preferredRunId);
       return;
     }
-    if (activeRunId) return;
+    if (activeRunId || (preferredRunId && draftId === preferredDraftId)) return;
     const key = draftId || preferredDraftId || board.drafts[0]?.id || "";
     if (!key) return;
     const pool = board.runs.filter((item) => item.draftId === key);
@@ -110,7 +115,7 @@ export function DispatchPage({
     if (!resume) return;
     focusRun(resume);
     rememberImplement(pool, resume);
-  }, [board, preferredDraftId, activeRunId, draftId]);
+  }, [board, preferredDraftId, preferredRunId, activeRunId, draftId]);
 
   const draft = board?.drafts.find((item) => item.id === draftId) ?? board?.drafts[0] ?? null;
   const handoff = board?.handoffs.find((item) => item.id === handoffId && item.draft.id === draft?.id) ?? null;
@@ -336,7 +341,10 @@ export function DispatchPage({
           <p className="dispatch-kicker">{board?.draftSource === "task-prep" ? "来自项目任务准备" : "契约样例"}</p>
           <label>
             草稿
-            <select value={draft?.id ?? ""} onChange={(event) => applyDraft(event.target.value)}>
+            <select value={draft?.id ?? ""} onChange={(event) => {
+              onSelectDraft?.(event.target.value);
+              applyDraft(event.target.value);
+            }}>
               {(board?.drafts ?? []).map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.projectName} · {item.goal}
@@ -573,7 +581,7 @@ export function DispatchPage({
     </div>
   );
 
-  function applyDraft(id: string) {
+  function applyDraft(id: string, targetRunId: string | null = null) {
     const next = board?.drafts.find((item) => item.id === id);
     setDraftId(id);
     if (!next || !board) return;
@@ -582,7 +590,9 @@ export function DispatchPage({
     const pool = board.runs.filter((item) => item.draftId === id);
     const saved = readSavedRun();
     const savedRun = saved?.draftId === id ? pool.find((item) => item.id === saved.runId) ?? null : null;
-    const resume = savedRun ?? pickResume(pool);
+    const requestedRun = targetRunId ? pool.find((item) => item.id === targetRunId && item.groupId === next.groupId) : null;
+    const resume = targetRunId ? requestedRun : savedRun ?? pickResume(pool);
+    if (targetRunId && !requestedRun) setError("当前草稿和分组中找不到这次运行。");
     if (!resume || resume.handoffId !== handoffId) resetDecision();
     if (resume) {
       focusRun(resume);
@@ -621,7 +631,10 @@ export function DispatchPage({
       setError("当前项目与分组中找不到这条来源任务。");
       return;
     }
-    if (original.id !== draft.id) applyDraft(original.id);
+    if (original.id !== draft.id) {
+      onSelectDraft?.(original.id);
+      applyDraft(original.id, found.id);
+    }
     focusRun(found);
     setError(null);
     setNotice(target === "writeback" ? "已打开这条结论的交接与回写。" : "已打开来源任务。");
