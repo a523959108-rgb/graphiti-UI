@@ -115,3 +115,24 @@ npx vite --config apps/web/vite.activity.config.ts
 别名写在 `source-aliases.json`，与 `settings.json`、`receipts.json` 同一目录。开发时是 `apps/server/data/source-aliases.json`，该目录已忽略，不进仓库，也不进浏览器本地存储。像密钥的来源说明或 Agent 名称会拒绝保存。规格在 [docs/PRD.md](docs/PRD.md) 第 18 节。
 
 样例演示：状态页改成样例模式，打开「设置」，把 `local-agent-migration import-ready` 和 `共享记忆-可导入事实草稿.md (2026-11-30)` 都填成同一个 Agent 名称并保存，再打开「活动」查看筛选和标签。
+
+## 多 Agent 交接单
+
+一张交接单包含原始需求、验收标准、实现结论、提交 SHA 或 PR 链接、待评审问题。对照页左边是实现，右边是评审，两边都标出 Agent 和来源任务。意见可以标成采纳、需复查或暂缓。双方一致时可以直接生成记忆草稿；有分歧时草稿保留双方依据和最终选择；评审失败时显示失败，实现结果仍留在单子上。确认草稿复用现有 `add_memory` 和写入回执，`source_description` 以 `submission:<uuid>` 开头。规格在 [docs/PRD.md](docs/PRD.md) 第 21 节。
+
+本页没有接进工作台主导航。预览入口：
+
+```bash
+npx vite --config apps/web/vite.handoff.config.ts
+```
+
+预览页在 `http://127.0.0.1:5175/handoff.html`，`/api` 代理到 `127.0.0.1:4177`。交接单写在 `agent-handoffs.json`，与 `settings.json`、`receipts.json` 同一目录。开发时是 `apps/server/data/agent-handoffs.json`，该目录已忽略。像密钥的正文会拒绝保存。
+
+三份虚构样例用来验收，不连接 `127.0.0.1:8765`：
+
+1. 先把模式改成样例。预览页上有「改用样例模式做验收」，也可以 `PUT /api/settings`，只把 `mode` 设为 `sample`。
+2. 「载入双方一致」：实现方是 Cursor，任务 `cursor-task-beijing-time`。可以改实现结论、保存，并复制评审提示。提示要求逐条给出结论、代码依据和剩余问题。直接生成草稿后点「确认写入样例」。回执写明没有发送到 Graphiti，来源说明以 `submission:` 开头。
+3. 「载入双方分歧」：草稿先不出现。把意见标为采纳后，草稿同时显示实现依据、评审依据和可编辑的最终选择。
+4. 「载入评审失败」：页面显示失败。原始需求、实现结论和提交引用还在，没有确认按钮。可以改交接单，再复制评审提示。
+
+再次载入同一份样例会恢复原文。刷新页面后，从「已保存的交接单」打开，编辑过的内容还在。时间显示为北京时间（Asia/Shanghai）。
