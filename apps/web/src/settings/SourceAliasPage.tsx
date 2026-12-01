@@ -2,14 +2,9 @@ import { useEffect, useState } from "react";
 import type { Settings, SourceAliasRow } from "@graphiti-ui/domain";
 import { api } from "../api";
 import { SourceBadge } from "../activity/SourceBadge";
+import { SourceAliasBackupPanel } from "./SourceAliasBackupPanel";
+import type { SourceAliasCatalog } from "./sourceAliasBackup";
 import "./source-alias.css";
-
-interface SourceAliasCatalog {
-  mode: "live" | "sample";
-  groupId: string;
-  note: string;
-  rows: SourceAliasRow[];
-}
 
 function draftsFrom(rows: SourceAliasRow[], previous: Record<string, string>, keepPrevious: boolean): Record<string, string> {
   const next: Record<string, string> = {};
@@ -125,6 +120,21 @@ export function SourceAliasPage() {
         <div className="banner banner-amber">样例模式：数据只在本进程内存里，不会写入 Graphiti。</div>
       ) : null}
       {catalog?.note ? <p className="hint">{catalog.note}</p> : null}
+      {catalog ? (
+        <SourceAliasBackupPanel
+          aliases={catalog.aliases ?? []}
+          revision={catalog.revision ?? ""}
+          groupId={groupId}
+          onCatalog={(body) => {
+            setCatalog(body);
+            setGroupId(body.groupId);
+            setGroupDraft(body.groupId);
+            setDrafts(draftsFrom(body.rows, {}, false));
+            setNotice(null);
+            setError(null);
+          }}
+        />
+      ) : null}
       <form
         className="toolbar"
         onSubmit={(event) => {

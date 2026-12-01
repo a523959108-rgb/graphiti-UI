@@ -14,6 +14,7 @@ import {
   redact,
   temporalPhase,
   SettingsError,
+  SourceAliasRevisionError,
   stripSensitive,
   textCarriesSubmission,
   ToolDeniedError,
@@ -93,8 +94,9 @@ export interface AppDeps {
   staticRoot?: string | null;
 }
 
-function failureStatus(error: unknown): 400 | 403 | 502 | 500 {
+function failureStatus(error: unknown): 400 | 403 | 409 | 502 | 500 {
   if (error instanceof ToolDeniedError) return 403;
+  if (error instanceof SourceAliasRevisionError) return 409;
   if (error instanceof SettingsError) return 400;
   if (error instanceof McpCallError) return 502;
   return 500;

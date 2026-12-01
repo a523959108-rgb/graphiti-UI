@@ -117,6 +117,8 @@ npx vite --config apps/web/vite.activity.config.ts
 
 样例演示：状态页改成样例模式，打开「设置」，把 `local-agent-migration import-ready` 和 `共享记忆-可导入事实草稿.md (2026-11-30)` 都填成同一个 Agent 名称并保存，再打开「活动」查看筛选和标签。
 
+备份也在这一页。点「导出映射」会在浏览器里下载只含版本和映射的 JSON，格式与 `source-aliases.json` 相同。再点「从文件导入」选择这个文件：新增、重复和冲突会先预览。重复的不改。冲突默认保留已保存的名称，勾选后才覆盖。像密钥或格式不对的行不会写入。写入后不用重启，回到「活动」就能看到新标签。不是 JSON，或 `version` 不是 1 时，页面会说明没有写入。规格在 [docs/PRD.md](docs/PRD.md) 第 18.5 节。
+
 ## Codync 任务结论
 
 左侧导航有「任务」，渲染 `apps/web/src/codync/CodyncPage.tsx`。样例模式不启动 Codync 子进程，列表来自 `packages/domain/src/codync.ts` 的共用样例。实时模式用 stdio：`CODYNC_MCP_ARGV` 是 JSON 数组时用它，否则用 `codync-host mcp`。令牌只放在环境变量 `CODYNC_MCP_TOKEN`，不进参数、数据文件、日志或接口响应。导入记录写在数据目录的 `codync-imports.json`，和 `receipts.json` 同级。

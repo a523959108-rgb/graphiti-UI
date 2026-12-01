@@ -139,20 +139,206 @@ export function presentSourceAlias(alias: SourceAlias): SourceAlias {
   };
 }
 
-export function parseSourceAliases(value: unknown): SourceAlias[] {
+/** 和磁盘上的 source-aliases.json 相同。导出的文件只有这一层。 */
+export const SOURCE_ALIAS_DOCUMENT_VERSION = 1;
+
+export interface SourceAliasDocument {
+  version: typeof SOURCE_ALIAS_DOCUMENT_VERSION;
+  aliases: SourceAlias[];
+}
+
+export interface SourceAliasConflict {
+  sourceDescription: string;
+  savedAgentName: string | null;
+  incomingAgentName: string | null;
+}
+
+export interface SourceAliasImportRejection {
+  index: number;
+  reason: string;
+}
+
+export interface SourceAliasImportPreview {
+  additions: SourceAlias[];
+  duplicates: SourceAlias[];
+  conflicts: SourceAliasConflict[];
+  rejected: SourceAliasImportRejection[];
+  limitExceeded: boolean;
+}
+
+export interface SourceAliasImportResult {
+  aliases: SourceAlias[];
+  revision: string;
+  added: SourceAlias[];
+  overwritten: SourceAlias[];
+  kept: SourceAliasConflict[];
+  duplicates: SourceAlias[];
+  rejected: SourceAliasImportRejection[];
+}
+
+/** 对照版本已经变了。调用方不应写入。 */
+export class SourceAliasRevisionError extends SettingsError {
+  constructor() {
+    super("来源别名已经变化，这次没有写入。请重新预览后再导入");
+    this.name = "SourceAliasRevisionError";
+  }
+}
+
+function sourceAliasDocumentRows(value: unknown): unknown[] {
   const record = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
-  if (record && "version" in record && record.version !== 1) {
+  if (record && "version" in record && record.version !== SOURCE_ALIAS_DOCUMENT_VERSION) {
     throw new SettingsError("来源别名文件版本无法识别");
   }
   const list = Array.isArray(value) ? value : record?.aliases;
   if (!Array.isArray(list)) throw new SettingsError("来源别名文件格式不对");
   if (list.length > ALIAS_LIMIT) throw new SettingsError("来源别名过多");
+  return list;
+}
+
+function uniqueAliases(aliases: readonly SourceAlias[]): SourceAlias[] {
+  const order: string[] = [];
   const byKey = new Map<string, SourceAlias>();
-  for (const item of list) {
+  for (const item of aliases) {
+    const next = presentSourceAlias(item);
+    if (!byKey.has(next.sourceDescription)) order.push(next.sourceDescription);
+    byKey.set(next.sourceDescription, next);
+  }
+  return order.map((key) => byKey.get(key) as SourceAlias);
+}
+
+function fnv1a(text: string, seed: number): number {
+  let hash = seed >>> 0;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+export function parseSourceAliases(value: unknown): SourceAlias[] {
+  const byKey = new Map<string, SourceAlias>();
+  for (const item of sourceAliasDocumentRows(value)) {
     const parsed = presentSourceAlias(parseSourceAliasInput(item));
     byKey.set(parsed.sourceDescription, parsed);
   }
   return [...byKey.values()];
+}
+
+/** 版本化 JSON，只含映射。顺序与当前别名本一致。 */
+export function sourceAliasDocument(aliases: readonly SourceAlias[]): SourceAliasDocument {
+  return {
+    version: SOURCE_ALIAS_DOCUMENT_VERSION,
+    aliases: aliases.map((item) => presentSourceAlias(item)),
+  };
+}
+
+export function sourceAliasExportText(aliases: readonly SourceAlias[]): string {
+  return `${JSON.stringify(sourceAliasDocument(aliases), null, 2)}\n`;
+}
+
+/** 内容指纹。排序后计算，避免同一组映射因顺序不同对不上。 */
+export function sourceAliasRevision(aliases: readonly SourceAlias[]): string {
+  const ordered = uniqueAliases(aliases).sort((left, right) =>
+    left.sourceDescription < right.sourceDescription ? -1 : left.sourceDescription > right.sourceDescription ? 1 : 0,
+  );
+  const canonical = JSON.stringify(sourceAliasDocument(ordered));
+  return `${fnv1a(canonical, 0x811c9dc5).toString(16).padStart(8, "0")}${fnv1a(canonical, 0x01000193).toString(16).padStart(8, "0")}`;
+}
+
+/**
+ * 预览一份导入文件。来源说明先 trim，再全文相等。
+ * 相同名称算重复；名称不同算冲突；没有这条说明算新增。
+ * 像密钥或格式不对的行放进 rejected，不进入另三类。
+ */
+export function previewSourceAliasImport(saved: readonly SourceAlias[], document: unknown): SourceAliasImportPreview {
+  const rejected: SourceAliasImportRejection[] = [];
+  const valid = new Map<string, SourceAlias>();
+  sourceAliasDocumentRows(document).forEach((raw, index) => {
+    try {
+      const parsed = presentSourceAlias(parseSourceAliasInput(raw));
+      valid.set(parsed.sourceDescription, parsed);
+    } catch (error) {
+      rejected.push({
+        index: index + 1,
+        reason: error instanceof Error ? error.message : "这条映射无法识别",
+      });
+    }
+  });
+
+  const savedByKey = new Map(uniqueAliases(saved).map((item) => [item.sourceDescription, item]));
+  const additions: SourceAlias[] = [];
+  const duplicates: SourceAlias[] = [];
+  const conflicts: SourceAliasConflict[] = [];
+  for (const item of valid.values()) {
+    const current = savedByKey.get(item.sourceDescription);
+    if (!current) {
+      additions.push(item);
+      continue;
+    }
+    if (current.agentName === item.agentName) {
+      duplicates.push(item);
+      continue;
+    }
+    conflicts.push({
+      sourceDescription: item.sourceDescription,
+      savedAgentName: current.agentName,
+      incomingAgentName: item.agentName,
+    });
+  }
+  return {
+    additions,
+    duplicates,
+    conflicts,
+    rejected,
+    limitExceeded: savedByKey.size + additions.length > ALIAS_LIMIT,
+  };
+}
+
+/**
+ * 在对照版本仍然一致时合并。
+ * 未出现在文件里的映射保留。冲突默认保留已保存的名称，只有 overwrite 里点名的说明才改成文件中的值。
+ * 无法识别或像密钥的行不会进入结果。版本或格式不对时抛出错误，调用方不应写入。
+ */
+export function applySourceAliasImport(input: {
+  saved: readonly SourceAlias[];
+  document: unknown;
+  overwrite: readonly unknown[];
+  baseRevision: string;
+}): SourceAliasImportResult {
+  const savedList = uniqueAliases(input.saved);
+  const preview = previewSourceAliasImport(savedList, input.document);
+  if (input.baseRevision !== sourceAliasRevision(savedList)) throw new SourceAliasRevisionError();
+  if (preview.limitExceeded) throw new SettingsError("来源别名过多");
+  const overwrite = new Set(
+    input.overwrite
+      .filter((item): item is string => typeof item === "string")
+      .map((item) => item.trim())
+      .filter(Boolean),
+  );
+  const next = savedList.map((item) => ({ ...item }));
+  const overwritten: SourceAlias[] = [];
+  const kept: SourceAliasConflict[] = [];
+  for (const conflict of preview.conflicts) {
+    if (!overwrite.has(conflict.sourceDescription)) {
+      kept.push(conflict);
+      continue;
+    }
+    const updated = { sourceDescription: conflict.sourceDescription, agentName: conflict.incomingAgentName };
+    const index = next.findIndex((item) => item.sourceDescription === conflict.sourceDescription);
+    if (index >= 0) next[index] = updated;
+    overwritten.push(updated);
+  }
+  for (const addition of preview.additions) next.push({ ...addition });
+  if (next.length > ALIAS_LIMIT) throw new SettingsError("来源别名过多");
+  return {
+    aliases: next,
+    revision: sourceAliasRevision(next),
+    added: preview.additions.map((item) => ({ ...item })),
+    overwritten,
+    kept,
+    duplicates: preview.duplicates.map((item) => ({ ...item })),
+    rejected: preview.rejected,
+  };
 }
 
 export class SourceAliasBook {
