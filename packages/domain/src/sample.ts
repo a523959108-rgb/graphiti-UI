@@ -63,6 +63,51 @@ export const SAMPLE_REVIEW_LEAD_EXPIRED_AT = "2025-06-01T02:00:00.000Z";
 /** 北京时间 2026-06-01 00:00。和上一条重叠；若把上一条的 invalid_at 设成这个时刻，两段就不再重叠。 */
 export const SAMPLE_REVIEW_PEER_VALID_AT = "2026-05-31T16:00:00.000Z";
 
+/**
+ * 多 Agent 项目记忆验收。查询词只命中这一簇，不改变原有样例事实的相对顺序。
+ * 分组 field 和 main 各有一个名叫「同名项目」的项目，事实不是同一条。
+ */
+export const SAMPLE_ACCEPTANCE_ALIAS_QUERY = "验收同名项目";
+export const SAMPLE_ACCEPTANCE_HANDOFF_QUERY = "验收更换负责人";
+export const SAMPLE_ACCEPTANCE_OVERLAP_QUERY = "验收有效期重叠";
+export const SAMPLE_ACCEPTANCE_FIELD_GROUP = "field";
+export const SAMPLE_ACCEPTANCE_ALIAS_MAIN = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb41";
+export const SAMPLE_ACCEPTANCE_ALIAS_FIELD = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb42";
+export const SAMPLE_ACCEPTANCE_HANDOFF_FORMER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb43";
+export const SAMPLE_ACCEPTANCE_HANDOFF_CURRENT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb44";
+export const SAMPLE_ACCEPTANCE_OVERLAP_LEFT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb45";
+export const SAMPLE_ACCEPTANCE_OVERLAP_RIGHT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb46";
+export const SAMPLE_ACCEPTANCE_PROJECT_MAIN = "cccccccc-cccc-4ccc-8ccc-cccccccccc01";
+export const SAMPLE_ACCEPTANCE_PERSON_JIA = "cccccccc-cccc-4ccc-8ccc-cccccccccc02";
+export const SAMPLE_ACCEPTANCE_PROJECT_FIELD = "cccccccc-cccc-4ccc-8ccc-cccccccccc03";
+export const SAMPLE_ACCEPTANCE_PERSON_YI = "cccccccc-cccc-4ccc-8ccc-cccccccccc04";
+export const SAMPLE_ACCEPTANCE_PROJECT_HANDOFF = "cccccccc-cccc-4ccc-8ccc-cccccccccc05";
+export const SAMPLE_ACCEPTANCE_PERSON_SHEN = "cccccccc-cccc-4ccc-8ccc-cccccccccc06";
+export const SAMPLE_ACCEPTANCE_PERSON_PEI = "cccccccc-cccc-4ccc-8ccc-cccccccccc07";
+export const SAMPLE_ACCEPTANCE_PROJECT_OVERLAP = "cccccccc-cccc-4ccc-8ccc-cccccccccc08";
+export const SAMPLE_ACCEPTANCE_PERSON_SU = "cccccccc-cccc-4ccc-8ccc-cccccccccc09";
+export const SAMPLE_ACCEPTANCE_PERSON_GU = "cccccccc-cccc-4ccc-8ccc-cccccccccc0a";
+export const SAMPLE_ACCEPTANCE_EPISODE_ALIAS_MAIN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50";
+export const SAMPLE_ACCEPTANCE_EPISODE_ALIAS_FIELD = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa51";
+export const SAMPLE_ACCEPTANCE_EPISODE_HANDOFF = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa52";
+export const SAMPLE_ACCEPTANCE_EPISODE_OVERLAP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa53";
+/** 北京时间 2026-03-15 12:00。交接项目此时仍由沈昭负责，裴宁尚未生效。 */
+export const SAMPLE_ACCEPTANCE_DURING_HANDOFF = "2026-03-15T04:00:00.000Z";
+/** 北京时间 2026-08-01 12:00。沈昭已经失效，裴宁当时有效。 */
+export const SAMPLE_ACCEPTANCE_AFTER_HANDOFF = "2026-08-01T04:00:00.000Z";
+/** 北京时间 2026-07-01 12:00。两条预算事实的有效期在这一刻重叠。 */
+export const SAMPLE_ACCEPTANCE_OVERLAP_AT = "2026-07-01T04:00:00.000Z";
+/** 北京时间 2026-01-01 00:00。 */
+export const SAMPLE_ACCEPTANCE_YEAR_START = "2025-12-31T16:00:00.000Z";
+/** 北京时间 2026-06-01 00:00。沈昭在这一刻失效，裴宁从这一刻生效，两段相接但不重叠。 */
+export const SAMPLE_ACCEPTANCE_HANDOFF_AT = "2026-05-31T16:00:00.000Z";
+/** 北京时间 2026-09-01 00:00。 */
+export const SAMPLE_ACCEPTANCE_OVERLAP_LEFT_END = "2026-08-31T16:00:00.000Z";
+/** 北京时间 2026-12-01 00:00。 */
+export const SAMPLE_ACCEPTANCE_OVERLAP_RIGHT_END = "2026-11-30T16:00:00.000Z";
+/** 沈昭这条带一个更早的 expired_at，它不参与「当时能否作决策」。 */
+export const SAMPLE_ACCEPTANCE_SHEN_EXPIRED_AT = "2025-06-01T02:00:00.000Z";
+
 /** 供截至日期演示。生效、失效都是北京时间整点，expired_at 故意落在生效之前。 */
 export const SAMPLE_DATE_WINDOW = {
   uuid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb12",
@@ -129,6 +174,126 @@ function reviewFact(
     episodes: [episode],
     attributes: {},
   };
+}
+
+function acceptanceSampleNodes(): MemoryNode[] {
+  return [
+    node(SAMPLE_ACCEPTANCE_PROJECT_MAIN, "同名项目", ["Entity"], "分组 main 里的同名项目，不是真实记忆。"),
+    node(SAMPLE_ACCEPTANCE_PERSON_JIA, "甲", ["Person"], "分组 main 里同名项目的负责人。"),
+    node(SAMPLE_ACCEPTANCE_PROJECT_FIELD, "同名项目", ["Entity"], "分组 field 里的同名项目，和 main 不是同一个项目。", SAMPLE_ACCEPTANCE_FIELD_GROUP),
+    node(SAMPLE_ACCEPTANCE_PERSON_YI, "乙", ["Person"], "分组 field 里同名项目的负责人。", SAMPLE_ACCEPTANCE_FIELD_GROUP),
+    node(SAMPLE_ACCEPTANCE_PROJECT_HANDOFF, "交接项目", ["Entity"], "验收套件里换过负责人的项目。"),
+    node(SAMPLE_ACCEPTANCE_PERSON_SHEN, "沈昭", ["Person"], "交接项目在 2026-06-01 之前的负责人。"),
+    node(SAMPLE_ACCEPTANCE_PERSON_PEI, "裴宁", ["Person"], "交接项目从 2026-06-01 起的负责人。"),
+    node(SAMPLE_ACCEPTANCE_PROJECT_OVERLAP, "重叠项目", ["Entity"], "验收套件里两条事实有效期重叠的项目。"),
+    node(SAMPLE_ACCEPTANCE_PERSON_SU, "苏晚", ["Person"], "重叠项目上半段的预算负责人。"),
+    node(SAMPLE_ACCEPTANCE_PERSON_GU, "顾川", ["Person"], "重叠项目下半段的预算负责人，和苏晚有一段重叠。"),
+  ];
+}
+
+function acceptanceFact(
+  uuid: string,
+  name: string,
+  fact: string,
+  source: string,
+  target: string,
+  groupId: string,
+  validAt: string,
+  invalidAt: string | null,
+  expiredAt: string | null,
+  episode: string,
+): MemoryFact {
+  return {
+    uuid,
+    name,
+    fact,
+    source_node_uuid: source,
+    target_node_uuid: target,
+    group_id: groupId,
+    created_at: validAt,
+    valid_at: validAt,
+    invalid_at: invalidAt,
+    expired_at: expiredAt,
+    episodes: [episode],
+    attributes: {},
+  };
+}
+
+function acceptanceSampleFacts(): MemoryFact[] {
+  return [
+    acceptanceFact(
+      SAMPLE_ACCEPTANCE_ALIAS_MAIN,
+      "验收负责人",
+      "验收同名项目：分组 main 里的项目「同名项目」由甲负责。",
+      SAMPLE_ACCEPTANCE_PROJECT_MAIN,
+      SAMPLE_ACCEPTANCE_PERSON_JIA,
+      "main",
+      SAMPLE_ACCEPTANCE_YEAR_START,
+      null,
+      null,
+      SAMPLE_ACCEPTANCE_EPISODE_ALIAS_MAIN,
+    ),
+    acceptanceFact(
+      SAMPLE_ACCEPTANCE_ALIAS_FIELD,
+      "验收负责人",
+      "验收同名项目：分组 field 里的项目「同名项目」由乙负责。",
+      SAMPLE_ACCEPTANCE_PROJECT_FIELD,
+      SAMPLE_ACCEPTANCE_PERSON_YI,
+      SAMPLE_ACCEPTANCE_FIELD_GROUP,
+      SAMPLE_ACCEPTANCE_YEAR_START,
+      null,
+      null,
+      SAMPLE_ACCEPTANCE_EPISODE_ALIAS_FIELD,
+    ),
+    acceptanceFact(
+      SAMPLE_ACCEPTANCE_HANDOFF_FORMER,
+      "验收负责人",
+      "验收更换负责人：交接项目在北京时间 2026-06-01 之前由沈昭负责。",
+      SAMPLE_ACCEPTANCE_PROJECT_HANDOFF,
+      SAMPLE_ACCEPTANCE_PERSON_SHEN,
+      "main",
+      SAMPLE_ACCEPTANCE_YEAR_START,
+      SAMPLE_ACCEPTANCE_HANDOFF_AT,
+      SAMPLE_ACCEPTANCE_SHEN_EXPIRED_AT,
+      SAMPLE_ACCEPTANCE_EPISODE_HANDOFF,
+    ),
+    acceptanceFact(
+      SAMPLE_ACCEPTANCE_HANDOFF_CURRENT,
+      "验收负责人",
+      "验收更换负责人：交接项目从北京时间 2026-06-01 起由裴宁负责。",
+      SAMPLE_ACCEPTANCE_PROJECT_HANDOFF,
+      SAMPLE_ACCEPTANCE_PERSON_PEI,
+      "main",
+      SAMPLE_ACCEPTANCE_HANDOFF_AT,
+      null,
+      null,
+      SAMPLE_ACCEPTANCE_EPISODE_HANDOFF,
+    ),
+    acceptanceFact(
+      SAMPLE_ACCEPTANCE_OVERLAP_LEFT,
+      "预算负责人",
+      "验收有效期重叠：重叠项目的预算负责人是苏晚，到北京时间 2026-09-01 止。",
+      SAMPLE_ACCEPTANCE_PROJECT_OVERLAP,
+      SAMPLE_ACCEPTANCE_PERSON_SU,
+      "main",
+      SAMPLE_ACCEPTANCE_YEAR_START,
+      SAMPLE_ACCEPTANCE_OVERLAP_LEFT_END,
+      null,
+      SAMPLE_ACCEPTANCE_EPISODE_OVERLAP,
+    ),
+    acceptanceFact(
+      SAMPLE_ACCEPTANCE_OVERLAP_RIGHT,
+      "预算负责人",
+      "验收有效期重叠：重叠项目的预算负责人是顾川，从北京时间 2026-06-01 起，和苏晚有一段重叠。",
+      SAMPLE_ACCEPTANCE_PROJECT_OVERLAP,
+      SAMPLE_ACCEPTANCE_PERSON_GU,
+      "main",
+      SAMPLE_ACCEPTANCE_HANDOFF_AT,
+      SAMPLE_ACCEPTANCE_OVERLAP_RIGHT_END,
+      null,
+      SAMPLE_ACCEPTANCE_EPISODE_OVERLAP,
+    ),
+  ];
 }
 
 function reviewSampleFacts(): MemoryFact[] {
@@ -215,6 +380,7 @@ export function createSampleSeed(now = new Date()): {
     node(SAMPLE_LAB_PEER, "实验室对端", ["Object"], "和实验室节点组成一条失效边。", SAMPLE_LAB_GROUP),
     node(SAMPLE_DATE_WINDOW.nodeUuid, "样例日期窗", ["Event"], "一条有明确生效日和失效日的事实，用来演示截至日期。"),
     ...reviewSampleNodes(),
+    ...acceptanceSampleNodes(),
   ];
   const facts: MemoryFact[] = [
     {
@@ -414,6 +580,7 @@ export function createSampleSeed(now = new Date()): {
       attributes: {},
     })),
     ...reviewSampleFacts(),
+    ...acceptanceSampleFacts(),
   ];
   const olderEpisodes: MemoryEpisode[] = Array.from({ length: 9 }, (_, index) => {
     const day = 29 - index;
@@ -472,6 +639,42 @@ export function createSampleSeed(now = new Date()): {
       created_at: "2026-11-30T02:07:00.000Z",
       source: "text",
       source_description: "待核对样例·来源乙",
+      group_id: "main",
+    },
+    {
+      uuid: SAMPLE_ACCEPTANCE_EPISODE_ALIAS_MAIN,
+      name: "验收同名项目·main",
+      content: "验收套件。分组 main 的项目也叫「同名项目」，负责人是甲。这是虚构说明，不会写入 Graphiti。",
+      created_at: "2026-11-30T02:06:00.000Z",
+      source: "text",
+      source_description: "验收同名项目·main",
+      group_id: "main",
+    },
+    {
+      uuid: SAMPLE_ACCEPTANCE_EPISODE_ALIAS_FIELD,
+      name: "验收同名项目·field",
+      content: "验收套件。分组 field 的项目也叫「同名项目」，负责人是乙。它和 main 里的同名项目不是同一条事实。",
+      created_at: "2026-11-30T02:05:00.000Z",
+      source: "text",
+      source_description: "验收同名项目·field",
+      group_id: SAMPLE_ACCEPTANCE_FIELD_GROUP,
+    },
+    {
+      uuid: SAMPLE_ACCEPTANCE_EPISODE_HANDOFF,
+      name: "验收更换负责人",
+      content: "验收套件。交接项目在北京时间 2026-06-01 之前由沈昭负责，从这一刻起换成裴宁。两段相接，expired_at 不表示沈昭提前失效。",
+      created_at: "2026-11-30T02:04:00.000Z",
+      source: "text",
+      source_description: "验收更换负责人",
+      group_id: "main",
+    },
+    {
+      uuid: SAMPLE_ACCEPTANCE_EPISODE_OVERLAP,
+      name: "验收有效期重叠",
+      content: "验收套件。重叠项目的预算负责人苏晚和顾川在北京时间 2026 年 6 月到 9 月同时有效。这是虚构说明。",
+      created_at: "2026-11-30T02:03:00.000Z",
+      source: "text",
+      source_description: "验收有效期重叠",
       group_id: "main",
     },
     ...olderEpisodes,
