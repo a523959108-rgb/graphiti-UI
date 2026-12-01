@@ -93,11 +93,32 @@ describe("单条导入结果分类", () => {
   it("授权列表里没有这个 Bot，或级别是 deny，都算授权已撤销", () => {
     const capabilities = {
       level: "read",
+      levelKnown: true,
       threadsWithoutABot: false,
       folders: [],
       bots: [
-        { botId: "bot-paper", name: "纸样助手", agent: "cursor", folder: "/tmp/studio", projects: [], level: "read" },
-        { botId: "bot-seal", name: "封存助手", agent: "cursor", folder: "/tmp/studio", projects: [], level: "deny" },
+        {
+          botId: "bot-paper",
+          name: "纸样助手",
+          agent: "cursor",
+          folder: "/tmp/studio",
+          projects: [],
+          level: "read",
+          levelKnown: true,
+          roles: [],
+          rolesKnown: false,
+        },
+        {
+          botId: "bot-seal",
+          name: "封存助手",
+          agent: "cursor",
+          folder: "/tmp/studio",
+          projects: [],
+          level: "deny",
+          levelKnown: true,
+          roles: [],
+          rolesKnown: false,
+        },
       ],
       agents: [],
     } satisfies WorkerCapabilities;
