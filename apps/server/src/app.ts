@@ -35,6 +35,7 @@ import type { CodyncStore } from "./codyncStore.js";
 import { collectStatus } from "./collectStatus.js";
 import { loadSubgraph, traceEpisodes } from "./graphRequest.js";
 import { queryFacts } from "./factQuery.js";
+import { mountDecisionLogRoutes } from "./decisionLogRoutes.js";
 import { mountHandoffRoutes } from "./handoffRoutes.js";
 import { HandoffStore } from "./handoffStore.js";
 import { mountReceiptRoutes, submitMemory } from "./memoryReceipt.js";
@@ -301,6 +302,7 @@ export function createApp(deps: AppDeps): Hono {
 
   mountReceiptRoutes(app, memoryDeps);
   mountHandoffRoutes(app, { ...memoryDeps, handoffs, dispatch: deps.dispatch });
+  mountDecisionLogRoutes(app, { handoffs, receipts, dispatch: deps.dispatch });
   mountSourceAliasRoutes(app, {
     settings: deps.settings,
     logs: deps.logs,
