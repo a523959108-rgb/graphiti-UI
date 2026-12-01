@@ -171,8 +171,29 @@ describe("检索测试", () => {
     expect(parsed[0]).not.toHaveProperty("token");
     expect(parsed[0]).not.toHaveProperty("apiKey");
     expect(parsed[0]?.expectations[0]).not.toHaveProperty("password");
+    expect(parsed[0]?.expectations[0]).toMatchObject({ role: "include", decisionOutcome: null, decisionRank: null });
+    expect(parsed[0]?.title).toBe("");
+    expect(parsed[0]?.checkedAt).toBeNull();
+    expect(parsed[0]?.lastRun).toBeNull();
+    expect(parsed[0]?.lastSuccess).toBeNull();
     expect(Object.keys(parsed[0] ?? {}).sort()).toEqual(
-      ["createdAt", "expectations", "groupId", "id", "lastError", "lastRanAt", "query", "topK", "updatedAt"].sort(),
+      [
+        "checkedAt",
+        "createdAt",
+        "demonstration",
+        "expectations",
+        "groupId",
+        "id",
+        "lastError",
+        "lastRanAt",
+        "lastRun",
+        "lastSuccess",
+        "previousSuccess",
+        "query",
+        "title",
+        "topK",
+        "updatedAt",
+      ].sort(),
     );
     const presented = presentRetrievalCase(parsed[0]!);
     expect(JSON.stringify(presented)).not.toContain("sk-livekey");

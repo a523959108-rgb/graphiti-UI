@@ -3,7 +3,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  ACCEPTANCE_SAMPLE_IDS,
   McpCallError,
+  SAMPLE_ACCEPTANCE_ALIAS_FIELD,
+  SAMPLE_ACCEPTANCE_ALIAS_MAIN,
+  SAMPLE_ACCEPTANCE_FIELD_GROUP,
+  SAMPLE_ACCEPTANCE_HANDOFF_CURRENT,
+  SAMPLE_ACCEPTANCE_HANDOFF_FORMER,
+  SAMPLE_ACCEPTANCE_OVERLAP_LEFT,
+  SAMPLE_ACCEPTANCE_OVERLAP_RIGHT,
   SAMPLE_LAB_FACT,
   SAMPLE_LAB_GROUP,
   SAMPLE_MCP_TIMEOUT_QUERY,
@@ -11,6 +19,7 @@ import {
   SAMPLE_RETRIEVAL_RANK,
   SampleMemory,
   buildFactQuery,
+  retrievalVerdict,
 } from "@graphiti-ui/domain";
 import { createApp, type AppDeps } from "./app.js";
 import { LogBuffer } from "./logBuffer.js";
@@ -263,6 +272,77 @@ describe("检索测试接口", () => {
     const again = new RetrievalStore(file, () => LATER);
     await again.load();
     expect(again.book.list()[0]?.expectations.map((item) => item.uuid)).toEqual(["fact-a", "fact-b"]);
-    expect(again.book.list()[0]?.expectations[0]).toMatchObject({ rank: 2, previousRank: 5 });
+    expect(again.book.list()[0]?.expectations[0]).toMatchObject({ rank: 2, previousRank: 5, role: "include" });
+    expect(again.book.list()[0]?.title).toBe("");
+    expect(again.book.list()[0]?.checkedAt).toBeNull();
+  });
+
+  it("样例模式跑完三套验收：通过、故意失败和两层结果都不连接 MCP", async () => {
+    const calls: string[] = [];
+    const mcp = {
+      callTool: async (name: string) => {
+        calls.push(name);
+        throw new McpCallError("live mcp should not be called");
+      },
+    } as unknown as McpClient;
+    const settings = new SettingsStore(null);
+    await settings.save({ mode: "sample" });
+    const app = createApp(deps({ settings, mcp }));
+
+    const installed = await postJson(app, "/api/retrieval-tests/samples");
+    expect(installed.status).toBe(200);
+    const installedBody = (await installed.json()) as { cases: Array<{ id: string; groupId: string }> };
+    expect(installedBody.cases.map((item) => item.id)).toEqual(expect.arrayContaining(Object.values(ACCEPTANCE_SAMPLE_IDS)));
+    expect(new Set(installedBody.cases.filter((item) => item.groupId === "main").map((item) => item.id)).size).toBeGreaterThan(1);
+
+    const ran = await postJson(app, "/api/retrieval-tests/run");
+    expect(ran.status).toBe(200);
+    const body = (await ran.json()) as {
+      cases: Array<{
+        id: string;
+        groupId: string;
+        expectations: Array<{ uuid: string; role: string; outcome: string; decisionOutcome: string; rank: number | null; decisionRank: number | null }>;
+        lastRun: { raw: Array<{ uuid: string; episodes: string[] }>; decision: Array<{ uuid: string }> } | null;
+        lastSuccess: { ranAt: string } | null;
+      }>;
+    };
+    const byId = new Map(body.cases.map((item) => [item.id, item]));
+    const aliasPass = byId.get(ACCEPTANCE_SAMPLE_IDS.aliasPass);
+    const aliasFail = byId.get(ACCEPTANCE_SAMPLE_IDS.aliasFail);
+    const handoffPass = byId.get(ACCEPTANCE_SAMPLE_IDS.handoffPass);
+    const handoffFail = byId.get(ACCEPTANCE_SAMPLE_IDS.handoffFail);
+    const overlapPass = byId.get(ACCEPTANCE_SAMPLE_IDS.overlapPass);
+    const overlapFail = byId.get(ACCEPTANCE_SAMPLE_IDS.overlapFail);
+
+    expect(retrievalVerdict({ expectations: aliasPass!.expectations as never })).toBe("passed");
+    expect(aliasPass?.lastRun?.decision.map((fact) => fact.uuid)).toEqual([SAMPLE_ACCEPTANCE_ALIAS_MAIN]);
+    expect(aliasPass?.lastRun?.raw[0]?.episodes.length).toBeGreaterThan(0);
+    expect(aliasPass?.lastSuccess?.ranAt).toBeTruthy();
+    expect(aliasFail?.groupId).toBe(SAMPLE_ACCEPTANCE_FIELD_GROUP);
+    expect(aliasFail?.expectations.find((item) => item.uuid === SAMPLE_ACCEPTANCE_ALIAS_MAIN)?.decisionOutcome).toBe("miss");
+    expect(aliasFail?.expectations.find((item) => item.uuid === SAMPLE_ACCEPTANCE_ALIAS_FIELD)?.decisionOutcome).toBe("wrong");
+    expect(aliasFail?.lastSuccess).toBeNull();
+
+    expect(handoffPass?.lastRun?.raw.map((fact) => fact.uuid)).toEqual([
+      SAMPLE_ACCEPTANCE_HANDOFF_FORMER,
+      SAMPLE_ACCEPTANCE_HANDOFF_CURRENT,
+    ]);
+    expect(handoffPass?.lastRun?.decision.map((fact) => fact.uuid)).toEqual([SAMPLE_ACCEPTANCE_HANDOFF_FORMER]);
+    expect(handoffPass?.expectations.find((item) => item.uuid === SAMPLE_ACCEPTANCE_HANDOFF_CURRENT)).toMatchObject({
+      role: "exclude",
+      outcome: "wrong",
+      decisionOutcome: "clear",
+    });
+    expect(handoffFail?.expectations.find((item) => item.uuid === SAMPLE_ACCEPTANCE_HANDOFF_FORMER)?.decisionOutcome).toBe("miss");
+    expect(handoffFail?.expectations.find((item) => item.uuid === SAMPLE_ACCEPTANCE_HANDOFF_CURRENT)?.decisionOutcome).toBe("wrong");
+
+    expect(overlapPass?.expectations.map((item) => item.decisionOutcome)).toEqual(["hit", "hit"]);
+    expect(overlapFail?.expectations.find((item) => item.uuid === SAMPLE_ACCEPTANCE_OVERLAP_LEFT)?.decisionOutcome).toBe("hit");
+    expect(overlapFail?.expectations.find((item) => item.uuid === SAMPLE_ACCEPTANCE_OVERLAP_RIGHT)?.decisionOutcome).toBe("wrong");
+    expect(calls).toEqual([]);
+
+    const again = await postJson(app, "/api/retrieval-tests/samples");
+    const reset = (await again.json()) as { cases: Array<{ id: string; lastRanAt: string | null }> };
+    expect(reset.cases.find((item) => item.id === ACCEPTANCE_SAMPLE_IDS.aliasPass)?.lastRanAt).toBeNull();
   });
 });

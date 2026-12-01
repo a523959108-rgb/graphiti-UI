@@ -83,6 +83,19 @@ export {
   SAMPLE_REVIEW_RELATION,
   SAMPLE_REVIEW_SEPARATE,
   SAMPLE_REVIEW_ZHOU,
+  SAMPLE_ACCEPTANCE_AFTER_HANDOFF,
+  SAMPLE_ACCEPTANCE_ALIAS_FIELD,
+  SAMPLE_ACCEPTANCE_ALIAS_MAIN,
+  SAMPLE_ACCEPTANCE_ALIAS_QUERY,
+  SAMPLE_ACCEPTANCE_DURING_HANDOFF,
+  SAMPLE_ACCEPTANCE_FIELD_GROUP,
+  SAMPLE_ACCEPTANCE_HANDOFF_CURRENT,
+  SAMPLE_ACCEPTANCE_HANDOFF_FORMER,
+  SAMPLE_ACCEPTANCE_HANDOFF_QUERY,
+  SAMPLE_ACCEPTANCE_OVERLAP_AT,
+  SAMPLE_ACCEPTANCE_OVERLAP_LEFT,
+  SAMPLE_ACCEPTANCE_OVERLAP_QUERY,
+  SAMPLE_ACCEPTANCE_OVERLAP_RIGHT,
 } from "./sample.js";
 export { assembleSubgraph, classifyEdge, mergeSubgraphs, EDGE_STATE_LABEL } from "./subgraph.js";
 export type { EdgeVisualState, GraphLink, GraphNode, Subgraph } from "./subgraph.js";
@@ -152,8 +165,37 @@ export type {
   ActivitySourceOption,
 } from "./activity.js";
 export { ACTIVITY_SAMPLE_IDS, createActivitySample } from "./activitySample.js";
-export { RetrievalBook, parseRetrievalCases, presentRetrievalCase, RETRIEVAL_OUTCOME_LABEL } from "./retrieval.js";
-export type { ExpectFactInput, RetrievalCase, RetrievalExpectation, RetrievalOutcome } from "./retrieval.js";
+export {
+  RetrievalBook,
+  decisionFactViews,
+  groupRetrievalCases,
+  parseCheckedAt,
+  parseRetrievalCases,
+  presentRetrievalCase,
+  retrievalComparison,
+  retrievalVerdict,
+  RETRIEVAL_ACCEPTANCE_RULE,
+  RETRIEVAL_OUTCOME_LABEL,
+  RETRIEVAL_VERDICT_LABEL,
+} from "./retrieval.js";
+export type {
+  ExpectFactInput,
+  RetrievalCase,
+  RetrievalCaseGroup,
+  RetrievalComparison,
+  RetrievalDemonstration,
+  RetrievalExpectation,
+  RetrievalExpectationRole,
+  RetrievalExpectationSnapshot,
+  RetrievalFactSeed,
+  RetrievalFactView,
+  RetrievalOutcome,
+  RetrievalReturnedFact,
+  RetrievalRunView,
+  RetrievalVerdict,
+  SaveRetrievalCaseInput,
+} from "./retrieval.js";
+export { ACCEPTANCE_SAMPLE_IDS, acceptanceSampleCases } from "./acceptanceSamples.js";
 export {
   MEMORY_REVIEW_CONFLICT_RULE,
   MEMORY_REVIEW_DUPLICATE_RULE,
