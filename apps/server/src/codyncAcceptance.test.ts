@@ -1,0 +1,308 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  CODYNC_SAMPLE_PAPER_COMPLETED_AT,
+  CODYNC_SAMPLE_TASKS,
+  CODYNC_SAMPLE_THREAD_LIST,
+  CODYNC_SAMPLE_THREAD_READ,
+  SampleMemory,
+  codyncReadKey,
+  isSubmissionId,
+  type CodyncImportRecord,
+} from "@graphiti-ui/domain";
+import { createApp, type AppDeps } from "./app.js";
+import { LogBuffer } from "./logBuffer.js";
+import { McpClient, type McpTransport, type TransportResponse } from "./mcpClient.js";
+import { ProcessControl } from "./processControl.js";
+import { ReceiptStore } from "./receiptStore.js";
+import { SettingsStore } from "./settingsStore.js";
+import { CodyncCaller, CodyncUnavailable } from "./codyncClient.js";
+import { mountCodyncRoutes } from "./codyncRoutes.js";
+import { CodyncStore } from "./codyncStore.js";
+
+/**
+ * 假 Codync 与假 Graphiti 都由测试注入。
+ * `mountCodyncRoutes` 的 deps 在回执依赖之外还有 `codync` 和 `codyncImports`。
+ * `read` 返回原始 `thread_read` JSON。`CodyncStore.list()` 在 `load` 之后给出导入记录。
+ * `attachCodyncMarks(items, imports)` 按活动项的分组和来源说明带上 `codync`。
+ */
+
+const NOW = new Date("2026-11-30T04:00:00.000Z");
+const GRAPHITI_URL = "http://127.0.0.1:9/mcp";
+const PAPER_BODY = textOf(CODYNC_SAMPLE_THREAD_READ[codyncReadKey("bot-paper", "task-paper-001")]?.thread.result);
+
+interface CodyncScript {
+  listError: Error | null;
+  readError: Error | null;
+  calls: string[];
+}
+
+interface ImportPayload {
+  duplicate: boolean;
+  queued: boolean;
+  unconfirmed?: boolean;
+  resubmitted: boolean;
+  mode: string;
+  message?: string;
+  error?: string;
+  receipt: {
+    submissionId: string;
+    groupId: string;
+    status: string;
+    statusLabel: string;
+    submittedAt: string;
+    bodyExcerpt: string;
+    episodeUuid: string | null;
+  };
+  import: CodyncImportRecord;
+}
+
+interface Harness {
+  app: ReturnType<typeof createApp>;
+  calls: string[];
+  memoryArgs: Array<Record<string, unknown>>;
+  urls: string[];
+  script: CodyncScript;
+  episodes: Array<Record<string, unknown>>;
+  store: CodyncStore;
+  receipts: ReceiptStore;
+  importsFile: string;
+  receiptsFile: string;
+}
+
+function textOf(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function rawJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function jsonResponse(body: unknown, sessionId: string | null = "sess"): TransportResponse {
+  return { status: 200, contentType: "application/json", sessionId, body: JSON.stringify(body) };
+}
+
+function unavailable(): CodyncUnavailable {
+  return new CodyncUnavailable("Codync 未连接");
+}
+
+function paperRequest(body: string = PAPER_BODY): Record<string, unknown> {
+  return {
+    botId: "bot-paper",
+    taskId: "task-paper-001",
+    groupId: "main",
+    name: "整理纸样柜的结论",
+    body,
+    source: "text",
+  };
+}
+
+function scriptedCodync(script: CodyncScript): CodyncCaller {
+  const caller = {
+    transport: "sample",
+    async probe() {
+      script.calls.push("probe");
+      return { connected: true, message: "假 Codync 已就绪" };
+    },
+    async listDone(cursor?: string) {
+      script.calls.push(cursor ? `listDone:${cursor}` : "listDone");
+      if (script.listError) throw script.listError;
+      return rawJson(CODYNC_SAMPLE_THREAD_LIST);
+    },
+    async read(botId: string, taskId: string) {
+      script.calls.push(`read:${botId}/${taskId}`);
+      if (script.readError) throw script.readError;
+      const raw = CODYNC_SAMPLE_THREAD_READ[codyncReadKey(botId, taskId)];
+      if (!raw) throw unavailable();
+      return rawJson(raw);
+    },
+  };
+  return caller as CodyncCaller;
+}
+
+function graphitiTransport(state: {
+  calls: string[];
+  memoryArgs: Array<Record<string, unknown>>;
+  urls: string[];
+  episodes: Array<Record<string, unknown>>;
+  timeoutAddMemory: boolean;
+}): McpTransport {
+  return {
+    async post(url, body, sessionId) {
+      state.urls.push(url);
+      const port = new URL(url).port;
+      if (port === "8765") throw new Error("假 Graphiti 不应使用 8765 端口");
+      const message = body as {
+        id?: number;
+        method?: string;
+        params?: { name?: string; arguments?: Record<string, unknown>; protocolVersion?: string };
+      };
+      if (message.method === "initialize") {
+        return jsonResponse({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: { protocolVersion: message.params?.protocolVersion, serverInfo: { name: "fake", version: "0.32.1" } },
+        });
+      }
+      if (message.method === "notifications/initialized") {
+        return { status: 202, contentType: "application/json", sessionId, body: "" };
+      }
+      if (message.method === "tools/call") {
+        const name = message.params?.name ?? "";
+        state.calls.push(name);
+        if (name === "add_memory") {
+          state.memoryArgs.push({ ...(message.params?.arguments ?? {}) });
+          if (state.timeoutAddMemory) {
+            const error = new Error("The operation was aborted due to timeout");
+            error.name = "TimeoutError";
+            throw error;
+          }
+          return jsonResponse({
+            jsonrpc: "2.0",
+            id: message.id,
+            result: { structuredContent: { result: { message: "queued" } } },
+          });
+        }
+        if (name === "get_episodes") {
+          return jsonResponse({
+            jsonrpc: "2.0",
+            id: message.id,
+            result: { structuredContent: { episodes: state.episodes } },
+          });
+        }
+      }
+      return jsonResponse({ jsonrpc: "2.0", id: message.id, error: { message: "unexpected" } });
+    },
+  };
+}
+
+async function harness(options: { listError?: Error | null; readError?: Error | null; timeoutAddMemory?: boolean } = {}): Promise<Harness> {
+  const dir = await mkdtemp(path.join(tmpdir(), "graphiti-codync-"));
+  const importsFile = path.join(dir, "codync-imports.json");
+  const receiptsFile = path.join(dir, "receipts.json");
+  const settings = new SettingsStore(null);
+  await settings.save({ mode: "live", groupId: "main", mcpUrl: GRAPHITI_URL, startCommand: [] });
+  const calls: string[] = [];
+  const memoryArgs: Array<Record<string, unknown>> = [];
+  const urls: string[] = [];
+  const episodes: Array<Record<string, unknown>> = [];
+  const script: CodyncScript = {
+    listError: options.listError ?? null,
+    readError: options.readError ?? null,
+    calls: [],
+  };
+  const logs = new LogBuffer(() => NOW);
+  const sample = new SampleMemory(NOW);
+  const receipts = new ReceiptStore(receiptsFile, () => NOW);
+  const store = new CodyncStore(importsFile);
+  const now = () => NOW;
+  const mcp = new McpClient(
+    graphitiTransport({
+      calls,
+      memoryArgs,
+      urls,
+      episodes,
+      timeoutAddMemory: options.timeoutAddMemory ?? false,
+    }),
+    () => GRAPHITI_URL,
+  );
+  const base = { settings, logs, mcp, sample, receipts, now };
+  const appDeps: AppDeps = {
+    ...base,
+    probe: async () => ({ listening: false, pid: null, command: null }),
+    fetchHealth: async () => ({ ok: true, detail: "healthy" }),
+    processes: new ProcessControl(),
+    readLogFile: async () => "",
+  };
+  const app = createApp(appDeps);
+  mountCodyncRoutes(app, { ...base, codync: scriptedCodync(script), codyncImports: store });
+  return { app, calls, memoryArgs, urls, script, episodes, store, receipts, importsFile, receiptsFile };
+}
+
+async function postImport(app: ReturnType<typeof createApp>, body: Record<string, unknown> = paperRequest()) {
+  return app.request("/api/codync/imports", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+function expectPaperImport(record: CodyncImportRecord, submissionId: string): void {
+  expect(record).toEqual({
+    botId: "bot-paper",
+    taskId: "task-paper-001",
+    botName: "纸样助手",
+    completedAt: CODYNC_SAMPLE_PAPER_COMPLETED_AT,
+    groupId: "main",
+    submissionId,
+    title: "整理纸样柜的结论",
+  });
+}
+
+describe("Codync 任务结论导入", () => {
+  it("正常导入把纸样结论交给 add_memory，来源说明带提交标识", async () => {
+    expect(typeof CodyncCaller).toBe("function");
+    expect(PAPER_BODY).toContain("纸样柜按季节分三层");
+    const { app, calls, memoryArgs, urls, script } = await harness();
+
+    const status = await app.request("/api/codync/status");
+    expect(status.status).toBe(200);
+    const statusBody = (await status.json()) as { connected: boolean; mode: string; transport: string; message: string };
+    expect(statusBody).toMatchObject({ connected: true, mode: "live", transport: "sample" });
+    expect(typeof statusBody.message).toBe("string");
+    expect(JSON.stringify(statusBody)).not.toContain("8765");
+    expect(JSON.stringify(statusBody)).not.toContain("codync-host");
+    expect(JSON.stringify(statusBody)).not.toContain("CODYNC_MCP_TOKEN");
+    expect(script.calls).toContain("probe");
+
+    const listed = await app.request("/api/codync/tasks");
+    expect(listed.status).toBe(200);
+    const page = (await listed.json()) as { tasks: unknown; next: string | null };
+    expect(page.tasks).toEqual([...CODYNC_SAMPLE_TASKS]);
+    expect(page.next).toBeNull();
+    expect(JSON.stringify(page)).not.toContain("cdy_mcp");
+    expect(JSON.stringify(page)).not.toContain("task-paper-live");
+    expect(JSON.stringify(page)).not.toContain("sk-sample");
+
+    const response = await postImport(app);
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as ImportPayload;
+    expect(payload.duplicate).toBe(false);
+    expect(payload.queued).toBe(true);
+    expect(payload.resubmitted).toBe(false);
+    expect(payload.mode).toBe("live");
+    expect(payload.message ?? "").toContain("入队");
+    expect(isSubmissionId(payload.receipt.submissionId)).toBe(true);
+    expect(payload.receipt.groupId).toBe("main");
+    expect(payload.receipt.status).toBe("queued");
+    expect(payload.receipt.statusLabel).toBe("已入队");
+    expect(payload.receipt.submittedAt).toBe(NOW.toISOString());
+    expect(payload.receipt.bodyExcerpt).toContain("纸样柜按季节分三层");
+    expectPaperImport(payload.import, payload.receipt.submissionId);
+    expect(JSON.stringify(payload)).not.toContain("sk-sample");
+    expect(JSON.stringify(payload)).not.toContain("cdy_mcp");
+
+    expect(calls).toEqual(["add_memory"]);
+    expect(memoryArgs).toHaveLength(1);
+    expect(memoryArgs[0]).toMatchObject({
+      name: "整理纸样柜的结论",
+      episode_body: PAPER_BODY,
+      group_id: "main",
+      source: "text",
+      reference_time: CODYNC_SAMPLE_PAPER_COMPLETED_AT,
+    });
+    const source = textOf(memoryArgs[0]?.source_description);
+    expect(source.startsWith(`submission:${payload.receipt.submissionId}`)).toBe(true);
+    expect(source).toContain("Codync 纸样助手");
+    expect(script.calls).toContain("listDone");
+    expect(script.calls).toContain("read:bot-paper/task-paper-001");
+    expect(urls.every((url) => new URL(url).port !== "8765")).toBe(true);
+
+    const saved = await app.request("/api/codync/imports");
+    expect(saved.status).toBe(200);
+    const savedBody = (await saved.json()) as { imports: CodyncImportRecord[] };
+    expect(savedBody.imports).toEqual([payload.import]);
+  });
+});
