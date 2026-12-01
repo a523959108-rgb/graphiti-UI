@@ -2,6 +2,8 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { SampleMemory, redact } from "@graphiti-ui/domain";
 import { createApp } from "./app.js";
+import { CodyncCaller } from "./codyncClient.js";
+import { CodyncStore } from "./codyncStore.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
 import { ReceiptStore } from "./receiptStore.js";
 import { RetrievalStore } from "./retrievalStore.js";
@@ -41,6 +43,8 @@ export async function createRuntime(dataFile?: string | null) {
   await sourceAliases.load();
   const memoryReviews = new MemoryReviewStore(file ? path.join(path.dirname(file), "memory-reviews.json") : null);
   await memoryReviews.load();
+  const codyncImports = new CodyncStore(file ? path.join(path.dirname(file), "codync-imports.json") : null);
+  await codyncImports.load();
   const logs = new LogBuffer();
   const mcp = new McpClient(fetchTransport(fetch), () => settings.current.mcpUrl);
   const app = createApp({
@@ -55,11 +59,34 @@ export async function createRuntime(dataFile?: string | null) {
     retrievalTests,
     sourceAliases,
     memoryReviews,
+    codync: codyncCaller(settings),
+    codyncImports,
     now: () => new Date(),
     readLogFile: readLogTail,
     staticRoot: existingDirectory(process.env.GRAPHITI_UI_STATIC),
   });
   return { app };
+}
+
+/** 样例模式走共用样例，不启动子进程。其他模式用 stdio，令牌只留在 CODYNC_MCP_TOKEN。 */
+function codyncCaller(settings: SettingsStore): CodyncCaller {
+  const sample = new CodyncCaller({ transport: "sample" });
+  const stdio = new CodyncCaller({ transport: "stdio" });
+  const current = () => (settings.current.mode === "sample" ? sample : stdio);
+  return {
+    get transport() {
+      return current().transport;
+    },
+    probe() {
+      return current().probe();
+    },
+    listDone(cursor?: string) {
+      return current().listDone(cursor);
+    },
+    read(botId: string, taskId: string) {
+      return current().read(botId, taskId);
+    },
+  };
 }
 
 function existingDirectory(value: string | undefined): string | null {

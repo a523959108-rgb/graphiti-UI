@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Settings, StatusReport } from "@graphiti-ui/domain";
 import { ActivityPage } from "./activity/ActivityPage";
 import { api } from "./api";
+import { CodyncPage } from "./codync/CodyncPage";
 import type { GraphIntent } from "./intent";
 import { GraphPage } from "./pages/GraphPage";
 import { LogsPage } from "./pages/LogsPage";
@@ -15,13 +16,14 @@ import { SourceAliasPage } from "./settings/SourceAliasPage";
 import { StatusPage } from "./pages/StatusPage";
 import { WritePage } from "./pages/WritePage";
 
-type Page = "status" | "query" | "retrieval" | "activity" | "write" | "logs" | "graph" | "review" | "timeline" | "settings";
+type Page = "status" | "query" | "retrieval" | "activity" | "codync" | "write" | "logs" | "graph" | "review" | "timeline" | "settings";
 
 const PAGES: { id: Page; label: string }[] = [
   { id: "status", label: "状态" },
   { id: "query", label: "查询" },
   { id: "retrieval", label: "检索测试" },
   { id: "activity", label: "活动" },
+  { id: "codync", label: "任务" },
   { id: "write", label: "写入" },
   { id: "logs", label: "日志" },
   { id: "graph", label: "图谱" },
@@ -135,6 +137,7 @@ export function App() {
           ) : null}
           {page === "retrieval" ? <RetrievalTestsPage settings={settings} onOpenGraph={openGraph} /> : null}
           {page === "activity" ? <ActivityPage /> : null}
+          {page === "codync" ? <CodyncPage /> : null}
           {page === "write" ? (
             <WritePage settings={settings} liveConnected={Boolean(liveUp)} onOpenGraph={openGraph} />
           ) : null}
@@ -207,6 +210,14 @@ function NavIcon({ id }: { id: Page }) {
         <circle cx="5.5" cy="10" r="1.35" />
         <circle cx="5.5" cy="14" r="1.35" />
         <path d="M8.6 6h7M8.6 10h5.4M8.6 14h3.6" />
+      </svg>
+    );
+  }
+  if (id === "codync") {
+    return (
+      <svg {...props}>
+        <rect x="4" y="3.2" width="12" height="13.6" rx="2" />
+        <path d="M7.2 8.1h5.6M7.2 11.4h3.8" />
       </svg>
     );
   }

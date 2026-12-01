@@ -5,6 +5,8 @@ import {
   presentSourceAlias,
   stripSensitive,
   type ConsoleMode,
+  type MemoryEpisode,
+  type SampleMemory,
   type SourceAlias,
 } from "@graphiti-ui/domain";
 import { loadWindowEpisodes } from "./activityRequest.js";
@@ -18,12 +20,15 @@ export interface SourceAliasRouteDeps {
   settings: SettingsStore;
   logs: LogBuffer;
   sourceAliases: SourceAliasStore;
+  sample: SampleMemory;
   callTool: ToolCaller;
 }
 
+const SUBMISSION_STAMP = /^submission:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12} /i;
+
 function catalogNote(mode: ConsoleMode): string {
   if (mode === "sample") {
-    return "样例列出活动流样例里出现过的来源说明，并加上还没出现的别名和内置映射。这些片段只在本进程内存里。活动流的入库时间仍显示为北京时间。";
+    return "样例列出活动流样例里出现过的来源说明，以及这次导入到样例内存、带提交标识的片段。比较前会先去掉开头的提交标识。并加上还没出现的别名和内置映射。这些片段只在本进程内存里。活动流的入库时间仍显示为北京时间。";
   }
   return "实时列出该分组最近最多 30 条片段里的来源说明，取段方式和活动流相同，并加上还没出现的别名和内置映射。活动流的入库时间仍显示为北京时间。";
 }
@@ -34,11 +39,14 @@ async function presentCatalog(
   alias?: SourceAlias,
 ): Promise<unknown> {
   const mode = deps.settings.current.mode;
-  const episodes = await loadWindowEpisodes({
-    mode,
-    groupId,
-    callTool: deps.callTool,
-  });
+  const episodes = [
+    ...(await loadWindowEpisodes({
+      mode,
+      groupId,
+      callTool: deps.callTool,
+    })),
+    ...importedSampleEpisodes(deps, groupId),
+  ];
   const body = {
     mode,
     groupId,
@@ -51,6 +59,11 @@ async function presentCatalog(
     }),
   };
   return stripSensitive(body);
+}
+
+function importedSampleEpisodes(deps: SourceAliasRouteDeps, groupId: string): MemoryEpisode[] {
+  if (deps.settings.current.mode !== "sample") return [];
+  return deps.sample.episodesFor(groupId, 30).filter((episode) => SUBMISSION_STAMP.test(episode.source_description));
 }
 
 export function mountSourceAliasRoutes(app: Hono, deps: SourceAliasRouteDeps): void {
