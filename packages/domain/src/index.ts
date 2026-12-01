@@ -522,6 +522,8 @@ export type {
   HandoffWrite,
   RunHandoffSource,
 } from "./handoff.js";
+export { collectProjectDecisions } from "./decisionLog.js";
+export type { DecisionLogInput, DecisionTaskRef, ProjectDecision } from "./decisionLog.js";
 export { DEFAULT_SETTINGS } from "./types.js";
 export type {
   ConsoleMode,
