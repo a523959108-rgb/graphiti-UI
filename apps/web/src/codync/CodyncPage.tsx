@@ -1,16 +1,40 @@
 import { useEffect, useRef, useState } from "react";
 import {
   CODYNC_BATCH_LIMIT,
+  CODYNC_BATCH_RECOVERY_UNAVAILABLE_MESSAGE,
+  beginCodyncBatchRecovery,
+  checkCodyncBatchRecovery,
+  codyncBatchNeedsCheck,
+  codyncBatchNeedsReceiptRead,
   codyncBotPermissionDenied,
+  failCodyncBatchRecoveryItem,
+  lastCodyncBatchGroup,
+  loadCodyncBatchRecovery,
+  markCodyncBatchItemWriting,
+  normalizeGroupId,
+  noteCodyncBatchReceiptCheck,
   prepareCodyncBatch,
+  readCodyncBatchRecoveryReceipts,
+  recallCodyncBatchRecovery,
+  rememberCodyncBatchRecovery,
+  settleCodyncBatchRecovery,
+  summarizeCodyncBatch,
   toggleCodyncBatchKey,
+  type CodyncBatchRecoveryRecord,
   type CodyncTaskSummary,
   type Settings,
 } from "@graphiti-ui/domain";
 import { api } from "../api";
 import { formatBeijing } from "../format";
 import { Button, Feedback, SelectableList, StatusLabel, Workspace } from "../ui";
-import { CodyncBatchPanel, type CodyncBatchDraft } from "./CodyncBatchPanel";
+import { CodyncBatchPanel, CodyncBatchRecoveryCard, type CodyncBatchDraft } from "./CodyncBatchPanel";
+import {
+  browserCodyncBatchRecoveryStore,
+  codyncBatchRowsFromRecovery,
+  loadCodyncBatchEvidence,
+  receiptCheckFromPublic,
+  recoveryOutcomeFromRow,
+} from "./codyncBatchRecovery";
 import {
   batchRowFromImport,
   checkCodyncSubmission,
@@ -71,8 +95,20 @@ export function CodyncPage({
   const [batchSummary, setBatchSummary] = useState<string | null>(null);
   const [batchPartial, setBatchPartial] = useState(false);
   const [rowBusyKey, setRowBusyKey] = useState<string | null>(null);
+  const [recoveryHolder] = useState(browserCodyncBatchRecoveryStore);
+  const [recovery, setRecovery] = useState<CodyncBatchRecoveryRecord | null>(null);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [viewingRecovery, setViewingRecovery] = useState(false);
+  const [checkUnconfirmedBusy, setCheckUnconfirmedBusy] = useState(false);
   const groupTouched = useRef(false);
   const batchGroupTouched = useRef(false);
+  const recoveryGroupApplied = useRef(false);
+  const recoveryGen = useRef(0);
+  const checkLock = useRef(false);
+  const batchGroupRef = useRef(batchGroup);
+  const modeRef = useRef(mode);
+  batchGroupRef.current = batchGroup;
+  modeRef.current = mode;
   const detailRequest = useRef(0);
 
   useEffect(() => {
@@ -84,7 +120,7 @@ export function CodyncPage({
         const nextGroup = settings.groupId || "main";
         setSettingsGroupId(nextGroup);
         if (!groupTouched.current) setGroupId(nextGroup);
-        if (!batchGroupTouched.current) setBatchGroup(nextGroup);
+        if (!batchGroupTouched.current && !recoveryGroupApplied.current) setBatchGroup(nextGroup);
       } catch (caught) {
         if (!cancelled) setSettingsError(caught instanceof Error ? caught.message : "设置读取失败");
       }
@@ -128,6 +164,82 @@ export function CodyncPage({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  useEffect(() => {
+    if (!mode || batchGroupTouched.current || recoveryGroupApplied.current) return;
+    try {
+      const last = lastCodyncBatchGroup(loadCodyncBatchRecovery(recoveryHolder.store), mode);
+      if (!last) return;
+      recoveryGroupApplied.current = true;
+      setBatchGroup(last);
+    } catch (caught) {
+      setRecoveryError(caught instanceof Error ? caught.message : "批量进度无法读取");
+    }
+  }, [mode, recoveryHolder.store]);
+
+  useEffect(() => {
+    if (!mode) return;
+    const generation = recoveryGen.current + 1;
+    recoveryGen.current = generation;
+    let record: CodyncBatchRecoveryRecord | null = null;
+    try {
+      record = recallCodyncBatchRecovery(recoveryHolder.store, mode, batchGroup);
+    } catch (caught) {
+      setRecovery(null);
+      setRecoveryError(caught instanceof Error ? caught.message : "批量进度无法读取");
+      return;
+    }
+    setRecovery(record);
+    if (!record || !codyncBatchNeedsReceiptRead(record)) return;
+    const pending = record;
+    void (async () => {
+      const read = await readCodyncBatchRecoveryReceipts(pending, { readEvidence: () => loadCodyncBatchEvidence() }, new Date());
+      if (recoveryGen.current !== generation) return;
+      if (read.error) {
+        setRecoveryError(read.error);
+        return;
+      }
+      setRecoveryError(null);
+      if (read.record === pending) return;
+      setRecovery(read.record);
+      try {
+        rememberCodyncBatchRecovery(recoveryHolder.store, read.record);
+      } catch (caught) {
+        setRecoveryError(caught instanceof Error ? caught.message : "批量进度没有写入本机");
+      }
+    })();
+  }, [mode, batchGroup, recoveryHolder.store]);
+
+  useEffect(() => {
+    if (!viewingRecovery) return;
+    if (!recovery) {
+      setBatchRows(null);
+      setBatchSummary(null);
+      setBatchPartial(false);
+      return;
+    }
+    const rows = codyncBatchRowsFromRecovery(recovery);
+    setBatchRows(rows);
+    const summary = summarizeCodyncBatch(rows);
+    setBatchSummary(summary.text);
+    setBatchPartial(summary.partial);
+  }, [viewingRecovery, recovery]);
+
+  function publishRecovery(next: CodyncBatchRecoveryRecord) {
+    let sameScope = false;
+    try {
+      sameScope = Boolean(modeRef.current) && next.mode === modeRef.current && next.groupId === normalizeGroupId(batchGroupRef.current);
+    } catch {
+      sameScope = false;
+    }
+    if (sameScope) recoveryGen.current += 1;
+    try {
+      rememberCodyncBatchRecovery(recoveryHolder.store, next);
+    } catch (caught) {
+      setRecoveryError(caught instanceof Error ? caught.message : "批量进度没有写入本机");
+    }
+    if (sameScope) setRecovery(next);
+  }
 
   function disconnect() {
     setTasks([]);
@@ -251,6 +363,7 @@ export function CodyncPage({
     if (checked.length === 0 || batchBusy) return;
     const request = detailRequest.current + 1;
     detailRequest.current = request;
+    setViewingRecovery(false);
     setBatchOpen(true);
     setDetailOpen(true);
     setBatchLoading(true);
@@ -320,19 +433,37 @@ export function CodyncPage({
       setBatchError("有任务的结论没有读出来。取消这一条，或重新打开批量导入。");
       return;
     }
+    if (!mode) {
+      setBatchError("还没有确认连接模式");
+      return;
+    }
+    let writing: CodyncBatchRecoveryRecord;
+    try {
+      writing = beginCodyncBatchRecovery({
+        mode,
+        groupId: batchGroup.trim(),
+        items: items.map((item) => ({ botId: item.botId, taskId: item.taskId, name: item.name })),
+        now: new Date(),
+      });
+    } catch (caught) {
+      setBatchError(caught instanceof Error ? caught.message : "批量导入无法开始");
+      return;
+    }
+    publishRecovery(writing);
+    setViewingRecovery(true);
     setBatchBusy(true);
-    setBatchRows(null);
     try {
       const result = await submitCodyncBatch({ groupId: batchGroup.trim(), items });
-      setBatchRows(result.rows);
-      setBatchSummary(result.summary);
-      setBatchPartial(result.partial);
+      publishRecovery(settleCodyncBatchRecovery(writing, result.rows.map(recoveryOutcomeFromRow), new Date()));
     } catch (caught) {
       if (caught instanceof CodyncDisconnectedError) {
         disconnect();
         return;
       }
       setBatchError(caught instanceof Error ? caught.message : "批量导入没有完成");
+      const read = await readCodyncBatchRecoveryReceipts(writing, { readEvidence: () => loadCodyncBatchEvidence() }, new Date());
+      publishRecovery(read.record);
+      if (read.error) setRecoveryError(read.error);
     } finally {
       setBatchBusy(false);
     }
@@ -345,21 +476,60 @@ export function CodyncPage({
   async function retryBatchRow(row: CodyncBatchRow) {
     if (!row.retryable || rowBusyKey || batchBusy) return;
     const key = taskKey(row);
-    const draft = batchDrafts[key];
-    if (!draft) return;
     setRowBusyKey(key);
     setBatchError(null);
-    const item = { botId: row.botId, taskId: row.taskId, name: draft.name, body: draft.body };
+    let draft = batchDrafts[key];
+    if (!draft || draft.error || !draft.body.trim()) {
+      try {
+        const loaded = await fetchCodyncTask(row.botId, row.taskId);
+        draft = {
+          name: row.name.trim() || loaded.draft.name,
+          body: loaded.draft.body,
+          title: loaded.task.title,
+          botName: loaded.task.botName,
+          error: "",
+        };
+        setBatchDrafts((current) => ({ ...current, [key]: draft! }));
+      } catch (caught) {
+        if (caught instanceof CodyncDisconnectedError) {
+          disconnect();
+          return;
+        }
+        setBatchError(caught instanceof Error ? caught.message : "结论读取失败");
+        setRowBusyKey(null);
+        return;
+      }
+    }
+    if (!draft.body.trim()) {
+      setBatchError("这一条没有可重试的结论");
+      setRowBusyKey(null);
+      return;
+    }
+    const item = { botId: row.botId, taskId: row.taskId, name: draft.name.trim() || row.name, body: draft.body };
+    const writing = mode && recovery ? markCodyncBatchItemWriting(recovery, row.botId, row.taskId, new Date()) : null;
+    if (writing) publishRecovery(writing);
     try {
       const result = await submitCodyncImport({ ...item, groupId: batchGroup.trim(), source: "text" });
-      replaceBatchRow(batchRowFromImport(item, result, result.unconfirmed ? 504 : 200));
+      const nextRow = batchRowFromImport(item, result, result.unconfirmed ? 504 : 200);
+      replaceBatchRow(nextRow);
+      if (writing) publishRecovery(settleCodyncBatchRecovery(writing, [recoveryOutcomeFromRow(nextRow)], new Date()));
     } catch (caught) {
       if (caught instanceof CodyncDisconnectedError) {
         disconnect();
         return;
       }
       const message = caught instanceof Error ? caught.message : "写入失败";
-      replaceBatchRow(failedBatchRow(item, message, codyncBotPermissionDenied(message)));
+      const failed = failedBatchRow(item, message, codyncBotPermissionDenied(message));
+      if (writing) {
+        const read = await readCodyncBatchRecoveryReceipts(writing, { readEvidence: () => loadCodyncBatchEvidence() }, new Date());
+        const next = failCodyncBatchRecoveryItem(read.record, item, message, failed.permissionRevoked, new Date());
+        publishRecovery(next);
+        if (read.error) setRecoveryError(read.error);
+        const refreshed = codyncBatchRowsFromRecovery(next).find((candidate) => candidate.botId === row.botId && candidate.taskId === row.taskId);
+        replaceBatchRow(refreshed ?? failed);
+      } else {
+        replaceBatchRow(failed);
+      }
     } finally {
       setRowBusyKey(null);
     }
@@ -380,6 +550,8 @@ export function CodyncPage({
         reconcile: receipt.status === "unconfirmed",
         checkHint: receipt.status === "unconfirmed" ? row.checkHint || "查一下是否已提交" : "",
       });
+      const check = receiptCheckFromPublic(receipt);
+      if (recovery && check) publishRecovery(noteCodyncBatchReceiptCheck(recovery, check, new Date()));
     } catch (caught) {
       setBatchError(caught instanceof Error ? caught.message : "核对失败");
     } finally {
@@ -410,6 +582,47 @@ export function CodyncPage({
       setCheckBusy(false);
     }
   }
+
+  async function checkUnconfirmed() {
+    if (!recovery || checkLock.current || checkUnconfirmedBusy || batchBusy) return;
+    checkLock.current = true;
+    setCheckUnconfirmedBusy(true);
+    setBatchError(null);
+    setRecoveryError(null);
+    try {
+      const result = await checkCodyncBatchRecovery(
+        recovery,
+        {
+          readEvidence: () => loadCodyncBatchEvidence(),
+          checkSubmission: async (submissionId) => {
+            const receipt = await checkCodyncSubmission(submissionId);
+            const check = receiptCheckFromPublic(receipt);
+            if (!check) throw new Error("没有这条回执");
+            return check;
+          },
+        },
+        new Date(),
+      );
+      publishRecovery(result.record);
+      if (result.error) setRecoveryError(result.error);
+    } catch (caught) {
+      setRecoveryError(caught instanceof Error ? caught.message : CODYNC_BATCH_RECOVERY_UNAVAILABLE_MESSAGE);
+    } finally {
+      checkLock.current = false;
+      setCheckUnconfirmedBusy(false);
+    }
+  }
+
+  function openRecovery() {
+    if (!recovery || batchBusy) return;
+    setBatchOpen(true);
+    setDetailOpen(true);
+    setViewingRecovery(true);
+    setBatchLoading(false);
+    setBatchError(null);
+  }
+
+  const recoveryRows = recovery ? codyncBatchRowsFromRecovery(recovery) : [];
 
   return (
     <section className="page codync-page">
@@ -518,6 +731,19 @@ export function CodyncPage({
                   先取消一条，再选择别的任务。
                 </Feedback>
               ) : null}
+              {!batchOpen && recovery ? (
+                <CodyncBatchRecoveryCard
+                  groupId={recovery.groupId}
+                  modeLabel={mode === "sample" ? "样例" : "实时"}
+                  rows={recoveryRows}
+                  needsCheck={codyncBatchNeedsCheck(recovery)}
+                  persistent={recoveryHolder.persistent}
+                  error={recoveryError}
+                  checkBusy={checkUnconfirmedBusy}
+                  onOpen={openRecovery}
+                  onCheck={() => void checkUnconfirmed()}
+                />
+              ) : null}
             </>
           }
           detail={
@@ -534,6 +760,11 @@ export function CodyncPage({
                 partial={batchPartial}
                 rows={batchRows}
                 rowBusyKey={rowBusyKey}
+                composing={!viewingRecovery}
+                recoveryNote={viewingRecovery ? "刷新或离开后仍可回到这一批。换分组或连接模式后，这里不会带上别的范围。" : null}
+                recoveryError={viewingRecovery ? recoveryError : null}
+                showCheckUnconfirmed={Boolean(viewingRecovery && recovery && codyncBatchNeedsCheck(recovery))}
+                checkUnconfirmedBusy={checkUnconfirmedBusy}
                 onGroupId={(value) => {
                   batchGroupTouched.current = true;
                   setBatchGroup(value);
@@ -547,6 +778,7 @@ export function CodyncPage({
                 }}
                 onRetry={(row) => void retryBatchRow(row)}
                 onCheck={(row) => void checkBatchRow(row)}
+                onCheckUnconfirmed={() => void checkUnconfirmed()}
                 onOpenDiagnostic={onOpenDiagnostic}
               />
             ) : (
