@@ -96,9 +96,10 @@ export function DispatchPage({
     load().catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "派单页加载失败"));
   }, [load]);
 
+  const missingDraft = Boolean(board && preferredDraftId && !board.drafts.some((item) => item.id === preferredDraftId));
   const appliedTarget = useRef<string | null>(null);
   useEffect(() => {
-    if (!board) return;
+    if (!board || missingDraft) return;
     const target = preferredDraftId ? JSON.stringify([preferredDraftId, preferredRunId]) : null;
     if (preferredDraftId && board.drafts.some((item) => item.id === preferredDraftId) && appliedTarget.current !== target) {
       appliedTarget.current = target;
@@ -115,9 +116,9 @@ export function DispatchPage({
     if (!resume) return;
     focusRun(resume);
     rememberImplement(pool, resume);
-  }, [board, preferredDraftId, preferredRunId, activeRunId, draftId]);
+  }, [board, preferredDraftId, preferredRunId, activeRunId, draftId, missingDraft]);
 
-  const draft = board?.drafts.find((item) => item.id === draftId) ?? board?.drafts[0] ?? null;
+  const draft = missingDraft ? null : board?.drafts.find((item) => item.id === draftId) ?? board?.drafts[0] ?? null;
   const handoff = board?.handoffs.find((item) => item.id === handoffId && item.draft.id === draft?.id) ?? null;
   const runs = board?.runs.filter((item) => item.draftId === draft?.id) ?? [];
   const run = runs.find((item) => item.id === activeRunId) ?? null;
@@ -332,6 +333,7 @@ export function DispatchPage({
           </p>
         ))}
         {error ? <div className="banner banner-danger">{error}</div> : null}
+        {missingDraft ? <div className="banner banner-danger" role="alert">找不到指定草稿。请选择要打开的草稿。</div> : null}
         {notice ? <div className="banner banner-green">{notice}</div> : null}
       </section>
 
@@ -341,10 +343,11 @@ export function DispatchPage({
           <p className="dispatch-kicker">{board?.draftSource === "task-prep" ? "来自项目任务准备" : "契约样例"}</p>
           <label>
             草稿
-            <select value={draft?.id ?? ""} onChange={(event) => {
+            <select aria-label="草稿" value={draft?.id ?? ""} onChange={(event) => {
               onSelectDraft?.(event.target.value);
               applyDraft(event.target.value);
             }}>
+              {missingDraft ? <option value="" disabled>请选择草稿</option> : null}
               {(board?.drafts ?? []).map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.projectName} · {item.goal}
