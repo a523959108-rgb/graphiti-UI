@@ -493,14 +493,41 @@ export class DispatchBook {
     this.handoffs = state.handoffs.map(cloneHandoff);
   }
 
-  openImplement(input: { draft: TaskDraftSnapshot; target: DispatchTarget; clientRequestId: string }): {
+  /**
+   * 同一个 clientRequestId 回到原来的实现派单。
+   * 超时后还没有 taskId 的那条优先复用，避免页面重开换了新编号又开一条。
+   * 已经有 taskId 时继续跟踪；只有 fresh 才会在上一条已经确认后另开一次。
+   */
+  openImplement(input: {
+    draft: TaskDraftSnapshot;
+    target: DispatchTarget;
+    clientRequestId: string;
+    fresh?: boolean;
+  }): {
     run: DispatchRun;
     handoff: DispatchHandoff;
   } {
     const clientRequestId = requireRequestId(input.clientRequestId);
     const existing = this.runs.find((item) => item.clientRequestId === clientRequestId);
     if (existing) {
+      if (existing.role !== "implement" || existing.draftId !== input.draft.id) {
+        throw new SettingsError("这个 clientRequestId 已经用于另一次派单");
+      }
       return { run: cloneRun(existing), handoff: cloneHandoff(this.mustHandoff(existing.handoffId)) };
+    }
+    const pending = this.latestRun(
+      (item) => item.role === "implement" && item.draftId === input.draft.id && item.status === "launching" && !item.taskId,
+    );
+    if (pending) {
+      return { run: cloneRun(pending), handoff: cloneHandoff(this.mustHandoff(pending.handoffId)) };
+    }
+    if (!input.fresh) {
+      const saved = this.latestRun(
+        (item) => item.role === "implement" && item.draftId === input.draft.id && Boolean(item.taskId),
+      );
+      if (saved) {
+        return { run: cloneRun(saved), handoff: cloneHandoff(this.mustHandoff(saved.handoffId)) };
+      }
     }
     this.assertRoom(true);
     const stamp = this.now().toISOString();
@@ -556,6 +583,9 @@ export class DispatchBook {
       throw new SettingsError("实现任务还没完成，不能发起评审");
     }
     const current = handoff.reviewRunId ? this.runs.find((item) => item.id === handoff.reviewRunId) : undefined;
+    if (current && current.status === "launching" && !current.taskId) {
+      return { run: cloneRun(current), handoff: cloneHandoff(handoff) };
+    }
     if (current && current.status !== "failed" && current.status !== "stopped") {
       throw new SettingsError("已经有进行中的评审任务");
     }
@@ -708,6 +738,14 @@ export class DispatchBook {
     if (run.role === "implement") handoff.implementation = ref;
     else handoff.review = ref;
     handoff.updatedAt = run.updatedAt;
+  }
+
+  private latestRun(match: (run: DispatchRun) => boolean): DispatchRun | null {
+    for (let index = this.runs.length - 1; index >= 0; index -= 1) {
+      const run = this.runs[index];
+      if (run && match(run)) return run;
+    }
+    return null;
   }
 
   private assertRoom(withHandoff: boolean): void {

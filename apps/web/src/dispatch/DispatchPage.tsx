@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DispatchHandoff, DispatchRunView, TaskDraftSnapshot, WorkerCapabilities } from "@graphiti-ui/domain";
 import { DISPATCH_APPROVAL_NOTE } from "@graphiti-ui/domain";
-import { api } from "../api";
+import { ApiError, api } from "../api";
 import { formatBeijing } from "../format";
 import { Button } from "../ui";
 import "./dispatch.css";
@@ -24,6 +24,7 @@ interface LaunchResponse {
   handoff: DispatchHandoff | null;
   approvalNote?: string | null;
   error?: string;
+  unconfirmed?: boolean;
 }
 
 interface AdoptResponse {
@@ -71,6 +72,8 @@ export function DispatchPage({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [reviewRequestId, setReviewRequestId] = useState(() => crypto.randomUUID());
+  const posting = useRef(false);
 
   const load = useCallback(async () => {
     const next = await api<DispatchBoard>("/api/dispatch");
@@ -90,16 +93,22 @@ export function DispatchPage({
   const appliedDraft = useRef<string | null>(null);
   useEffect(() => {
     if (!board) return;
-    const saved = readSavedRun();
     if (preferredDraftId && board.drafts.some((item) => item.id === preferredDraftId) && appliedDraft.current !== preferredDraftId) {
       appliedDraft.current = preferredDraftId;
       applyDraft(preferredDraftId);
+      return;
     }
-    if (saved && saved.draftId === (preferredDraftId || draftId || board.drafts[0]?.id)) {
-      const found = board.runs.find((item) => item.id === saved.runId);
-      if (found) focusRun(found);
-    }
-  }, [board, preferredDraftId]);
+    if (activeRunId) return;
+    const key = draftId || preferredDraftId || board.drafts[0]?.id || "";
+    if (!key) return;
+    const pool = board.runs.filter((item) => item.draftId === key);
+    const saved = readSavedRun();
+    const savedRun = saved?.draftId === key ? pool.find((item) => item.id === saved.runId) ?? null : null;
+    const resume = savedRun ?? pickResume(pool);
+    if (!resume) return;
+    focusRun(resume);
+    rememberImplement(pool, resume);
+  }, [board, preferredDraftId, activeRunId, draftId]);
 
   const draft = board?.drafts.find((item) => item.id === draftId) ?? board?.drafts[0] ?? null;
   const handoff = board?.handoffs.find((item) => item.id === handoffId && item.draft.id === draft?.id) ?? null;
@@ -107,43 +116,68 @@ export function DispatchPage({
   const run = runs.find((item) => item.id === activeRunId) ?? null;
   const adoption = handoff?.adopted;
   const reviewRun = handoff?.reviewRunId ? board?.runs.find((item) => item.id === handoff.reviewRunId) ?? null : null;
+  const implementRun =
+    runs.find((item) => item.role === "implement" && item.clientRequestId === requestId) ??
+    [...runs].reverse().find((item) => item.role === "implement" && !item.taskId && item.status === "launching") ??
+    [...runs].reverse().find((item) => item.role === "implement" && item.taskId) ??
+    null;
+  const reviewPending = Boolean(reviewRun && !reviewRun.taskId && reviewRun.status === "launching");
+  const reviewCanStart = !reviewRun || reviewRun.status === "failed" || reviewRun.status === "stopped";
+  const implementPending = runs.some((item) => item.role === "implement" && !item.taskId && item.status === "launching");
 
-  async function launch() {
-    if (!draft) return;
+  async function launch(fresh = false) {
+    if (!draft || posting.current) return;
+    if (!fresh && implementRun?.taskId) {
+      focusRun(implementRun);
+      setNotice("已有任务编号，继续跟踪，没有重新派单。");
+      setError(null);
+      void wait(implementRun.id);
+      return;
+    }
+    posting.current = true;
     setBusy(true);
     setNotice(null);
+    setError(null);
+    const id = fresh ? crypto.randomUUID() : requestId;
+    if (fresh) setRequestId(id);
     try {
-      const result = await api<LaunchResponse>("/api/dispatch/launch", {
-        method: "POST",
-        body: JSON.stringify({
-          draftId: draft.id,
-          botId,
-          folder,
-          approval,
-          clientRequestId: requestId,
-        }),
+      const result = await postDispatch("/api/dispatch/launch", {
+        draftId: draft.id,
+        botId,
+        folder,
+        approval,
+        clientRequestId: id,
+        fresh,
       });
-      focusRun(result.run);
-      setNotice(result.run.replayed ? "沿用了同一次派单，没有新建任务。" : "任务已创建。");
-      await load();
+      await settle(result, id, result.body.run.replayed ? "沿用了同一次派单，没有新建任务。" : "任务已创建。");
     } catch (caught) {
+      const next = await load().catch(() => null);
+      const pending =
+        next?.runs.find((item) => item.clientRequestId === id && item.role === "implement") ??
+        next?.runs.find((item) => item.role === "implement" && item.draftId === draft.id && item.status === "launching" && !item.taskId);
+      if (pending) {
+        focusRun(pending);
+        setNotice("如果刚才超时或连接中断，再试会沿用同一个 clientRequestId。");
+      }
       setError(caught instanceof Error ? caught.message : "派单失败");
-      setNotice("如果刚才超时，再点一次会沿用同一个 clientRequestId。");
     } finally {
+      posting.current = false;
       setBusy(false);
     }
   }
 
   async function relaunch() {
-    if (!run) return;
+    if (!run || posting.current) return;
+    posting.current = true;
     setBusy(true);
+    setError(null);
     try {
-      const result = await api<LaunchResponse>(`/api/dispatch/runs/${run.id}/launch`, { method: "POST", body: "{}" });
-      setNotice(result.run.replayed ? "沿用了同一次派单，没有新建任务。" : "已重新派单。");
-      await load();
+      const result = await postDispatch(`/api/dispatch/runs/${run.id}/launch`, {});
+      await settle(result, run.clientRequestId, result.body.run.replayed ? "沿用了同一次派单，没有新建任务。" : "已重新派单。");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "重试派单失败");
     } finally {
+      posting.current = false;
       setBusy(false);
     }
   }
@@ -171,27 +205,52 @@ export function DispatchPage({
   }
 
   async function review() {
-    if (!handoff) return;
+    if (!handoff || posting.current) return;
+    const pending = Boolean(reviewRun && !reviewRun.taskId && reviewRun.status === "launching");
+    let id = pending && reviewRun ? reviewRun.clientRequestId : reviewRequestId;
+    if (!pending && reviewRun && (reviewRun.status === "failed" || reviewRun.status === "stopped") && id === reviewRun.clientRequestId) {
+      id = crypto.randomUUID();
+    }
+    setReviewRequestId(id);
+    posting.current = true;
     setBusy(true);
+    setError(null);
     try {
-      const result = await api<LaunchResponse>(`/api/dispatch/handoffs/${handoff.id}/review`, {
-        method: "POST",
-        body: JSON.stringify({
-          botId: reviewBotId,
-          folder,
-          approval: "ask",
-          clientRequestId: crypto.randomUUID(),
-          simulateFailure,
-        }),
+      const result = await postDispatch(`/api/dispatch/handoffs/${handoff.id}/review`, {
+        botId: reviewBotId,
+        folder,
+        approval: "ask",
+        clientRequestId: id,
+        simulateFailure,
       });
-      setNotice("评审任务已创建。");
-      focusRun(result.run);
-      await load();
+      await settle(result, id, "评审任务已创建。");
     } catch (caught) {
+      const next = await load().catch(() => null);
+      const pendingRun = next?.runs.find(
+        (item) => item.role === "review" && item.handoffId === handoff.id && item.status === "launching" && !item.taskId,
+      );
+      if (pendingRun) {
+        focusRun(pendingRun);
+        setNotice("评审超时，再试会沿用原来的 clientRequestId。");
+      }
       setError(caught instanceof Error ? caught.message : "发起评审失败");
     } finally {
+      posting.current = false;
       setBusy(false);
     }
+  }
+
+  async function settle(result: { status: number; body: LaunchResponse }, sentId: string, created: string) {
+    const next = result.body.run;
+    if (next.role === "implement") setRequestId(next.clientRequestId);
+    if (next.role === "review") setReviewRequestId(next.clientRequestId);
+    focusRun(next);
+    if (result.status === 504) setNotice("派单超时，尚未确认是否创建。再试会沿用同一个 clientRequestId。");
+    else if (next.taskId && next.clientRequestId !== sentId) setNotice("已有任务编号，继续跟踪，没有重新派单。");
+    else if (next.replayed) setNotice("沿用了同一次派单，没有新建任务。");
+    else setNotice(created);
+    setError(null);
+    await load();
   }
 
   async function adopt(checkOnly = false) {
@@ -223,8 +282,8 @@ export function DispatchPage({
       <section className="card">
         <h2>派单</h2>
         <p className="hint">
-          确认草稿后调用 thread_launch。超时再试会沿用同一个 clientRequestId。跟踪用 thread_wait，完成后用 thread_read 把结论填进交接。
-          时间均为北京时间。
+          确认草稿后调用 thread_launch。超时或重开页面会沿用原来的 clientRequestId。已经保存的任务编号只继续跟踪。
+          跟踪用 thread_wait，完成后用 thread_read 把结论填进交接。时间均为北京时间。
         </p>
         {board?.mode === "sample" ? (
           <div className="banner banner-amber" role="status">
@@ -302,14 +361,25 @@ export function DispatchPage({
             </label>
           </div>
           <div className="dispatch-actions">
-            <button className="btn" type="button" disabled={busy || !draft} onClick={() => void launch()}>
-              确认并派单
+            <button
+              className="btn"
+              type="button"
+              disabled={busy || !draft}
+              onClick={() => void launch()}
+            >
+              {implementRun?.taskId ? "继续跟踪" : "确认并派单"}
             </button>
             <button className="btn btn-ghost" type="button" disabled={busy || !run || Boolean(run.taskId)} onClick={() => void relaunch()}>
               超时后沿用原编号重试
             </button>
+            {runs.some((item) => item.role === "implement" && item.taskId) ? (
+              <button className="btn btn-ghost" type="button" disabled={busy || implementPending} onClick={() => void launch(true)}>
+                另开一次派单
+              </button>
+            ) : null}
           </div>
-          <p className="hint mono">clientRequestId {requestId}</p>
+          <p className="hint mono">clientRequestId {implementRun?.clientRequestId ?? requestId}</p>
+          {implementRun?.taskId ? <p className="hint">任务 {implementRun.taskId} 已保存。继续跟踪不会再次派单。</p> : null}
         </section>
 
         <section className="card">
@@ -400,8 +470,13 @@ export function DispatchPage({
               </label>
             </div>
             <div className="dispatch-actions">
-              <button className="btn btn-ghost" type="button" disabled={busy || !handoff.implementationConclusion} onClick={() => void review()}>
-                换一个 Bot 发起评审
+              <button
+                className="btn btn-ghost"
+                type="button"
+                disabled={busy || !handoff.implementationConclusion || (!reviewPending && !reviewCanStart)}
+                onClick={() => void review()}
+              >
+                {reviewPending ? "沿用原编号重试评审" : "换一个 Bot 发起评审"}
               </button>
               {reviewRun?.taskId ? (
                 <button className="btn" type="button" disabled={busy} onClick={() => void wait(reviewRun.id)}>
@@ -409,6 +484,7 @@ export function DispatchPage({
                 </button>
               ) : null}
             </div>
+            {reviewPending && reviewRun ? <p className="hint mono">评审 clientRequestId {reviewRun.clientRequestId}</p> : null}
             {adoption ? (
               <>
                 <p className="hint">
@@ -458,14 +534,31 @@ export function DispatchPage({
   function applyDraft(id: string) {
     const next = board?.drafts.find((item) => item.id === id);
     setDraftId(id);
-    if (!next) return;
-    setActiveRunId(null);
-    setHandoffId(null);
-    onActiveRun?.(null);
-    resetDecision();
+    if (!next || !board) return;
     setBotId(next.botId);
     setFolder(next.folder);
-    setRequestId(crypto.randomUUID());
+    const pool = board.runs.filter((item) => item.draftId === id);
+    const saved = readSavedRun();
+    const savedRun = saved?.draftId === id ? pool.find((item) => item.id === saved.runId) ?? null : null;
+    const resume = savedRun ?? pickResume(pool);
+    if (!resume || resume.handoffId !== handoffId) resetDecision();
+    if (resume) {
+      focusRun(resume);
+      rememberImplement(pool, resume);
+    } else {
+      setActiveRunId(null);
+      setHandoffId(null);
+      onActiveRun?.(null);
+      setRequestId(crypto.randomUUID());
+    }
+    const reviewAttempt = [...pool].reverse().find((item) => item.role === "review" && item.status !== "failed" && item.status !== "stopped");
+    if (reviewAttempt) setReviewRequestId(reviewAttempt.clientRequestId);
+  }
+
+  function rememberImplement(pool: DispatchRunView[], resume: DispatchRunView) {
+    if (resume.role === "implement") return;
+    const implement = [...pool].reverse().find((item) => item.role === "implement" && (Boolean(item.taskId) || item.status === "launching"));
+    if (implement) setRequestId(implement.clientRequestId);
   }
 
   function resetDecision() {
@@ -478,9 +571,31 @@ export function DispatchPage({
     if (item.handoffId !== handoffId) resetDecision();
     setActiveRunId(item.id);
     setHandoffId(item.handoffId);
+    if (item.role === "implement") setRequestId(item.clientRequestId);
+    if (item.role === "review") setReviewRequestId(item.clientRequestId);
     onActiveRun?.(item);
     rememberRun(item.draftId, item.id, item.handoffId);
   }
+}
+
+function pickResume(runs: DispatchRunView[]): DispatchRunView | null {
+  const pending = [...runs].reverse().find((item) => !item.taskId && item.status === "launching");
+  if (pending) return pending;
+  const active = [...runs].reverse().find((item) => item.taskId && item.status !== "done" && item.status !== "failed" && item.status !== "stopped");
+  if (active) return active;
+  return [...runs].reverse().find((item) => Boolean(item.taskId)) ?? null;
+}
+
+async function postDispatch(path: string, body: Record<string, unknown>): Promise<{ status: number; body: LaunchResponse }> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { accept: "application/json", "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const payload = (await response.json().catch(() => ({}))) as LaunchResponse;
+  if (response.status === 504 && payload.run) return { status: 504, body: payload };
+  if (!response.ok) throw new ApiError(payload.error || `请求失败（${response.status}）`);
+  return { status: response.status, body: payload };
 }
 
 function rememberRun(draftId: string, runId: string, handoffId: string | null): void {

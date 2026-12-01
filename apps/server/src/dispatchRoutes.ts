@@ -49,6 +49,7 @@ export interface DispatchRouteDeps extends MemoryReceiptDeps {
 }
 
 export function mountDispatchRoutes(app: Hono, deps: DispatchRouteDeps): void {
+  const launches = createLaunchGate();
   app.get("/api/dispatch", async (c) => {
     const view = await loadBoard(deps);
     return c.json(stripSensitive(view));
@@ -56,13 +57,13 @@ export function mountDispatchRoutes(app: Hono, deps: DispatchRouteDeps): void {
 
   app.post("/api/dispatch/launch", async (c) => {
     const body = await readObject(c);
-    return respond(c, () => launch(deps, body, "implement"));
+    return respond(c, () => launch(deps, body, "implement", launches));
   });
 
   app.post("/api/dispatch/runs/:id/launch", async (c) => {
     const run = deps.dispatch.book.getRun(c.req.param("id"));
     if (!run) return c.json({ error: "没有这条派单" }, 404);
-    return respond(c, () => relaunch(deps, run));
+    return respond(c, () => relaunch(deps, run, launches));
   });
 
   app.post("/api/dispatch/runs/:id/wait", async (c) => {
@@ -73,7 +74,7 @@ export function mountDispatchRoutes(app: Hono, deps: DispatchRouteDeps): void {
 
   app.post("/api/dispatch/handoffs/:id/review", async (c) => {
     const body = await readObject(c);
-    return respond(c, () => launch(deps, { ...body, handoffId: c.req.param("id") }, "review"));
+    return respond(c, () => launch(deps, { ...body, handoffId: c.req.param("id") }, "review", launches));
   });
 
   const adoptions = new Map<string, Promise<Awaited<ReturnType<typeof adopt>>>>();
@@ -128,7 +129,7 @@ async function loadBoard(deps: DispatchRouteDeps) {
   };
 }
 
-async function launch(deps: DispatchRouteDeps, body: Record<string, unknown>, role: "implement" | "review") {
+async function launch(deps: DispatchRouteDeps, body: Record<string, unknown>, role: "implement" | "review", launches: LaunchGate) {
   const mode = deps.settings.current.mode;
   const caller = deps.codyncFor(mode);
   const capabilities = await readCapabilities(caller, mode);
@@ -141,9 +142,16 @@ async function launch(deps: DispatchRouteDeps, body: Record<string, unknown>, ro
     await assertDispatchCitations(deps, draft);
     const target = targetFrom(capabilities, body, draft.botId, draft.botName, draft.folder, approval);
     assertLaunchTarget(capabilities, target);
-    const opened = deps.dispatch.book.openImplement({ draft, target, clientRequestId });
+    const opened = deps.dispatch.book.openImplement({
+      draft,
+      target,
+      clientRequestId,
+      fresh: body.fresh === true,
+    });
     await deps.dispatch.save();
-    return sendLaunch(deps, caller, opened.run, opened.handoff, buildImplementMessage(opened.handoff.draft));
+    return launches.share(opened.run.clientRequestId, () =>
+      sendLaunch(deps, caller, opened.run, opened.handoff, buildImplementMessage(opened.handoff.draft)),
+    );
   }
   const handoff = deps.dispatch.book.getHandoff(textField(body, "handoffId"));
   if (!handoff) throw new SettingsError("没有这份交接");
@@ -165,10 +173,10 @@ async function launch(deps: DispatchRouteDeps, body: Record<string, unknown>, ro
   if (simulateFailure && !message.includes(DISPATCH_REVIEW_FAIL_MARK)) {
     throw new SettingsError("样例失败标记没有写进评审说明");
   }
-  return sendLaunch(deps, caller, opened.run, opened.handoff, message);
+  return launches.share(opened.run.clientRequestId, () => sendLaunch(deps, caller, opened.run, opened.handoff, message));
 }
 
-async function relaunch(deps: DispatchRouteDeps, run: DispatchRun) {
+async function relaunch(deps: DispatchRouteDeps, run: DispatchRun, launches: LaunchGate) {
   const mode = deps.settings.current.mode;
   const caller = deps.codyncFor(mode);
   const handoff = deps.dispatch.book.getHandoff(run.handoffId);
@@ -184,7 +192,7 @@ async function relaunch(deps: DispatchRouteDeps, run: DispatchRun) {
           simulateFailure: false,
         })
       : buildImplementMessage(handoff.draft);
-  return sendLaunch(deps, caller, run, handoff, message);
+  return launches.share(run.clientRequestId, () => sendLaunch(deps, caller, run, handoff, message));
 }
 
 async function sendLaunch(
@@ -194,29 +202,31 @@ async function sendLaunch(
   handoff: DispatchHandoff,
   message: string,
 ) {
-  if (run.taskId) {
-    return { status: 200 as const, payload: payloadOf(deps, run, handoff) };
+  const current = deps.dispatch.book.getRun(run.id) ?? run;
+  const currentHandoff = deps.dispatch.book.getHandoff(current.handoffId) ?? handoff;
+  if (current.taskId) {
+    return { status: 200 as const, payload: payloadOf(deps, current, currentHandoff) };
   }
   try {
     const raw = await caller.launch({
       message,
-      botId: run.target.botId,
-      folder: run.target.folder,
-      approval: run.target.approval,
-      clientRequestId: run.clientRequestId,
+      botId: current.target.botId,
+      folder: current.target.folder,
+      approval: current.target.approval,
+      clientRequestId: current.clientRequestId,
     });
     const launched = parseThreadLaunch(raw);
-    const saved = deps.dispatch.book.markLaunched(run.id, launched);
+    const saved = deps.dispatch.book.markLaunched(current.id, launched);
     await deps.dispatch.save();
     deps.logs.push("派单", true, `${saved.role} ${saved.taskId ?? ""}`);
     const nextHandoff = deps.dispatch.book.getHandoff(saved.handoffId) ?? handoff;
     return { status: 200 as const, payload: payloadOf(deps, saved, nextHandoff) };
   } catch (error) {
     if (isSubmitTimeout(error)) {
-      const saved = deps.dispatch.book.markTimeout(run.id, "派单超时，尚未确认是否创建。再次派单会沿用同一个 clientRequestId。");
+      const saved = deps.dispatch.book.markTimeout(current.id, "派单超时，尚未确认是否创建。再次派单会沿用同一个 clientRequestId。");
       await deps.dispatch.save();
       deps.logs.push("派单", false, "超时，沿用同一个 clientRequestId");
-      const nextHandoff = deps.dispatch.book.getHandoff(saved.handoffId) ?? handoff;
+      const nextHandoff = deps.dispatch.book.getHandoff(saved.handoffId) ?? currentHandoff;
       return {
         status: 504 as const,
         payload: {
@@ -229,7 +239,7 @@ async function sendLaunch(
     if (error instanceof CodyncUnavailable || (caller.transport !== "sample" && isDisconnect(error))) {
       throw new CodyncUnavailable();
     }
-    const saved = deps.dispatch.book.markRejected(run.id, redact(error instanceof Error ? error.message : "派单被拒绝"));
+    const saved = deps.dispatch.book.markRejected(current.id, redact(error instanceof Error ? error.message : "派单被拒绝"));
     await deps.dispatch.save();
     throw error instanceof Error ? error : new SettingsError(saved.lastError ?? "派单被拒绝");
   }
@@ -510,6 +520,32 @@ function payloadOf(deps: DispatchRouteDeps, run: DispatchRun, handoff: DispatchH
   return {
     run: presentDispatchRun(freshRun),
     handoff: freshHandoff,
+  };
+}
+
+interface LaunchGate {
+  share<T>(key: string, work: () => Promise<T>): Promise<T>;
+}
+
+/** 同一个 clientRequestId 只允许一次进行中的 thread_launch，确认派单和超时重试共用这把锁。 */
+function createLaunchGate(): LaunchGate {
+  const inflight = new Map<string, Promise<unknown>>();
+  return {
+    share<T>(key: string, work: () => Promise<T>): Promise<T> {
+      const pending = inflight.get(key);
+      if (pending) return pending as Promise<T>;
+      let resolve!: (value: T) => void;
+      let reject!: (reason: unknown) => void;
+      const attempt = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      inflight.set(key, attempt);
+      work().then(resolve, reject).finally(() => {
+        if (inflight.get(key) === attempt) inflight.delete(key);
+      });
+      return attempt;
+    },
   };
 }
 
