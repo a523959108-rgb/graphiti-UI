@@ -435,6 +435,23 @@ export type {
   ProjectMemorySetupRequest,
 } from "./projectMemorySetup.js";
 export {
+  PROJECT_MEMORY_TRIAL_KEYS,
+  PROJECT_MEMORY_TRIAL_STEPS,
+  adaptProjectMemoryTrial,
+  parseProjectMemoryTrialRequest,
+  projectMemoryTrialTool,
+  projectMemoryVisibleGroup,
+} from "./projectMemoryTrial.js";
+export type {
+  ProjectMemoryTrialEpisode,
+  ProjectMemoryTrialFact,
+  ProjectMemoryTrialOutcome,
+  ProjectMemoryTrialRequest,
+  ProjectMemoryTrialStep,
+  ProjectMemoryTrialView,
+  ProjectMemoryVisibleGroup,
+} from "./projectMemoryTrial.js";
+export {
   CITATION_BUCKET_LABEL,
   CITATION_CHECK_LIMIT,
   CITATION_CHECK_SCOPE,

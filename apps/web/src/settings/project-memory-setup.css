@@ -92,6 +92,26 @@
   margin: 0;
 }
 
+.memory-trial {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-border);
+  min-width: 0;
+}
+
+.memory-trial-binding {
+  grid-template-columns: 96px minmax(0, 1fr);
+}
+
+.memory-trial .page-head h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+
 @media (max-width: 720px) {
   .memory-setup .button-row .btn {
     width: 100%;
