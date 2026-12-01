@@ -6,6 +6,7 @@ import { CodyncCaller } from "./codyncClient.js";
 import { CodyncStore } from "./codyncStore.js";
 import { HandoffStore } from "./handoffStore.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
+import { TaskPrepStore } from "./taskPrepStore.js";
 import { ReceiptStore } from "./receiptStore.js";
 import { RetrievalStore } from "./retrievalStore.js";
 import { SourceAliasStore } from "./sourceAliasStore.js";
@@ -48,6 +49,9 @@ export async function createRuntime(dataFile?: string | null) {
   await codyncImports.load();
   const handoffs = new HandoffStore(file ? path.join(path.dirname(file), "agent-handoffs.json") : null);
   await handoffs.load();
+  const now = () => new Date();
+  const taskPrep = new TaskPrepStore(file ? path.join(path.dirname(file), "task-prep.json") : null, now);
+  await taskPrep.load();
   const logs = new LogBuffer();
   const mcp = new McpClient(fetchTransport(fetch), () => settings.current.mcpUrl);
   const app = createApp({
@@ -65,7 +69,8 @@ export async function createRuntime(dataFile?: string | null) {
     codync: codyncCaller(settings),
     codyncImports,
     handoffs,
-    now: () => new Date(),
+    taskPrep,
+    now,
     readLogFile: readLogTail,
     staticRoot: existingDirectory(process.env.GRAPHITI_UI_STATIC),
   });
