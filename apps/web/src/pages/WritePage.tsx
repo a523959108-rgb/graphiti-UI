@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Settings } from "@graphiti-ui/domain";
 import { beijingInputToIso, formatBeijing, nowBeijingInput } from "../format";
 import type { GraphIntent } from "../intent";
-import { ReceiptPanel, submitMemory } from "../receipts";
+import { ReceiptHistory, submitMemory } from "../receipts";
 import { Button } from "../ui";
 
 export function WritePage({
@@ -179,7 +179,7 @@ export function WritePage({
           <p>{message}</p>
           {unconfirmed ? (
             <>
-              <span className="hint">请在下方「写入回执」点击「查一下是否已提交」，不要重复提交。</span>
+              <span className="hint">请在下方「回执历史」点击「查一下是否已提交」，不要重复提交。</span>
               {onOpenDiagnostic ? (
                 <Button variant="secondary" onClick={() => onOpenDiagnostic(pendingId ?? "")}>
                   到集成诊断核对
@@ -205,7 +205,7 @@ export function WritePage({
         </div>
       ) : null}
       {error ? <div className="banner banner-danger">{error}</div> : null}
-      <ReceiptPanel refreshKey={receiptKey} />
+      <ReceiptHistory settings={settings} refreshKey={receiptKey} onOpenGraph={onOpenGraph} />
     </section>
   );
 }
