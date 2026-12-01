@@ -21,7 +21,7 @@ import { Button, Feedback, SelectableList, StatusLabel, Workspace } from "../ui"
 | `Button` | 主按钮、次按钮、文字按钮，含禁用和加载 |
 | `StatusLabel` | 有效、待核对、失效、尚未生效等文字加颜色 |
 | `Workspace` | 列表与详情。查询用约 60:40，`split="editor"` 给任务导入的编辑区 |
-| `SelectableList` | 可键盘移动的列表，选中行使用深绿左边线和淡绿底 |
+| `SelectableList` | 可键盘移动的列表，选中行使用深绿左边线和淡绿底。可选行首控件，用来放批量选择 |
 | `Feedback` | 加载、空结果、请求失败、来源不可读 |
 
 ## 开发预览

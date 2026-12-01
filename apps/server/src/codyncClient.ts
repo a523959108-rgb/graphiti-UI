@@ -16,12 +16,16 @@ const MAX_FRAME_BYTES = 8 * 1024 * 1024;
 
 export type CodyncTransport = "stdio" | "sample" | "http";
 
-/** 导入侧只用这四个成员。测试里的假客户端可以不实现派单。 */
+/**
+ * 导入侧必须有这四个成员。测试里的假客户端不必实现派单。
+ * capabilities 可选：实时批量导入只在客户端提供它时才查授权。
+ */
 export interface CodyncImportCaller {
   readonly transport: CodyncTransport;
   probe(): Promise<unknown>;
   listDone(cursor?: string): Promise<unknown>;
   read(botId: string, taskId: string): Promise<unknown>;
+  capabilities?(): Promise<unknown>;
 }
 
 const CODYNC_TOOLS = ["worker_capabilities", "thread_list", "thread_read", "thread_launch", "thread_wait"] as const;

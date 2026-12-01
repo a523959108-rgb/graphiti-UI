@@ -893,6 +893,16 @@ Codync 2.55 的本机 MCP 还没有 HTTP `/mcp`（文档写明尚未实现）。
 
 页面是左侧导航「任务」，组件放在 `apps/web/src/codync/`，样式放在该目录自己的 CSS，沿用活动页的暖色纸面变量。不改写 `GraphPage`、`QueryPage`、`WritePage` 和 `styles.css`。活动页只增加这一行来源。
 
+### 21.4 批量导入
+
+任务页可以勾选最多 10 条已完成任务。打开批量导入后，逐条核对或修改名称和正文，并确认同一个 Graphiti 分组。没有勾选「确认写入这个 Graphiti 分组」，或者分组是空的，都不会写入，也不会改用设置里的默认分组。单条导入仍可以留空分组并使用当前设置。
+
+`POST /api/codync/imports/batch` 的正文是 `{ "groupId", "groupConfirmed": true, "items": [{ "botId", "taskId", "name", "body" }] }`。服务端按数组顺序调用现有的单条导入，不另开写入通道，也不并行调用 `add_memory`。每一条仍走 Bot 授权、同一 `botId` + `taskId` + `groupId` 的去重，以及 `submission:<uuid>` 来源说明。样例传输不查授权列表，避免共用样例任务被派单授权名单挡住。实时传输会读 `worker_capabilities`：目标 Bot 不在列表里，或级别是 `deny`，这一条返回 403，正文是「这个 Bot 的授权已撤销」。已经有导入记录时先返回已有回执，不再查授权，也不再写入。
+
+响应始终在批次开始后返回 200，里面有每一行的 `outcome`、回执和导入记录。`outcome` 是 `imported`、`duplicate`、`unconfirmed` 或 `failed`。有的写入、有的没有，`partial` 为 true。超时仍是 504 那一套：`unconfirmed`、留下导入记录、`retryable` 为 false，页面用现有的「查一下是否已提交」和集成诊断核对，`resubmitted` 仍是 false。只有明确失败（授权撤销、任务不存在、连接失败）的行 `retryable` 为 true，并且要用户再点一次「重试这一条」，才会重新调用单条导入。不会自动重试，也不会把超时当成失败再交一次。
+
+没有真实 Codync 或 Graphiti 时，用注入的模拟客户端验收一批四条：新写入、同一分组重复、Graphiti 写入超时、授权已撤销。核对超时那条时只调用 `get_episodes`。不要声称连过 `127.0.0.1:8765` 或本机 Codync。
+
 没有真实 Codync 或 Graphiti 时，验收用注入的模拟客户端跑：正常导入、同一分组重复提交、Codync 断开、Graphiti 写入超时。超时后用现有回执核对；进程重新加载数据目录后，仍能用提交标识找到 Bot、任务和分组。不要声称连过 `127.0.0.1:8765` 或本机 Codync，也不要在 Linux 上打 DMG。
 
 ## 22. 按项目查询记忆的只读连接器

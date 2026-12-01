@@ -1,5 +1,7 @@
 import {
   RECEIPT_STATUS_LABEL,
+  classifyCodyncImportResult,
+  type CodyncBatchOutcome,
   type CodyncImportRecord,
   type CodyncMemoryDraft,
   type CodyncTaskDetail,
@@ -131,6 +133,116 @@ export async function submitCodyncImport(input: CodyncImportInput): Promise<Cody
   };
 }
 
+export interface CodyncBatchItemInput {
+  botId: string;
+  taskId: string;
+  name: string;
+  body: string;
+}
+
+export interface CodyncBatchRow {
+  botId: string;
+  taskId: string;
+  name: string;
+  outcome: CodyncBatchOutcome;
+  retryable: boolean;
+  reconcile: boolean;
+  permissionRevoked: boolean;
+  status: number;
+  duplicate: boolean;
+  unconfirmed: boolean;
+  message: string;
+  error: string;
+  checkHint: string;
+  receipt: PublicReceipt | null;
+  import: CodyncImportRecord | null;
+}
+
+export interface CodyncBatchResult {
+  groupId: string;
+  partial: boolean;
+  summary: string;
+  rows: CodyncBatchRow[];
+}
+
+/** 批量接口内部仍逐条调用单条导入。分组必须是已经确认过的那一个。 */
+export async function submitCodyncBatch(input: { groupId: string; items: CodyncBatchItemInput[] }): Promise<CodyncBatchResult> {
+  const { response, body } = await request("/api/codync/imports/batch", {
+    method: "POST",
+    body: JSON.stringify({
+      groupId: input.groupId,
+      groupConfirmed: true,
+      items: input.items.map((item) => ({
+        botId: item.botId,
+        taskId: item.taskId,
+        name: item.name,
+        body: item.body,
+      })),
+    }),
+  });
+  if (response.status === 503) throw new CodyncDisconnectedError();
+  if (!response.ok) throw new ApiError(text(body.error) || `请求失败（${response.status}）`);
+  const rows = Array.isArray(body.rows) ? body.rows.map(asBatchRow).filter((row) => row !== null) : [];
+  return {
+    groupId: text(body.groupId),
+    partial: body.partial === true,
+    summary: text(body.summary),
+    rows,
+  };
+}
+
+/** 把单条导入的结果收成批量行，供失败后的显式重试使用。 */
+export function batchRowFromImport(
+  item: CodyncBatchItemInput,
+  result: CodyncImportResult,
+  status: number,
+): CodyncBatchRow {
+  const classified = classifyCodyncImportResult({
+    status,
+    duplicate: result.duplicate,
+    unconfirmed: result.unconfirmed,
+    error: result.message,
+  });
+  const submissionId = result.receipt?.submissionId || result.import?.submissionId || "";
+  return {
+    botId: item.botId,
+    taskId: item.taskId,
+    name: item.name,
+    outcome: classified.outcome,
+    retryable: classified.retryable,
+    reconcile: classified.reconcile && Boolean(submissionId),
+    permissionRevoked: classified.permissionRevoked,
+    status,
+    duplicate: result.duplicate,
+    unconfirmed: classified.outcome === "unconfirmed",
+    message: result.message,
+    error: "",
+    checkHint: result.checkHint,
+    receipt: result.receipt,
+    import: result.import,
+  };
+}
+
+export function failedBatchRow(item: CodyncBatchItemInput, message: string, permissionRevoked: boolean): CodyncBatchRow {
+  return {
+    botId: item.botId,
+    taskId: item.taskId,
+    name: item.name,
+    outcome: "failed",
+    retryable: true,
+    reconcile: false,
+    permissionRevoked,
+    status: permissionRevoked ? 403 : 400,
+    duplicate: false,
+    unconfirmed: false,
+    message: "",
+    error: message,
+    checkHint: "",
+    receipt: null,
+    import: null,
+  };
+}
+
 /** 核对用已有的 POST /api/receipts/:submissionId/check，不会再次写入。 */
 export async function checkCodyncSubmission(submissionId: string): Promise<PublicReceipt> {
   const { response, body } = await request(`/api/receipts/${encodeURIComponent(submissionId)}/check`, {
@@ -200,6 +312,35 @@ function asDraft(value: unknown): CodyncMemoryDraft | null {
     groupId: text(row.groupId),
     referenceTime: text(row.referenceTime),
   };
+}
+
+function asBatchRow(value: unknown): CodyncBatchRow | null {
+  const row = asRecord(value);
+  const botId = text(row.botId);
+  const taskId = text(row.taskId);
+  const outcome = row.outcome;
+  if (!botId || !taskId || !isBatchOutcome(outcome)) return null;
+  return {
+    botId,
+    taskId,
+    name: text(row.name),
+    outcome,
+    retryable: row.retryable === true,
+    reconcile: row.reconcile === true,
+    permissionRevoked: row.permissionRevoked === true,
+    status: typeof row.status === "number" ? row.status : 0,
+    duplicate: row.duplicate === true,
+    unconfirmed: row.unconfirmed === true,
+    message: text(row.message),
+    error: text(row.error),
+    checkHint: text(row.checkHint),
+    receipt: asReceipt(row.receipt),
+    import: asImport(row.import),
+  };
+}
+
+function isBatchOutcome(value: unknown): value is CodyncBatchOutcome {
+  return value === "imported" || value === "duplicate" || value === "unconfirmed" || value === "failed";
 }
 
 function asImport(value: unknown): CodyncImportRecord | null {

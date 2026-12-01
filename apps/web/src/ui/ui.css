@@ -123,6 +123,30 @@
   border-bottom: 0;
 }
 
+.ui-row-line {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.ui-row-line:last-child {
+  border-bottom: 0;
+}
+
+.ui-row-line > .ui-row {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0;
+}
+
+.ui-row-leading {
+  display: flex;
+  align-items: center;
+  min-width: 44px;
+  padding-left: var(--space-3);
+  background: transparent;
+}
+
 .ui-row.is-selected {
   background: var(--color-selected);
   box-shadow: inset 2px 0 0 var(--color-accent);
