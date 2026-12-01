@@ -15,7 +15,7 @@ export class CandidatesStore {
 
   constructor(
     private readonly filePath: string | null,
-    now?: () => Date,
+    private readonly now?: () => Date,
   ) {
     this.book = new CandidateBook(now);
   }
@@ -32,34 +32,47 @@ export class CandidatesStore {
     }
   }
 
-  async confirm(source: CandidateSource): Promise<CandidateConfirmResult> {
-    const saved = this.book.confirm(source);
-    if (!saved.duplicate) await this.persist();
-    return saved;
+  confirm(source: CandidateSource): Promise<CandidateConfirmResult> {
+    return this.update((book) => {
+      const result = book.confirm(source);
+      return { result, changed: !result.duplicate };
+    });
   }
 
-  async setStatus(id: string, status: unknown): Promise<CandidateRecord> {
-    const current = this.book.get(id);
-    const saved = this.book.setStatus(id, status);
-    if (!current || current.status !== saved.status || current.updatedAt !== saved.updatedAt) await this.persist();
-    return saved;
+  setStatus(id: string, status: unknown): Promise<CandidateRecord> {
+    return this.update((book) => {
+      const current = book.get(id);
+      const result = book.setStatus(id, status);
+      return { result, changed: current?.status !== result.status };
+    });
   }
 
-  private async persist(): Promise<void> {
-    if (!this.filePath) return;
-    const filePath = this.filePath;
-    const payload = `${JSON.stringify({ version: 1, candidates: this.book.list() }, null, 2)}\n`;
+  private update<T>(change: (book: CandidateBook) => { result: T; changed: boolean }): Promise<T> {
     const run = this.writeChain.then(async () => {
-      await mkdir(path.dirname(filePath), { recursive: true });
-      const temporary = `${filePath}.${process.pid}.tmp`;
-      await writeFile(temporary, payload, { encoding: "utf8", mode: 0o600 });
-      await rename(temporary, filePath);
+      const next = new CandidateBook(this.now);
+      next.replaceAll(this.book.list());
+      const { result, changed } = change(next);
+      if (changed) {
+        const records = next.list();
+        await this.persist(records);
+        this.book.replaceAll(records);
+      }
+      return result;
     });
     this.writeChain = run.then(
       () => undefined,
       () => undefined,
     );
-    await run;
+    return run;
+  }
+
+  private async persist(candidates: CandidateRecord[]): Promise<void> {
+    if (!this.filePath) return;
+    const payload = `${JSON.stringify({ version: 1, candidates }, null, 2)}\n`;
+    await mkdir(path.dirname(this.filePath), { recursive: true });
+    const temporary = `${this.filePath}.${process.pid}.tmp`;
+    await writeFile(temporary, payload, { encoding: "utf8", mode: 0o600 });
+    await rename(temporary, this.filePath);
   }
 }
 

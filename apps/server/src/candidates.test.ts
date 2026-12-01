@@ -1,4 +1,4 @@
-import { mkdtemp, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, rmdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -291,5 +291,33 @@ describe("待采纳结论队列", () => {
     const wrongGroup = await restarted.request("/api/candidates?projectId=project-north&groupId=task-south");
     expect(await wrongGroup.json()).toEqual({ candidates: [] });
     expect((await restarted.request("/api/candidates")).status).toBe(400);
+  });
+  it("落盘失败可重试，同一结论并发加入只保存一条", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "graphiti-candidates-retry-"));
+    const file = path.join(dir, "candidates.json");
+    await mkdir(file);
+    const store = new CandidatesStore(file, () => NOW);
+    const source = {
+      runId: NORTH_IMPLEMENT,
+      role: "implement" as const,
+      botId: "bot-cursor",
+      botName: "纸样 Cursor",
+      taskId: "sample-task",
+      groupId: "task-north",
+      projectId: "project-north",
+      projectName: "同名项目",
+      draftId: NORTH.id,
+      handoffId: "handoff-north",
+      summary: "保留原分组",
+    };
+    await expect(store.confirm(source)).rejects.toThrow();
+    expect(store.book.list()).toEqual([]);
+    await rmdir(file);
+    const results = await Promise.all([store.confirm(source), store.confirm(source)]);
+    expect(results.map((result) => result.duplicate)).toEqual([false, true]);
+    expect(results[1].record.id).toBe(results[0].record.id);
+    const restarted = new CandidatesStore(file);
+    await restarted.load();
+    expect(restarted.book.list()).toEqual([results[0].record]);
   });
 });
