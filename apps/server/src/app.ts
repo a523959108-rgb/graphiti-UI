@@ -27,6 +27,8 @@ import type { LogBuffer } from "./logBuffer.js";
 import { ReceiptStore } from "./receiptStore.js";
 import { mountMemoryReviewRoutes } from "./memoryReviewRoutes.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
+import { mountTaskPrepRoutes } from "./taskPrepRoutes.js";
+import { TaskPrepStore } from "./taskPrepStore.js";
 import { mountRetrievalRoutes } from "./retrievalRoutes.js";
 import { RetrievalStore } from "./retrievalStore.js";
 import { mountSourceAliasRoutes } from "./sourceAliasRoutes.js";
@@ -48,6 +50,7 @@ export interface AppDeps {
   retrievalTests?: RetrievalStore;
   sourceAliases?: SourceAliasStore;
   memoryReviews?: MemoryReviewStore;
+  taskPrep?: TaskPrepStore;
   now: () => Date;
   readLogFile: (filePath: string) => Promise<string>;
   staticRoot?: string | null;
@@ -80,6 +83,7 @@ export function createApp(deps: AppDeps): Hono {
   const retrievalTests = deps.retrievalTests ?? new RetrievalStore(null, deps.now);
   const sourceAliases = deps.sourceAliases ?? new SourceAliasStore(null);
   const memoryReviews = deps.memoryReviews ?? new MemoryReviewStore(null, deps.now);
+  const taskPrep = deps.taskPrep ?? new TaskPrepStore(null, deps.now);
   const memoryDeps = { ...deps, receipts };
   const app = new Hono();
 
@@ -251,6 +255,7 @@ export function createApp(deps: AppDeps): Hono {
     callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
   });
   mountMemoryReviewRoutes(app, { logs: deps.logs, memoryReviews });
+  mountTaskPrepRoutes(app, { logs: deps.logs, taskPrep });
 
   app.get("/api/logs", async (c) => {
     const filePath = deps.settings.current.logFilePath;
