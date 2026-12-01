@@ -115,3 +115,18 @@ npx vite --config apps/web/vite.activity.config.ts
 别名写在 `source-aliases.json`，与 `settings.json`、`receipts.json` 同一目录。开发时是 `apps/server/data/source-aliases.json`，该目录已忽略，不进仓库，也不进浏览器本地存储。像密钥的来源说明或 Agent 名称会拒绝保存。规格在 [docs/PRD.md](docs/PRD.md) 第 18 节。
 
 样例演示：状态页改成样例模式，打开「设置」，把 `local-agent-migration import-ready` 和 `共享记忆-可导入事实草稿.md (2026-11-30)` 都填成同一个 Agent 名称并保存，再打开「活动」查看筛选和标签。
+
+## 按项目查询的只读连接器
+
+Codync Bot 用的本机 MCP 连接器只读。启动配置绑定一个 Graphiti 分组，三个工具是按项目检索、按 UUID 取事实、按来源片段溯源。请求不能改分组，也不会在没写分组时回退到 `main`。返回事实、有效期、事实 UUID 和来源 UUID；正文不在可读窗口里时保留来源 UUID 和范围说明。
+
+可粘贴的 Codync Custom connector 配置和验收命令在 [docs/project-memory-connector.md](docs/project-memory-connector.md)。样例验收：
+
+```bash
+npm test
+npm run typecheck
+npm run build
+npm run accept:project-memory
+```
+
+云环境没有真实 Graphiti，也没有 Codync 桌面。`accept:project-memory` 用样例进程验收。接到 `127.0.0.1:8765` 和贴进 Codync 这两步要在本机做。公共导航没有改。

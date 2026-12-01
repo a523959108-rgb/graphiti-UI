@@ -250,6 +250,32 @@ async function readFact(
   }
 }
 
+/**
+ * 按 UUID 取事实，供只读连接器使用。
+ * 图谱侧栏在 group_id 为空时会补上请求分组；这里不补。对不上或没有 group_id 都当成不属于这一组。
+ * 超时继续抛出，避免和「这个分组里没有这条事实」混在一起。
+ */
+export async function loadFactByUuid(
+  input: { mode: "live" | "sample"; groupId: string; sample: SampleMemory; callTool: ToolCaller },
+  uuid: string,
+): Promise<MemoryFact | null> {
+  if (input.mode === "sample") return input.sample.factByUuid(uuid, input.groupId);
+  try {
+    const edge = edgeFrom(await input.callTool("get_entity_edge", { uuid, group_id: input.groupId }));
+    if (!edge || edge.group_id !== input.groupId) return null;
+    return edge;
+  } catch (error) {
+    if (isUpstreamTimeout(error)) throw error;
+    return null;
+  }
+}
+
+function isUpstreamTimeout(error: unknown): boolean {
+  const name = error instanceof Error ? error.name : "";
+  const message = error instanceof Error ? error.message : "";
+  return name === "TimeoutError" || /timeout|超时/i.test(message);
+}
+
 async function readNode(
   input: { mode: "live" | "sample"; groupId: string; sample: SampleMemory; callTool: ToolCaller },
   uuid: string,
