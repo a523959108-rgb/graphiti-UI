@@ -55,6 +55,7 @@ import { mountRetrievalRoutes } from "./retrievalRoutes.js";
 import { RetrievalStore } from "./retrievalStore.js";
 import { mountSourceAliasRoutes } from "./sourceAliasRoutes.js";
 import { SourceAliasStore } from "./sourceAliasStore.js";
+import { mountAcceptanceRoutes } from "./acceptanceRoutes.js";
 import { mountIntegrationRoutes } from "./integrationRoutes.js";
 import type { McpClient } from "./mcpClient.js";
 import type { ProcessControl } from "./processControl.js";
@@ -394,6 +395,7 @@ export function createApp(deps: AppDeps): Hono {
     probe: deps.integrationProbe ?? null,
     now: deps.now,
   });
+  mountAcceptanceRoutes(app, { logs: deps.logs, now: deps.now });
 
   app.get("/api/logs", async (c) => {
     const filePath = deps.settings.current.logFilePath;

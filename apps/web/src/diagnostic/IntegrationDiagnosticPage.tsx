@@ -14,6 +14,7 @@ import { api } from "../api";
 import { formatBeijing } from "../format";
 import { checkReceipt } from "../receipts";
 import { Button, Feedback, StatusLabel, type StatusTone } from "../ui";
+import { AcceptancePanel } from "./AcceptancePanel";
 import "./diagnostic.css";
 
 type Source = "sample" | "live";
@@ -332,6 +333,11 @@ export function IntegrationDiagnosticPage({
           </article>
         </>
       ) : null}
+
+      <AcceptancePanel
+        diagnosticSource={report?.source === "live" ? "live" : "sample"}
+        bots={(report?.codync.bots ?? []).map((bot) => ({ botId: bot.botId, name: bot.name, canRead: bot.canRead }))}
+      />
 
       <article className="card stack diagnostic-receipt">
         <h3>核对已有提交</h3>

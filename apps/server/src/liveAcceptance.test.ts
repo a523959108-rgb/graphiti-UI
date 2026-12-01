@@ -127,7 +127,22 @@ describe("Codync 本机验收", () => {
     expect(text).toContain("~");
   });
 
-  it("五个夹具的输出都没有敏感内容", async () => {
+  it("无权限夹具连得上，但不写入，也不把任务说成 0 条", async () => {
+    const report = await fixture("permission");
+    expect(report.ok).toBe(true);
+    expect(report.mode).toBe("read");
+    expect(report.outcome).toBe("bot-permission");
+    expect(report.write).toBeNull();
+    expect(report.toolsCalled).not.toContain("add_memory");
+    expect(report.toolsCalled).not.toContain("thread_launch");
+    expect(report.steps.find((item) => item.id === "bot-capability")).toMatchObject({ status: "fail", label: "权限不足" });
+    expect(report.steps.find((item) => item.id === "tasks")?.label).not.toBe("空任务列表");
+    expect(report.steps.find((item) => item.id === "write")?.status).toBe("skip");
+    expect(report.summary).toContain("没有写入");
+    expect(JSON.stringify(report)).not.toContain("/Users/");
+  });
+
+  it("全部夹具的输出都没有敏感内容", async () => {
     for (const name of ACCEPTANCE_FIXTURES) {
       const text = JSON.stringify(await fixture(name));
       expect(text).not.toContain(ACCEPTANCE_REDACTION_SECRET);
@@ -156,7 +171,7 @@ describe("Codync 本机验收", () => {
 
     let missing = "";
     expect(await runCli(["--write"], { stderr: (line) => (missing += line) })).toBe(2);
-    expect(missing).toContain("--bot");
+    expect(missing).toContain("测试 Bot");
 
     let mainGroup = "";
     expect(

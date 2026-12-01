@@ -164,24 +164,119 @@
   word-break: break-word;
 }
 
+.acceptance-panel h3,
+.acceptance-panel h4 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+.acceptance-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.acceptance-switch,
+.acceptance-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.acceptance-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: end;
+  margin-top: var(--space-2);
+}
+
+.acceptance-form-note,
+.acceptance-confirm,
+.acceptance-submit {
+  grid-column: 1 / -1;
+}
+
+.acceptance-confirm {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  color: var(--color-text);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+}
+
+.acceptance-confirm input {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: var(--color-accent);
+}
+
+.acceptance-steps {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+}
+
+.acceptance-step {
+  display: grid;
+  grid-template-columns: minmax(140px, 188px) minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.acceptance-step-title {
+  color: var(--color-text);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.acceptance-detail {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text);
+  font-size: 14px;
+  line-height: 20px;
+}
+
 @media (max-width: 860px) {
   .diagnostic-layout {
     grid-template-columns: 1fr;
   }
 
-  .diagnostic-check {
+  .diagnostic-check,
+  .acceptance-step,
+  .acceptance-form {
     grid-template-columns: 1fr;
-    gap: var(--space-1);
   }
 }
 
 @media (max-width: 720px) {
   .diagnostic-switch .btn,
-  .diagnostic-receipt-form .btn {
+  .diagnostic-receipt-form .btn,
+  .acceptance-switch .btn,
+  .acceptance-actions .btn,
+  .acceptance-head > .btn,
+  .acceptance-form .btn {
     min-height: 44px;
   }
 
-  .diagnostic-receipt-form .btn {
+  .diagnostic-receipt-form .btn,
+  .acceptance-actions .btn,
+  .acceptance-head > .btn,
+  .acceptance-form .btn {
     width: 100%;
+  }
+
+  .acceptance-actions,
+  .acceptance-head > .btn {
+    flex: 1 1 100%;
   }
 }

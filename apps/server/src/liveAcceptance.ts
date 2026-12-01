@@ -45,7 +45,7 @@ import { SettingsStore } from "./settingsStore.js";
  * 报告只保留步骤结论，不保留凭证、任务正文或家目录。
  */
 
-export const ACCEPTANCE_FIXTURES = ["unconfigured", "read-only", "timeout", "duplicate", "redaction"] as const;
+export const ACCEPTANCE_FIXTURES = ["unconfigured", "read-only", "permission", "timeout", "duplicate", "redaction"] as const;
 export type AcceptanceFixture = (typeof ACCEPTANCE_FIXTURES)[number];
 
 export const ACCEPTANCE_NOW = "2026-12-01T02:00:00.000Z";
@@ -58,7 +58,8 @@ export const ACCEPTANCE_REDACTION_SECRET = "cdy_mcp_acceptSecretValueDoNotKeep";
 export const ACCEPTANCE_REDACTION_TASK = "任务正文样例不应出现在验收输出";
 
 const DUPLICATE_MESSAGE = "这条结论已经导入过这一分组，返回已有回执。";
-const STATE_DIR_LABEL = "apps/server/data/codync-acceptance";
+export const ACCEPTANCE_STATE_DIR = "apps/server/data/codync-acceptance";
+const FIXTURE_CHOICES = "unconfigured、read-only、permission、timeout、duplicate 或 redaction";
 const OMIT = [ACCEPTANCE_SYNTHETIC_BODY, ACCEPTANCE_REDACTION_TASK, ACCEPTANCE_REDACTION_SECRET];
 
 export class AcceptanceUsageError extends Error {
@@ -158,7 +159,7 @@ export function acceptanceHelp(): string {
   return [
     "用法",
     "  npm run accept:codync -- [--json]",
-    "  npm run accept:codync -- --fixture <unconfigured|read-only|timeout|duplicate|redaction> [--json]",
+    "  npm run accept:codync -- --fixture <unconfigured|read-only|permission|timeout|duplicate|redaction> [--json]",
     "  npm run accept:codync -- --write --bot <测试 Bot> --group <独立测试分组> [--json]",
     "",
     "默认只读：检查 Graphiti 与 Codync 的配置、握手和目标 Bot 能力。不写入，不派单。",
@@ -172,7 +173,7 @@ export async function runAcceptance(input: AcceptanceRunInput): Promise<Acceptan
   const now = input.now ?? new Date().toISOString();
   if (input.source === "fixture") {
     if (!input.fixture || !isFixture(input.fixture)) {
-      throw new AcceptanceUsageError("夹具只能是 unconfigured、read-only、timeout、duplicate 或 redaction。");
+      throw new AcceptanceUsageError(`夹具只能是 ${FIXTURE_CHOICES}。`);
     }
     return runFixture(input.fixture, now);
   }
@@ -239,7 +240,7 @@ export async function runCli(
           groupId: args.group,
           now,
           clients: await createLiveClients(hooks.env ?? process.env, { persist: args.write }),
-          stateDir: args.write ? STATE_DIR_LABEL : null,
+          stateDir: args.write ? ACCEPTANCE_STATE_DIR : null,
         });
     stdout(args.json ? `${JSON.stringify(report, null, 2)}\n` : renderAcceptanceReport(report));
     return report.ok ? 0 : 1;
@@ -275,6 +276,20 @@ export async function createLiveClients(
 async function runFixture(fixture: AcceptanceFixture, now: string): Promise<AcceptanceReport> {
   if (fixture === "unconfigured") return finish(unconfiguredReport(now), true);
   if (fixture === "redaction") return finish(await redactionReport(now), true);
+  if (fixture === "permission") {
+    const diagnosis = await diagnosePorts(permissionPorts(), ACCEPTANCE_TEST_BOT, ACCEPTANCE_TEST_GROUP, now);
+    const report = readReport(diagnosis, now, "fixture", fixture, true);
+    const bot = report.steps.find((item) => item.id === "bot-capability");
+    const write = report.steps.find((item) => item.id === "write");
+    return finish(
+      report,
+      diagnosis.outcome === "bot-permission" &&
+        bot?.status === "fail" &&
+        write?.status === "skip" &&
+        !diagnosis.toolsCalled.includes("add_memory") &&
+        !diagnosis.toolsCalled.includes("thread_launch"),
+    );
+  }
   const level = fixture === "read-only" ? "read" : "allow";
   const tasks = fixture === "read-only" ? 0 : 1;
   const diagnosis = await diagnosePorts(fixturePorts(level, tasks), ACCEPTANCE_TEST_BOT, ACCEPTANCE_TEST_GROUP, now);
@@ -814,6 +829,28 @@ function fakeMcp(receipts: ReceiptStore, timeout: boolean): McpClient {
   } as unknown as McpClient;
 }
 
+function permissionPorts(): { graphiti: GraphitiReadPort; codync: CodyncReadPort } {
+  const ports = fixturePorts("read", 0);
+  return {
+    graphiti: ports.graphiti,
+    codync: {
+      inspectCommand: () => ports.codync.inspectCommand(),
+      handshake: () => ports.codync.handshake(),
+      async workerCapabilities() {
+        return {
+          ok: true,
+          accessLevel: "read",
+          folders: [INTEGRATION_SAMPLE_HOME],
+          bots: [{ botId: "other-bot", name: "其他 Bot", folder: INTEGRATION_SAMPLE_HOME, level: "read" }],
+        };
+      },
+      async listTasks() {
+        return { ok: false, count: null, failure: { code: "permission", message: "权限不足" } };
+      },
+    },
+  };
+}
+
 function fixturePorts(level: "read" | "allow", tasks: number): { graphiti: GraphitiReadPort; codync: CodyncReadPort } {
   return {
     graphiti: {
@@ -1071,12 +1108,21 @@ function submissionFrom(payload: Record<string, unknown>): { submissionId: strin
 }
 
 function acceptanceStateDirectory(): string {
-  return path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.."), STATE_DIR_LABEL);
+  return path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.."), ACCEPTANCE_STATE_DIR);
+}
+
+export function acceptanceFailureMessage(error: unknown): string {
+  return safeError(error);
+}
+
+export function validateAcceptanceTarget(mode: "read" | "write", bot: string, group: string): { bot: string; group: string } {
+  if (mode === "write") return { bot: requiredBot(bot), group: requiredGroup(group) };
+  return { bot: optionalBot(bot), group: optionalGroup(group) };
 }
 
 function requiredBot(value: string): string {
   const bot = value.trim();
-  if (!bot) throw new AcceptanceUsageError("写入模式必须同时写上 --bot 和 --group。");
+  if (!bot) throw new AcceptanceUsageError("写入必须同时给出测试 Bot 和独立测试分组。");
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$/.test(bot)) {
     throw new AcceptanceUsageError("目标 Bot 标识只允许字母、数字、点、下划线和短横线。");
   }
@@ -1091,7 +1137,7 @@ function optionalBot(value: string): string {
 
 function requiredGroup(value: string): string {
   const raw = value.trim();
-  if (!raw) throw new AcceptanceUsageError("写入模式必须同时写上 --bot 和 --group。");
+  if (!raw) throw new AcceptanceUsageError("写入必须同时给出测试 Bot 和独立测试分组。");
   let group = "";
   try {
     group = normalizeGroupId(raw);
@@ -1115,7 +1161,7 @@ function optionalGroup(value: string): string {
 }
 
 function fixtureOf(value: string): AcceptanceFixture {
-  if (!isFixture(value)) throw new AcceptanceUsageError("夹具只能是 unconfigured、read-only、timeout、duplicate 或 redaction。");
+  if (!isFixture(value)) throw new AcceptanceUsageError(`夹具只能是 ${FIXTURE_CHOICES}。`);
   return value;
 }
 
