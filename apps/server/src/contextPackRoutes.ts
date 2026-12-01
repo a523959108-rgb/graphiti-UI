@@ -19,6 +19,7 @@ export interface ContextPackRouteDeps {
 /**
  * 用已保存草稿生成只读上下文包。
  * 只认草稿编号，项目和分组从服务端草稿读取。复核走 loadCitationReport，不派单、不写草稿。
+ * 勾选哪些引用由调用方在返回的 citations 上本地决定，请求里的事实列表不会改写全文。
  */
 export function mountContextPackRoutes(app: Hono, deps: ContextPackRouteDeps): void {
   app.post("/api/context-packs", async (c) => {
