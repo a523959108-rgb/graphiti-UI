@@ -1,0 +1,103 @@
+.settings-stack {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.settings-stack > .page + .page {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-5);
+}
+
+.memory-setup-fields {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.memory-setup-entry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.memory-setup-modes {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.memory-setup-modes legend {
+  padding: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.memory-setup-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  color: var(--color-text);
+  font-weight: 400;
+}
+
+.memory-setup-choice input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.memory-setup-json {
+  width: 100%;
+  min-height: 220px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: pre-wrap;
+  overflow: auto;
+}
+
+.memory-setup-steps {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.memory-setup-steps li {
+  line-height: 20px;
+}
+
+.memory-setup-facts {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.memory-setup-fact {
+  display: grid;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.memory-setup-fact p {
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .memory-setup .button-row .btn {
+    width: 100%;
+  }
+
+  .memory-setup-choice {
+    min-height: 44px;
+  }
+}

@@ -337,6 +337,25 @@ export type {
   ProjectSourceGap,
 } from "./projectMemory.js";
 export {
+  PROJECT_MEMORY_ENTRY_FILE,
+  PROJECT_MEMORY_SETUP_KEYS,
+  buildProjectMemoryConnectorConfig,
+  formatProjectMemoryConnectorConfig,
+  isolateProjectMemoryFacts,
+  parseProjectMemorySetupRequest,
+  projectMemoryForeignTexts,
+  projectMemoryPasteSteps,
+  resolveProjectMemoryBinding,
+} from "./projectMemorySetup.js";
+export type {
+  ProjectMemoryBinding,
+  ProjectMemoryConnectorConfig,
+  ProjectMemoryConnectorServer,
+  ProjectMemoryProbeFact,
+  ProjectMemoryProjectRef,
+  ProjectMemorySetupRequest,
+} from "./projectMemorySetup.js";
+export {
   CITATION_BUCKET_LABEL,
   CITATION_CHECK_LIMIT,
   CITATION_CHECK_SCOPE,

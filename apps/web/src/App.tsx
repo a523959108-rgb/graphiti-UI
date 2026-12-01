@@ -15,7 +15,7 @@ import type { ReviewBundle } from "./review/handoff";
 import { ReviewPage } from "./review/ReviewPage";
 import type { TimelineBundle } from "./timeline/handoff";
 import { TimelinePage } from "./timeline/TimelinePage";
-import { SourceAliasPage } from "./settings/SourceAliasPage";
+import { SettingsPage } from "./settings/SettingsPage";
 import { StatusPage } from "./pages/StatusPage";
 import { WritePage } from "./pages/WritePage";
 
@@ -228,7 +228,7 @@ export function App() {
           ) : null}
           {page === "review" ? <ReviewPage bundle={reviewBundle} onOpenGraph={openGraph} /> : null}
           {page === "timeline" ? <TimelinePage bundle={timelineBundle} onOpenGraph={openGraph} /> : null}
-          {page === "settings" ? <SourceAliasPage /> : null}
+          {page === "settings" ? <SettingsPage /> : null}
         </main>
       </div>
     </div>
