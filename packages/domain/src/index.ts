@@ -83,6 +83,19 @@ export {
   SAMPLE_REVIEW_RELATION,
   SAMPLE_REVIEW_SEPARATE,
   SAMPLE_REVIEW_ZHOU,
+  TASK_PREP_CURRENT_EXPIRED_AT,
+  TASK_PREP_CURRENT_VALID_AT,
+  TASK_PREP_HISTORY_INVALID_AT,
+  TASK_PREP_HISTORY_VALID_AT,
+  TASK_PREP_NORTH_CURRENT,
+  TASK_PREP_NORTH_EPISODES,
+  TASK_PREP_NORTH_GROUP,
+  TASK_PREP_NORTH_HISTORY,
+  TASK_PREP_NORTH_UNSELECTED,
+  TASK_PREP_QUERY,
+  TASK_PREP_SOUTH_CURRENT,
+  TASK_PREP_SOUTH_EPISODE,
+  TASK_PREP_SOUTH_GROUP,
 } from "./sample.js";
 export { assembleSubgraph, classifyEdge, mergeSubgraphs, EDGE_STATE_LABEL } from "./subgraph.js";
 export type { EdgeVisualState, GraphLink, GraphNode, Subgraph } from "./subgraph.js";
@@ -245,6 +258,25 @@ export type {
   HandoffSheet,
   HandoffWrite,
 } from "./handoff.js";
+export {
+  TASK_DRAFT_TARGET_NOTE,
+  TASK_HISTORY_NOTE,
+  TASK_HISTORICAL_MARK,
+  TASK_PREP_DISPATCH_NOTE,
+  TASK_SELECTION_NOTE,
+  TASK_SWITCH_PROJECT_NOTE,
+  TaskPrepBook,
+  buildTaskBrief,
+  orderFactsForTaskPrep,
+  parseTaskFact,
+  parseTaskFacts,
+  parseTaskPrepFile,
+  presentTaskDraft,
+  presentTaskProject,
+  retainTaskSelection,
+  visibleTaskFacts,
+} from "./taskPrep.js";
+export type { TaskBriefInput, TaskDraft, TaskFactSnapshot, TaskProject } from "./taskPrep.js";
 export { DEFAULT_SETTINGS } from "./types.js";
 export type {
   ConsoleMode,
