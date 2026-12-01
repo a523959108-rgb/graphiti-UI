@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import {
+  applyCitationUpdates,
   buildActivityFeed,
   buildEpisodeQuery,
   buildNodeQuery,
@@ -7,6 +8,8 @@ import {
   McpCallError,
   normalizeEpisodeUuids,
   normalizeGroupId,
+  parseCitationSnapshots,
+  parseCitationUpdate,
   parseGraphFocus,
   redact,
   temporalPhase,
@@ -22,6 +25,7 @@ import {
 } from "@graphiti-ui/domain";
 import type { SampleMemory } from "@graphiti-ui/domain";
 import { loadActivity, loadActivityTrace } from "./activityRequest.js";
+import { loadCitationReport } from "./citationRequest.js";
 import type { CodyncCaller } from "./codyncClient.js";
 import { attachCodyncMarks } from "./codyncProvenance.js";
 import { mountCodyncRoutes } from "./codyncRoutes.js";
@@ -299,6 +303,36 @@ export function createApp(deps: AppDeps): Hono {
       codyncImports: deps.codyncImports,
     });
   }
+
+  app.post("/api/task-citations/check", async (c) => {
+    const body = await readObject(c);
+    const citations = parseCitationSnapshots(body.citations);
+    const report = await loadCitationReport({
+      mode: deps.settings.current.mode,
+      sample: deps.sample,
+      callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
+      snapshots: citations,
+      now: deps.now(),
+    });
+    deps.logs.push("引用检查", true, `${report.items.length} 条，无法核实 ${report.summary.unverifiable} 条`);
+    return c.json(stripSensitive({ mode: deps.settings.current.mode, ...report }));
+  });
+
+  app.post("/api/task-citations/apply", async (c) => {
+    const body = await readObject(c);
+    const citations = parseCitationSnapshots(body.citations);
+    const update = parseCitationUpdate(body.update);
+    const report = await loadCitationReport({
+      mode: deps.settings.current.mode,
+      sample: deps.sample,
+      callTool: (name, args, timeoutMs) => deps.mcp.callTool(name, args, timeoutMs),
+      snapshots: citations,
+      now: deps.now(),
+    });
+    const applied = applyCitationUpdates(citations, report, update);
+    deps.logs.push("引用检查", true, `更新 ${applied.updated.length} 条，保留 ${applied.kept.length} 条`);
+    return c.json(stripSensitive({ mode: deps.settings.current.mode, report, ...applied }));
+  });
 
   app.get("/api/logs", async (c) => {
     const filePath = deps.settings.current.logFilePath;

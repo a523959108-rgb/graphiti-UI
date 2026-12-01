@@ -964,3 +964,92 @@ Codync 2.55 的本机 MCP 还没有 HTTP `/mcp`（文档写明尚未实现）。
 
 来源片段是「验收同名项目·main」「验收同名项目·field」「验收更换负责人」「验收有效期重叠」。正文是虚构说明。不要为了看这个去连接 `127.0.0.1:8765`。
 
+## 24. 派单前任务引用检查
+
+派单之前，把保存草稿时选中的事实再按原分组和 UUID 读一遍。用来回答：当时引用的依据现在还有效吗，是后来失效了，是保存时就主动留作历史背景，还是这次根本读不到。不新开数据库会话，不调用 `clear_graph`，也不用 `search_memory_facts` 的 Top K 来判断一条引用还在不在。跌出 Top K 的事实仍按 UUID 调用 `get_entity_edge`。
+
+公共导航、任务草稿的存储、结论导入、任务准备、交接单和派单按钮都不在这一节。那些接线留给持有对应页面的分支。本节约好快照、核实结果，以及任务预览页可以嵌进去的面板。
+
+### 24.1 草稿快照
+
+输入是保存草稿时选定的事实，不是现在的搜索结果。每条至少包含：
+
+| 字段 | 含义 |
+| --- | --- |
+| `groupId` | 当时的分组 |
+| `factUuid` | 事实 UUID |
+| `fact` | 当时的原文 |
+| `validAt` / `invalidAt` | 当时记下的有效期。空、空白或无法解析的 `invalidAt` 不表示已失效 |
+| `episodeUuids` | 当时的来源 UUID，顺序保留 |
+| `historicalBackground` | 只有布尔值 `true` 表示当时主动选作历史背景 |
+
+`name` 是可选的关系名。多出来的字段（包括 `apiKey`、`token`）在解析时丢掉。分组和事实 UUID 若像密钥，拒绝这次请求。一次最多 24 条。同一分组里的事实 UUID 不能重复。
+
+### 24.2 核实
+
+`POST /api/task-citations/check`，请求 `{ "citations": [ …快照 ] }`。
+
+实时模式对每条调用 `get_entity_edge`，参数是这条快照的 `uuid` 和 `group_id`。样例模式走 `SampleMemory.readCitationFact`，不调用 MCP。返回的边若 UUID 对不上，或 `group_id` 不是原来的分组，这条引用是「当前无法核实」，不用另一条事实顶上。`expired_at` 不参与。
+
+来源正文尽量用现有的 `get_episodes`（该分组最近 30 条）补上。样例读内存里的全部片段。某一条来源不在可读窗口里时，保留 UUID，并说明这次没有读到正文。来源列表失败不把已经读到的事实改成无法核实。
+
+| 结果 | 条件 | 草稿 |
+| --- | --- | --- |
+| 仍有效 | 按分组和 UUID 读到了，`invalid_at` 为空或晚于现在。`valid_at` 晚于现在时，时间文案仍是「尚未生效」，引用本身仍有效 | 只有依据或来源和快照不同，才允许用户选择更新 |
+| 已失效 | 读到了，失效时间已到，而且保存时没有把它选成历史背景 | 展示草稿依据和当前依据。用户明确选择后，才把原文、有效期和来源换成当前事实 |
+| 主动选作历史背景 | `historicalBackground` 为真，并且这次读到了事实。事实现在已失效时，放在这一类，不放进「已失效」 | 主动选择的标记保持不变。依据有变化时，仍要用户点选才更新 |
+| 当前无法核实 | 超时、服务没有返回、按 UUID 没有读到，或读到的事实不属于原分组。当时选过历史背景的，若这次超时，也归这一类，并保留该标记 | 保留旧快照。即使用户把这条放进更新列表，也不改写 |
+
+展示每条的草稿依据和当前依据：原文、关系名、有效期、时间状态，以及来源 UUID 和能读到的正文。时间用 `Asia/Shanghai`，并标注「北京时间」。
+
+### 24.3 更新草稿
+
+核实本身不改草稿。`POST /api/task-citations/apply` 再读一次当前事实，然后只改用户这次点名的、并且读到了的引用。请求：
+
+```json
+{ "citations": [ …当前草稿快照 ], "update": [ { "groupId": "main", "factUuid": "…" } ] }
+```
+
+响应里的 `citations` 是可以写回任务草稿的新快照。`updated` 是实际改过的键。`kept` 是用户点了、但这次无法核实所以原样留下的键，原因是「暂时无法核实，保留旧快照。」没有出现在 `update` 里的引用保持原样。历史背景这个选择不会被核实结果改掉。
+
+任务预览页不要信任浏览器里缓存的「当前依据」去改草稿。用上面的 apply 接口，或在刚返回的核实结果上调用 `applyCitationUpdates`。写回哪一份草稿由预览页自己决定，本接口不落盘。
+
+### 24.4 任务预览页怎么接
+
+组件在 `apps/web/src/citation/`。不要改 `App.tsx` 的导航，也不要改 `styles.css`。
+
+```tsx
+import { CitationCheckPanel } from "./citation/CitationCheckPanel";
+
+<CitationCheckPanel
+  snapshots={draft.citations}
+  onDraftChange={(citations) => replaceDraftCitations(citations)}
+/>
+```
+
+`draft.citations` 的类型是 `TaskCitationSnapshot`（`TaskPreviewCitationHandoff`）。面板调用第 21.2 和 21.3 节的接口。`onDraftChange` 收到的数组才写回任务草稿。预览页自己的保存、派单和交接单按钮留在原来的分支里。
+
+领域函数 `checkCitations`、`judgeCitation`、`applyCitationUpdates` 不发起网络请求。服务端的读取在 `loadCitationReport`。
+
+### 24.5 样例里怎么看
+
+不要改动原有样例事实的相对顺序。这一簇只会被「派单引用探针」（`SAMPLE_CITATION_QUERY`）命中，常量是 `SAMPLE_CITATION_RANK` 和 `SAMPLE_CITATION_BURIED`。分组 `main`。Top K 是 4（`SAMPLE_CITATION_TOP_K`）。第五条不在这 4 条里，但 `get_entity_edge` / `readCitationFact` 按 UUID 仍能读到。超时 UUID `SAMPLE_CITATION_TIMEOUT` 不在事实列表里，读取时抛出超时，而不是当成没有这条事实。
+
+样例草稿由 `createCitationSampleDraft()` 生成，是保存当时的快照：
+
+| 引用 | 快照 | 当前样例事实 | 应出现在 |
+| --- | --- | --- | --- |
+| 乙 | 与当前事实一致 | 仍无 `invalid_at` | 仍有效 |
+| 丙 | 原文是「样例窗口当时还开着」，没有失效时间，来源是「当时还开着」 | 原文已是「样例窗口已经关闭」，失效时间是北京时间 2026-06-01 00:00，来源是「窗口已关闭」 | 已失效。勾选后才更新草稿 |
+| 丁 | `historicalBackground: true`，有效期在保存前已经结束 | 与快照一致 | 主动选作历史背景，不进入「已失效」 |
+| 超时 UUID | 保存时的原文还在 | 按 UUID 读取超时 | 当前无法核实，旧快照保留 |
+| 戊 | 与当前事实一致。带有 `expired_at`，该字段不参与 | 仍有效，但搜索 Top 4 不返回它 | 仍有效 |
+
+独立样例页不进左侧导航。开发时：
+
+```bash
+npx vite --config apps/web/vite.citation.config.ts
+```
+
+页面在 `http://127.0.0.1:5175/citation.html`，`/api` 代理到 `127.0.0.1:4177`。先在状态页把模式改成「样例」。构建后的静态文件里也有 `citation.html`。先点「按分组和 UUID 核实」，再点「搜索 Top 4」确认戊不在搜索结果里，然后只勾选丙并更新草稿。超时那一条的原文保持不变。不要为了看这个去连接 `127.0.0.1:8765`。
+
