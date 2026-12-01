@@ -152,6 +152,8 @@ export {
 export type { GraphFocus, GraphFocusKind } from "./focus.js";
 export {
   CHECK_SUBMISSION_LABEL,
+  RECEIPT_HISTORY_DEFAULT_LIMIT,
+  RECEIPT_HISTORY_MAX_LIMIT,
   RECEIPT_STATUS_LABEL,
   ReceiptBook,
   classifyWriteError,
@@ -160,6 +162,8 @@ export {
   matchReceiptEpisode,
   normalizeSource,
   presentReceipt,
+  queryReceiptHistory,
+  receiptInScope,
   receiptStatusLabel,
   stampSourceDescription,
   submissionMarker,
@@ -169,6 +173,8 @@ export type {
   EpisodeCandidate,
   OriginalFactSnapshot,
   PublicReceipt,
+  ReceiptHistoryPage,
+  ReceiptHistoryQuery,
   ReceiptStatus,
   RecordReceiptInput,
   WriteFailure,

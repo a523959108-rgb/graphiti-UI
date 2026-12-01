@@ -50,8 +50,75 @@ export async function loadReceipts(): Promise<PublicReceipt[]> {
   return Array.isArray(body.receipts) ? body.receipts.filter(isReceipt) : [];
 }
 
-export async function checkReceipt(submissionId: string): Promise<{ receipt: PublicReceipt; resubmitted: boolean }> {
-  const response = await fetch(`/api/receipts/${encodeURIComponent(submissionId)}/check`, {
+export const RECEIPT_HISTORY_PAGE_SIZE = 10;
+
+export interface ReceiptHistoryQuery {
+  groupId: string;
+  status?: string;
+  kind?: string;
+  query?: string;
+  limit?: number;
+  cursor?: string | null;
+}
+
+export interface ReceiptHistoryPage {
+  mode: "sample" | "live";
+  groupId: string;
+  receipts: PublicReceipt[];
+  total: number;
+  limit: number;
+  nextCursor: string | null;
+}
+
+/** 历史列表始终带上分组。搜索词只在这个分组里匹配名称或提交标识。 */
+export function receiptHistoryPath(input: ReceiptHistoryQuery): string {
+  const params = new URLSearchParams();
+  params.set("groupId", input.groupId);
+  if (input.status) params.set("status", input.status);
+  if (input.kind) params.set("kind", input.kind);
+  if (input.query) params.set("q", input.query);
+  if (input.limit) params.set("limit", String(input.limit));
+  if (input.cursor) params.set("cursor", input.cursor);
+  return `/api/receipts?${params.toString()}`;
+}
+
+export function receiptDetailPath(submissionId: string, groupId: string): string {
+  const params = new URLSearchParams();
+  params.set("groupId", groupId);
+  return `/api/receipts/${encodeURIComponent(submissionId)}?${params.toString()}`;
+}
+
+export function receiptCheckPath(submissionId: string, groupId?: string): string {
+  const base = `/api/receipts/${encodeURIComponent(submissionId)}/check`;
+  if (!groupId) return base;
+  const params = new URLSearchParams();
+  params.set("groupId", groupId);
+  return `${base}?${params.toString()}`;
+}
+
+export async function loadReceiptHistory(input: ReceiptHistoryQuery): Promise<ReceiptHistoryPage> {
+  const response = await fetch(receiptHistoryPath({ ...input, limit: input.limit ?? RECEIPT_HISTORY_PAGE_SIZE }), {
+    headers: { accept: "application/json" },
+  });
+  const body = await readObject(response);
+  if (!response.ok) throw new ApiError(text(body.error) || `请求失败（${response.status}）`);
+  return asHistory(body);
+}
+
+export async function loadReceiptDetail(submissionId: string, groupId: string): Promise<PublicReceipt> {
+  const response = await fetch(receiptDetailPath(submissionId, groupId), { headers: { accept: "application/json" } });
+  const body = await readObject(response);
+  if (!response.ok) throw new ApiError(text(body.error) || `请求失败（${response.status}）`);
+  const receipt = asReceipt(body.receipt);
+  if (!receipt) throw new ApiError("没有这条回执");
+  return receipt;
+}
+
+export async function checkReceipt(
+  submissionId: string,
+  groupId?: string,
+): Promise<{ receipt: PublicReceipt; resubmitted: boolean }> {
+  const response = await fetch(receiptCheckPath(submissionId, groupId), {
     method: "POST",
     headers: { accept: "application/json" },
   });
@@ -89,4 +156,17 @@ function isReceipt(value: unknown): value is PublicReceipt {
 
 function asReceipt(value: unknown): PublicReceipt | null {
   return isReceipt(value) ? value : null;
+}
+
+function asHistory(value: Record<string, unknown>): ReceiptHistoryPage {
+  if (value.mode !== "sample" && value.mode !== "live") throw new ApiError("回执历史响应不完整");
+  if (typeof value.groupId !== "string" || !Array.isArray(value.receipts)) throw new ApiError("回执历史响应不完整");
+  return {
+    mode: value.mode,
+    groupId: value.groupId,
+    receipts: value.receipts.filter(isReceipt),
+    total: typeof value.total === "number" ? value.total : value.receipts.length,
+    limit: typeof value.limit === "number" ? value.limit : value.receipts.length,
+    nextCursor: typeof value.nextCursor === "string" && value.nextCursor ? value.nextCursor : null,
+  };
 }
