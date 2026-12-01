@@ -1,21 +1,24 @@
 .workbench-steps {
   display: flex;
-  gap: 8px;
-  margin: 0 0 16px;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
 }
 
 .workbench-steps button {
-  border: 1px solid rgba(203, 190, 170, 0.8);
-  background: #fffaf3;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
   border-radius: 999px;
-  padding: 6px 12px;
+  min-height: var(--control-height);
+  padding: 6px var(--space-3);
   cursor: pointer;
 }
 
 .workbench-steps button.is-active {
-  background: #1e6b43;
-  color: #fbf7f1;
-  border-color: #1e6b43;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  border-color: var(--color-accent);
 }
 
 .workbench-steps button:disabled {

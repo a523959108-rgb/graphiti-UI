@@ -6,6 +6,7 @@ import { createConfiguredIntegrationProbe } from "./integrationProbe.js";
 import { CodyncCaller } from "./codyncClient.js";
 import { CodyncStore } from "./codyncStore.js";
 import { DispatchStore, loadSampleThreads, readTaskDraftFile, saveSampleThreads } from "./dispatchStore.js";
+import { HandoffStore } from "./handoffStore.js";
 import { MemoryReviewStore } from "./memoryReviewStore.js";
 import { TaskPrepStore } from "./taskPrepStore.js";
 import { ReceiptStore } from "./receiptStore.js";
@@ -57,6 +58,8 @@ export async function createRuntime(dataFile?: string | null) {
   const sampleThreads = dataDir ? path.join(dataDir, "codync-sample-threads.json") : null;
   const sampleBoard = await loadSampleThreads(sampleThreads);
   const codync = codyncCaller(settings, sampleBoard, () => saveSampleThreads(sampleThreads, sampleBoard));
+  const handoffs = new HandoffStore(file ? path.join(path.dirname(file), "agent-handoffs.json") : null, now);
+  await handoffs.load();
   const logs = new LogBuffer();
   const mcp = new McpClient(fetchTransport(fetch), () => settings.current.mcpUrl);
   const app = createApp({
@@ -81,6 +84,7 @@ export async function createRuntime(dataFile?: string | null) {
       graphiti: mcp,
       codync: new CodyncCaller(),
     }),
+    handoffs,
     now,
     readLogFile: readLogTail,
     staticRoot: existingDirectory(process.env.GRAPHITI_UI_STATIC),

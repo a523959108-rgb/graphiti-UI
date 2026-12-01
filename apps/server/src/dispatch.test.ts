@@ -138,7 +138,8 @@ describe("派单集成", () => {
     expect(listed.message).toContain("样例");
     expect(listed.draftSource).toBe("contract-sample");
     expect(listed.gaps.join("\n")).toContain("task-prep.json");
-    expect(listed.gaps.join("\n")).toContain("交接单");
+    expect(listed.gaps.join("\n")).toContain("集成诊断");
+    expect(listed.gaps.join("\n")).not.toContain("交接单");
     expect(listed.capabilities.bots.map((bot) => bot.botId)).toEqual(["bot-cursor", "bot-codex"]);
     expect(JSON.stringify(listed)).not.toContain("cdy_mcp_sample_must_drop");
     expect(JSON.stringify(listed)).not.toContain("sk-samplemustdrop");

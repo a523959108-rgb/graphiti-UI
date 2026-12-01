@@ -1120,7 +1120,9 @@ npx vite --config apps/web/vite.citation.config.ts
 
 刷新后地址是 `#workbench/<草稿 ID>`。派单记录在 `dispatch-runs.json`，所以还能回到同一条任务。
 
-交接单页面还没有并入。`GET /api/dispatch` 的 `gaps` 会写明：交接单应读取 handoffs 里的 `implementation` / `review`（`botId`、`taskId`）和草稿 `groupId`。本机集成诊断已经在左侧导航。诊断沿用原回执的 `submissionId` 调用现有核对，不要新开一次写入。
+交接单从项目工作台的当前派单打开。`POST /api/handoffs/runs/:runId` 只接收 run 编号。服务端读取这条 run 所属 handoff 里的实现和评审（`botId`、`taskId`）、任务目标、草稿冻结的 `groupId` 和已复核引用，写入已有的 `agent-handoffs.json`。刷新后地址是 `#workbench/<草稿 ID>/handoff/<run ID>`，会打开同一张单。再次打开不新建、也不覆盖已经保存的编辑。同名项目靠项目编号和分组隔开。确认记忆仍走 `submitMemory`，来源说明以 `submission:<uuid>` 开头，分组用草稿上的分组。无效 run 或缺少任务编号、引用时返回可读说明。
+
+派单回写的原回执可以继续在集成诊断核对。
 
 ## 27. Graphiti 与 Codync 本机集成诊断
 
@@ -1171,4 +1173,91 @@ npx vite --config apps/web/vite.diagnostic.config.ts
 ```
 
 独立预览在 `http://127.0.0.1:5175/diagnostic.html`，`/api` 代理到 `127.0.0.1:4177`。主界面打开「集成诊断」即可，不必单独起预览。先看「全部就绪」「Codync 离线」「可连但无目标 Bot 权限」，再看空任务列表和凭证失效是否彼此不同。复制摘要里不应出现令牌或 `/Users/`。样式沿用共享按钮、状态标签、反馈和响应式令牌。
+
+## 28. 多 Agent 交接单
+
+一张交接单把已经做完的任务交给下一位评审。它记下原始需求、验收标准、实现结论、提交 SHA 或 PR 链接，以及待评审问题。评审按问题逐条给出结论、代码依据和剩余问题。对照页两边都标出 Agent 和来源任务 ID。
+
+左侧导航不增加「交接单」，也不改 `App.tsx`。项目工作台当前任务可以打开这一次 run 的交接单。独立预览页仍是 `apps/web/handoff.html`（`apps/web/vite.handoff.config.ts`，只绑 `127.0.0.1:5175`）。不改 `styles.css`，也不改图谱页、查询页和写入页。页面用共享按钮、反馈、状态和令牌，样式在 `apps/web/src/handoff/handoff.css`。时间用 `Asia/Shanghai`，并标注「北京时间」。
+
+不新开写入通道，不打开数据库文件，不调用 `clear_graph`，不写 Cypher。确认记忆草稿复用现有 `POST /api/memory` / `submitMemory` / `add_memory`。从派单打开时，分组用草稿冻结的 `groupId`，不采用浏览器提交的分组，也不改用设置里的默认分组。提交标识仍由 `stampSourceDescription` 放在 `source_description` 开头（`submission:<uuid>`）。样例模式的回执写明没有发送到 Graphiti。本环境没有真实 Graphiti 进程，不能据此声称已经连上过 `127.0.0.1:8765`。
+
+### 28.1 从派单打开
+
+`GET /api/handoffs/runs/:runId` 查看，`POST /api/handoffs/runs/:runId` 建立或重新打开。请求体里的 Bot、任务编号、分组和项目编号都忽略。服务端用这条 run 找到 `dispatch-runs.json` 里的 handoff：实现和评审的 `botId`、`taskId`，草稿目标，冻结的 `groupId`，以及和该分组一致的已复核引用。别的分组的事实不写进来。
+
+交接单编号由派单 handoff 编号决定。从实现 run 或评审 run 再次打开，都是这一张，已保存的编辑保持原样。实现任务还没有编号、草稿没有分组，或没有对得上的已复核引用时，不建立交接单，并返回可读说明。没有这条 run 时返回「没有这条派单」。
+
+页面标出当前阶段，以及来自哪一个 Bot、哪一个任务。同名项目同时显示项目编号和分组。等待批准时仍显示原来的批准说明，本控制台不代为批准。
+
+### 28.2 交接单
+
+字段：
+
+| 字段 | 含义 |
+| --- | --- |
+| 实现方 Agent、来源任务 | 谁做完的。样例里是 Cursor 和 `cursor-task-beijing-time`；从派单打开时是实现 Bot 和它的 `taskId` |
+| 原始需求 | 这次要完成的事 |
+| 验收标准 | 怎样算做完 |
+| 实现结论 | 实现方认为已经做到的结果 |
+| 提交 | SHA 或 PR 链接。样例里的提交明确写着不是仓库里的提交。从派单打开时写明来自哪个实现任务和分组 |
+| 待评审问题 | 至少一条。评审必须逐条回答 |
+
+页面可以编辑这些字段并保存。复制评审提示按当前编辑内容生成。提示写明实现方和来源任务，并要求每一条都给出结论、代码依据和剩余问题。没有剩余问题时写「无」。像密钥的正文拒绝保存，也不放进提示。
+
+### 28.3 实现与评审对照
+
+对照的左边是实现，右边是评审。两边都显示 Agent 和来源任务。
+
+每条评审意见可以标成：
+
+| 标记 | 含义 |
+| --- | --- |
+| 采纳 | 这条意见可以转成记忆草稿 |
+| 需复查 | 先不要写成记忆 |
+| 暂缓 | 先不要写成记忆 |
+
+采纳之后可以编辑记忆草稿。草稿包含最终决策、理由、适用范围，以及实现任务和评审任务。确认前可以改这些文字。
+
+- 双方一致：不必先标采纳，就可以直接生成草稿。
+- 双方有分歧：先标采纳。草稿保留实现依据、评审依据和最终选择。最终选择默认为评审结论，可以改成别的句子。依据来自交接单上已经记下的双方文字，不由页面另编。
+- 评审失败：显示失败说明，不生成草稿。原始需求、验收标准、实现结论、提交和待评审问题都还在，可以继续编辑并再复制评审提示。
+
+确认调用现有写入。成功或超时都留下原来的回执。页面显示带 `submission:` 前缀的来源说明，并复用写入回执面板。实时模式没有连上时，确认按钮禁用，不会悄悄改存成样例。从派单打开的单子，写入分组是草稿冻结的分组。
+
+也可以记下另一轮评审：填评审方 Agent、来源任务，以及逐条结论；或者把状态记成评审失败。失败不会清掉实现结果。
+
+### 28.4 持久化
+
+交接单写在 `agent-handoffs.json`，和 `settings.json`、`receipts.json` 同一目录。`createRuntime` 用 `GRAPHITI_UI_DATA`，没有时用进程工作目录下的 `data/`。开发时服务从 `apps/server` 启动，所以文件是 `apps/server/data/agent-handoffs.json`（该目录已忽略）。
+
+文件形如 `{ "version": 1, "handoffs": [ ... ] }`。写入方式和回执一样：临时文件再改名，模式 `0o600`。解析时只留下声明过的字段，丢掉 `apiKey`、`token`、`password`、`startCommand` 以及其他未声明字段。从派单打开的单子额外留下声明过的来源：派单编号、项目编号、冻结分组和已复核引用。不放进浏览器 `localStorage`，也不提交到仓库。返回给页面的内容先走 `stripSensitive` / `redact`。正文若像密钥，拒绝保存。保存实现方编辑时，不改这份冻结来源。
+
+接口：
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| `GET` | `/api/handoffs` | 已保存的交接单，以及三份样例的目录 |
+| `GET` | `/api/handoffs/runs/:runId` | 查看这次 run 的交接单。还没有时不创建 |
+| `POST` | `/api/handoffs/runs/:runId` | 建立或重新打开。已有则原样返回 |
+| `GET` | `/api/handoffs/:id` | 一张交接单 |
+| `POST` | `/api/handoffs/samples` | 载入或恢复一份样例。再次载入会回到样例原文 |
+| `PUT` | `/api/handoffs/:id` | 保存实现方编辑的交接单。不改冻结的分组和任务身份 |
+| `PUT` | `/api/handoffs/:id/review` | 记下评审或评审失败 |
+| `PUT` | `/api/handoffs/:id/opinions/:questionId` | 标记采纳、需复查或暂缓 |
+| `POST` | `/api/handoffs/:id/memories` | 确认草稿。内部调用现有 `submitMemory`，不另开工具 |
+
+### 28.5 三份样例
+
+都是虚构内容，实现方是 Cursor。不要为了看它们去连接 `127.0.0.1:8765`。
+
+| 场景 | 编号 | 来源任务 | 预览页上 |
+| --- | --- | --- | --- |
+| 双方一致 | `sample-handoff-agree` | `cursor-task-beijing-time` | 评审助手 `review-task-beijing-time` 同意时间标注和主导航没改。可以直接生成草稿 |
+| 双方分歧 | `sample-handoff-diverge` | `cursor-task-receipt-reuse` | 实现方声称可以绕开本地回执，评审不同意。采纳后草稿同时留下双方依据和最终选择 |
+| 评审失败 | `sample-handoff-failed` | `cursor-task-review-keep` | 评审助手 `review-task-keep-failed` 没有跑完。页面显示失败，实现结论仍在，不能生成草稿 |
+
+先在预览页把模式改成样例，或让设置里的 `mode` 为 `sample`。载入「双方一致」，改一句实现结论并保存，复制评审提示，确认一条草稿。回执应写明没有发送到 Graphiti，来源说明以 `submission:` 开头。再载入「双方分歧」和「评审失败」，分别看到双方依据和失败说明。刷新页面后，已保存的交接单还在。
+
+样例派单的回归：两个同名项目、分组分别是 `task-north` 和 `task-south`。各自走完实现和评审后打开交接单。北窗的引用和写入分组只属于 `task-north`，南窗不会混进去。改过北窗的结论后再打开，结论还在，交接单仍是一张。
 

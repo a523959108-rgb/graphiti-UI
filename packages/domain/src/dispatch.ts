@@ -23,8 +23,9 @@ export const DISPATCH_APPROVAL_NOTE = "请到 Codync 里处理这次审批。本
 
 export const DISPATCH_GAP_TASK_PREP =
   "还没有读到 task-prep.json 里的草稿。先在项目里保存一份任务草稿，派单会用那一份，而不是样例契约。";
+/** 交接单已从项目工作台按 run 打开，不再放进 GET /api/dispatch 的缺口。 */
 export const DISPATCH_GAP_HANDOFF =
-  "多 Agent 交接单页面尚未纳入这条集成。实现和评审两个任务的引用记在 dispatch-runs.json 的 handoffs 里，交接单落地后按 botId、taskId 和 groupId 读取，不另写一份任务编号。";
+  "多 Agent 交接单已从当前派单打开。服务端读取 handoffs 里的 implementation / review（botId、taskId）和草稿冻结的 groupId，不另写一份任务编号。";
 export const DISPATCH_GAP_DIAGNOSTICS =
   "本机集成诊断在左侧导航「集成诊断」。写入超时后用原回执的 submissionId 打开它，核对走现有回执接口，不会重新提交。";
 

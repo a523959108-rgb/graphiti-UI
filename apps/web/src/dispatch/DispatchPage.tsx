@@ -3,6 +3,7 @@ import type { DispatchHandoff, DispatchRunView, TaskDraftSnapshot, WorkerCapabil
 import { DISPATCH_APPROVAL_NOTE } from "@graphiti-ui/domain";
 import { api } from "../api";
 import { formatBeijing } from "../format";
+import { Button } from "../ui";
 import "./dispatch.css";
 
 interface DispatchBoard {
@@ -44,9 +45,13 @@ const RUN_KEY = "graphiti-workbench-run";
 export function DispatchPage({
   preferredDraftId = null,
   onOpenTask,
+  onActiveRun,
+  onOpenHandoff,
 }: {
   preferredDraftId?: string | null;
   onOpenTask?: (botId: string, taskId: string, groupId: string) => void;
+  onActiveRun?: (runId: string) => void;
+  onOpenHandoff?: (runId: string) => void;
 } = {}) {
   const [board, setBoard] = useState<DispatchBoard | null>(null);
   const [draftId, setDraftId] = useState("");
@@ -116,6 +121,7 @@ export function DispatchPage({
       });
       setActiveRunId(result.run.id);
       setHandoffId(result.handoff?.id ?? null);
+      onActiveRun?.(result.run.id);
       rememberRun(draft.id, result.run.id, result.handoff?.id ?? null);
       setNotice(result.run.replayed ? "沿用了同一次派单，没有新建任务。" : "任务已创建。");
       await load();
@@ -320,6 +326,11 @@ export function DispatchPage({
                 <button className="btn" type="button" disabled={busy || !run.taskId} onClick={() => void wait(run.id)}>
                   刷新跟踪
                 </button>
+                {onOpenHandoff ? (
+                  <Button variant="secondary" disabled={busy} onClick={() => onOpenHandoff(run.id)}>
+                    打开交接单
+                  </Button>
+                ) : null}
               </div>
             </>
           ) : (
@@ -438,6 +449,7 @@ export function DispatchPage({
   function focusRun(item: DispatchRunView) {
     setActiveRunId(item.id);
     setHandoffId(item.handoffId);
+    onActiveRun?.(item.id);
     rememberRun(item.draftId, item.id, item.handoffId);
   }
 }

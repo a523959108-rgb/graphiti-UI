@@ -484,6 +484,43 @@ export {
   unwiredIntegrationSnapshot,
 } from "./integrationSample.js";
 export type { IntegrationSampleId, IntegrationSampleOptions } from "./integrationSample.js";
+  HANDOFF_DISPOSITION_LABEL,
+  HANDOFF_RULE,
+  HANDOFF_SAMPLE_IDS,
+  HANDOFF_SAMPLE_NOTE,
+  HandoffBook,
+  buildHandoffComparison,
+  buildHandoffMemoryDraft,
+  buildHandoffReviewPrompt,
+  createHandoffSample,
+  handoffCanDraft,
+  handoffRunContext,
+  isHandoffScenario,
+  listHandoffSamples,
+  parseHandoffs,
+  presentHandoff,
+  runHandoffBlocker,
+  sheetIdForDispatch,
+} from "./handoff.js";
+export type {
+  HandoffCitation,
+  HandoffComparison,
+  HandoffComparisonRow,
+  HandoffDisposition,
+  HandoffMemoryDraft,
+  HandoffOpinion,
+  HandoffOrigin,
+  HandoffPromptInput,
+  HandoffQuestion,
+  HandoffReview,
+  HandoffRunContext,
+  HandoffRunView,
+  HandoffSampleMeta,
+  HandoffScenario,
+  HandoffSheet,
+  HandoffWrite,
+  RunHandoffSource,
+} from "./handoff.js";
 export { DEFAULT_SETTINGS } from "./types.js";
 export type {
   ConsoleMode,
