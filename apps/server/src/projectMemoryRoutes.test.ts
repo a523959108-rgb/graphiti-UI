@@ -13,6 +13,7 @@ import {
   PROJECT_MEMORY_OTHER_TEXT,
   PROJECT_MEMORY_TOOLS,
   SampleMemory,
+  sampleCapabilitiesPayload,
   type MemoryFact,
 } from "@graphiti-ui/domain";
 import { createApp, type AppDeps } from "./app.js";
@@ -46,6 +47,7 @@ function deps(partial: Partial<AppDeps> = {}): AppDeps {
     sample: partial.sample ?? new SampleMemory(NOW),
     taskPrep: partial.taskPrep,
     projectMemoryProbe: partial.projectMemoryProbe,
+    readWorkerCapabilities: partial.readWorkerCapabilities,
     now: () => NOW,
     readLogFile: async () => "",
   };
@@ -298,5 +300,195 @@ describe("项目记忆连接器设置", () => {
     expect(betaBody.outcome).toBe("success");
     expect(betaBody.facts.map((item) => item.uuid)).toEqual([PROJECT_MEMORY_OTHER_FACT]);
     expect(JSON.stringify(betaBody)).not.toContain(PROJECT_MEMORY_BOUND_TEXT);
+  });
+});
+
+describe("项目工作台可见记忆", () => {
+  it("同名项目只试读自己的分组，授权未知或无权限时不查询", async () => {
+    const settings = new SettingsStore(null);
+    await settings.save({ mode: "sample" });
+    const taskPrep = new TaskPrepStore(null, () => NOW);
+    const north = taskPrep.book.createProject({
+      name: PROJECT_MEMORY_NAME,
+      groupId: PROJECT_MEMORY_BOUND_GROUP,
+      codyncBot: "北 Bot",
+      botId: "bot-north",
+      workdir: "/tmp/north-secret",
+    });
+    const south = taskPrep.book.createProject({
+      name: PROJECT_MEMORY_NAME,
+      groupId: PROJECT_MEMORY_OTHER_GROUP,
+      codyncBot: "南 Bot",
+      botId: "bot-south",
+      workdir: "/tmp/south-secret",
+    });
+    const calls: string[] = [];
+    const allowed = {
+      ...sampleCapabilitiesPayload(),
+      bots: [
+        { botId: "bot-north", name: "北 Bot", level: "read", folder: "/tmp/north" },
+        { botId: "bot-south", name: "南 Bot", level: "read", folder: "/tmp/south" },
+      ],
+    };
+    const app = createApp(
+      deps({
+        settings,
+        taskPrep,
+        readWorkerCapabilities: async () => allowed,
+        projectMemoryProbe: {
+          resolveEntry: () => ({ entryPoint: ENTRY, entryReady: true }),
+          callTool: async (name) => {
+            calls.push(name);
+            throw new McpCallError("样例模式不应调用 MCP");
+          },
+        },
+      }),
+    );
+
+    const northResult = await post(app, "/api/project-memory/visibility", { projectId: north.id, botId: "bot-north" });
+    expect(northResult.status).toBe(200);
+    const northBody = (await northResult.json()) as {
+      scope: { groupId: string; projectName: string; botId: string };
+      auth: { label: string };
+      connection: { verified: boolean; label: string };
+      reader: { label: string; botReadable: boolean } | null;
+      facts: Array<{ uuid: string; fact: string; groupId: string }>;
+      preview: string;
+    };
+    expect(northBody.scope.projectName).toBe(PROJECT_MEMORY_NAME);
+    expect(northBody.scope.groupId).toBe(PROJECT_MEMORY_BOUND_GROUP);
+    expect(northBody.auth.label).toBe("当前配置允许试读");
+    expect(northBody.connection).toMatchObject({ verified: false, label: "尚未做真实连接验证" });
+    expect(northBody.reader).toMatchObject({ label: "控制台样例记忆", botReadable: false });
+    expect(northBody.facts.map((fact) => fact.uuid)).toEqual([PROJECT_MEMORY_BOUND_FACT, PROJECT_MEMORY_EXPIRED_FACT]);
+    expect(northBody.facts.every((fact) => fact.groupId === PROJECT_MEMORY_BOUND_GROUP)).toBe(true);
+    expect(JSON.stringify(northBody)).toContain(PROJECT_MEMORY_BOUND_TEXT);
+    expect(JSON.stringify(northBody)).not.toContain(PROJECT_MEMORY_OTHER_TEXT);
+    expect(JSON.stringify(northBody)).not.toContain("/tmp/north-secret");
+    expect(calls).toEqual([]);
+
+    const southResult = await post(app, "/api/project-memory/visibility", { projectId: south.id, botId: "bot-south" });
+    const southBody = (await southResult.json()) as { facts: Array<{ uuid: string; fact: string }> };
+    expect(southBody.facts.map((fact) => fact.uuid)).toEqual([PROJECT_MEMORY_OTHER_FACT]);
+    expect(JSON.stringify(southBody)).toContain(PROJECT_MEMORY_OTHER_TEXT);
+    expect(JSON.stringify(southBody)).not.toContain(PROJECT_MEMORY_BOUND_TEXT);
+    expect(calls).toEqual([]);
+
+    const overridden = await post(app, "/api/project-memory/visibility", {
+      projectId: north.id,
+      botId: "bot-north",
+      groupId: PROJECT_MEMORY_OTHER_GROUP,
+    });
+    expect(overridden.status).toBe(400);
+    expect(calls).toEqual([]);
+
+    let unknownCalls = 0;
+    const unknownApp = createApp(
+      deps({
+        settings,
+        taskPrep,
+        readWorkerCapabilities: async () => {
+          throw new Error("worker_capabilities 没有返回");
+        },
+        projectMemoryProbe: {
+          callTool: async () => {
+            unknownCalls += 1;
+            return { facts: [] };
+          },
+        },
+      }),
+    );
+    const unknown = await post(unknownApp, "/api/project-memory/visibility", { projectId: north.id, botId: "bot-north" });
+    const unknownBody = (await unknown.json()) as {
+      auth: { state: string; label: string; detail: string };
+      facts: unknown[];
+      preview: string;
+      connection: { label: string };
+      reader: null;
+    };
+    expect(unknown.status).toBe(200);
+    expect(unknownBody.auth).toMatchObject({ state: "unknown", label: "授权未知" });
+    expect(unknownBody.auth.detail).toContain("不是无权限");
+    expect(unknownBody.preview).toBe("skipped");
+    expect(unknownBody.facts).toEqual([]);
+    expect(unknownBody.reader).toBeNull();
+    expect(unknownBody.connection.label).toBe("尚未做真实连接验证");
+    expect(unknownCalls).toBe(0);
+
+    const deniedApp = createApp(
+      deps({
+        settings,
+        taskPrep,
+        readWorkerCapabilities: async () => ({
+          ...sampleCapabilitiesPayload(),
+          bots: [{ botId: "bot-north", name: "北 Bot", level: "deny", folder: "/tmp/north" }],
+        }),
+        projectMemoryProbe: {
+          callTool: async () => {
+            unknownCalls += 1;
+            return { facts: [] };
+          },
+        },
+      }),
+    );
+    const denied = await post(deniedApp, "/api/project-memory/visibility", { projectId: north.id, botId: "bot-north" });
+    const deniedBody = (await denied.json()) as { auth: { label: string }; facts: unknown[]; preview: string };
+    expect(deniedBody.auth.label).toBe("无权限");
+    expect(deniedBody.preview).toBe("skipped");
+    expect(deniedBody.facts).toEqual([]);
+    expect(unknownCalls).toBe(0);
+    expect(JSON.stringify(deniedBody)).not.toContain(PROJECT_MEMORY_BOUND_TEXT);
+  });
+
+  it("实时试读失败时保留授权，并标明控制台身份", async () => {
+    const settings = new SettingsStore(null);
+    await settings.save({ mode: "live" });
+    const taskPrep = new TaskPrepStore(null, () => NOW);
+    const project = taskPrep.book.createProject({
+      name: PROJECT_MEMORY_NAME,
+      groupId: PROJECT_MEMORY_BOUND_GROUP,
+      codyncBot: "北 Bot",
+      botId: "bot-north",
+      workdir: "/tmp/live-secret",
+    });
+    const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+    const app = createApp(
+      deps({
+        settings,
+        taskPrep,
+        readWorkerCapabilities: async () => ({
+          ...sampleCapabilitiesPayload(),
+          bots: [{ botId: "bot-north", name: "北 Bot", level: "allow", folder: "/tmp/north" }],
+        }),
+        projectMemoryProbe: {
+          callTool: async (name, args) => {
+            calls.push({ name, args });
+            throw new McpCallError("The operation was aborted due to timeout");
+          },
+        },
+      }),
+    );
+    const result = await post(app, "/api/project-memory/visibility", { projectId: project.id, botId: "bot-north" });
+    const body = (await result.json()) as {
+      auth: { label: string };
+      preview: string;
+      previewDetail: string;
+      facts: unknown[];
+      empty: boolean;
+      reader: { label: string; botReadable: boolean };
+      connection: { verified: boolean; label: string };
+    };
+    expect(result.status).toBe(200);
+    expect(body.auth.label).toBe("当前配置允许试读");
+    expect(body.preview).toBe("failed");
+    expect(body.facts).toEqual([]);
+    expect(body.empty).toBe(false);
+    expect(body.previewDetail).toContain("不是空结果");
+    expect(body.reader).toMatchObject({ label: "控制台已保存的 Graphiti 连接", botReadable: false });
+    expect(body.connection).toMatchObject({ verified: false, label: "尚未做真实连接验证" });
+    expect(calls.map((call) => call.name)).toEqual(["search_memory_facts"]);
+    expect(calls[0]?.args.group_ids).toBe(PROJECT_MEMORY_BOUND_GROUP);
+    expect(JSON.stringify(body)).not.toContain("/tmp/live-secret");
+    expect(body.reader.botReadable).toBe(false);
   });
 });

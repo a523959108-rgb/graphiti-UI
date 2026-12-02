@@ -4,11 +4,14 @@ import {
   buildProjectMemoryConnectorConfig,
   formatProjectMemoryConnectorConfig,
   parseProjectMemorySetupRequest,
+  parseAgentMemoryRequest,
   projectMemoryPasteSteps,
   resolveProjectMemoryBinding,
   stripSensitive,
+  type AgentMemoryProject,
   type ProjectMemoryProjectRef,
 } from "@graphiti-ui/domain";
+import { previewAgentMemory, readAgentCapabilities } from "./agentMemoryPreview.js";
 import type { Hono } from "hono";
 import { fetchTransport, McpClient } from "./mcpClient.js";
 import type { LogBuffer } from "./logBuffer.js";
@@ -27,6 +30,8 @@ export interface ProjectMemoryRouteDeps {
   /** 测试注入。生产环境不传，入口和实时调用都由服务器自己决定。 */
   resolveEntry?: () => ProjectMemoryEntry;
   callTool?: ToolCaller;
+  /** 这一次的 worker_capabilities。没有接线或读失败时，可见记忆标成授权未知，不试读。 */
+  readCapabilities?: () => Promise<unknown>;
 }
 
 /**
@@ -103,13 +108,40 @@ export function mountProjectMemoryRoutes(app: Hono, deps: ProjectMemoryRouteDeps
       }),
     );
   });
+
+  app.post("/api/project-memory/visibility", async (c) => {
+    const request = await readJson(c);
+    parseAgentMemoryRequest(request);
+    const capabilities = await readAgentCapabilities(deps.readCapabilities);
+    const preview = await previewAgentMemory({
+      request,
+      projects: agentProjects(deps),
+      capabilities,
+      mode: deps.settings.current.mode,
+      now: deps.now,
+      callTool: callToolFor(deps, deps.settings.current.mode),
+    });
+    const ok = preview.preview !== "failed";
+    deps.logs.push("项目记忆", ok, `${preview.auth.label}，分组 ${preview.scope.groupId}，${preview.facts.length} 条`);
+    return c.json(stripSensitive(preview));
+  });
 }
 
 function projectsOf(deps: ProjectMemoryRouteDeps): ProjectMemoryProjectRef[] {
+  return agentProjects(deps).map((project) => ({
+    id: project.id,
+    name: project.name,
+    groupId: project.groupId,
+  }));
+}
+
+function agentProjects(deps: ProjectMemoryRouteDeps): AgentMemoryProject[] {
   return deps.taskPrep.book.listProjects().map((project) => ({
     id: project.id,
     name: project.name,
     groupId: project.groupId,
+    botId: project.botId,
+    botName: project.botName,
   }));
 }
 
