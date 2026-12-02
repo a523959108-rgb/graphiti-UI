@@ -41,6 +41,7 @@
         "dmg"
       ]
     },
-    "npmRebuild": false
+    "npmRebuild": false,
+    "afterPack": "managed/sign-test-build.cjs"
   }
 }
