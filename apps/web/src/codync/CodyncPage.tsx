@@ -28,7 +28,7 @@ import {
 import "./codync.css";
 
 /**
- * 已完成任务的结论导入。左侧导航「任务」由集成者挂上。
+ * 已完成任务的结论导入。左侧导航「导入结论」由集成者挂上。
  * 列表只来自接口。503 或未连接时不编造任务。
  */
 export function CodyncPage({
@@ -414,13 +414,13 @@ export function CodyncPage({
   return (
     <section className="page codync-page">
       <div className="page-head">
-        <h2>任务</h2>
+        <h2>导入结论</h2>
         <p>选择一条已完成的任务核对后写入，或一次选最多 {CODYNC_BATCH_LIMIT} 条，确认同一个分组后按顺序导入。</p>
       </div>
       {phase === "loading" ? <Feedback tone="loading" title="正在读取已完成的任务" /> : null}
       {phase === "disconnected" ? (
         <Feedback tone="error" title="Codync 未连接">
-          启动本机 Codync 后，重新打开任务页。
+          启动本机 Codync 后，重新打开导入结论。
         </Feedback>
       ) : null}
       {mode === "sample" && phase === "ready" ? (
