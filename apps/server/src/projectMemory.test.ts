@@ -182,6 +182,18 @@ describe("实时返回仍按绑定分组核实", () => {
 });
 
 describe("MCP 只读工具", () => {
+  it("接受 Codex 的换行格式，在分段输入后以相同格式回复", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    startProjectMemoryMcp(input, output, sampleService().service);
+    const response = new Promise<string>((resolve) => output.once("data", (chunk: Buffer) => resolve(chunk.toString())));
+    input.write('{"jsonrpc":"2.0","id":1,');
+    input.end('"method":"initialize","params":{}}\n');
+    const line = await response;
+    expect(line.endsWith("\n")).toBe(true);
+    expect(JSON.parse(line)).toMatchObject({ id: 1, result: { serverInfo: { name: "graphiti-project-memory" } } });
+  });
+
   it("列出三个工具，并把分组覆盖、超时和空结果区分开", async () => {
     const { service } = sampleService();
     const session = openSession(service);
