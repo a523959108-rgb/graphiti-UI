@@ -79,6 +79,26 @@
   align-items: center;
 }
 
+.agent-memory {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.agent-memory .hint,
+.agent-memory .ui-row-title,
+.agent-memory .ui-mono {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-memory-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
 @media (max-width: 720px) {
   .workbench-steps button {
     min-height: 44px;
