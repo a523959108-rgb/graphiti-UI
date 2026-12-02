@@ -3,6 +3,7 @@ import {
   CODYNC_BOT_REVOKED_MESSAGE,
   type CodyncTaskSummary,
 } from "@graphiti-ui/domain";
+import { BatchAcceptance } from "./BatchAcceptance";
 import { formatBeijing } from "../format";
 import { Button, Feedback, StatusLabel, type StatusTone } from "../ui";
 import type { CodyncBatchRow } from "./codyncClient";
@@ -141,6 +142,9 @@ export function CodyncBatchPanel({
           <StatusLabel tone={banner.tone}>{banner.label}</StatusLabel>
           <p>{summary}</p>
         </div>
+      ) : null}
+      {rows?.length && rows.every(row => (row.receipt?.groupId ?? row.import?.groupId ?? groupId) === groupId) ? (
+        <BatchAcceptance key={JSON.stringify([groupId, rows])} group={groupId} rows={rows} openReceipt={onOpenReceipt} />
       ) : null}
       {rows?.map((row) => (
         <BatchRowResult
