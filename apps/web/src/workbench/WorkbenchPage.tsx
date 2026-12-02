@@ -128,10 +128,10 @@ export function WorkbenchPage({
   return (
     <div className="workbench">
       <header className="page-head">
-        <h2>项目</h2>
+        <h2>项目工作台</h2>
         <p>准备带来源的任务草稿，复核引用后交给 Codync。</p>
       </header>
-      <div className="workbench-steps" role="tablist" aria-label="项目任务步骤">
+      <div className="workbench-steps" role="tablist" aria-label="项目工作台步骤">
         <button type="button" className={step === "prep" ? "is-active" : ""} onClick={() => chooseStep("prep")}>
           1. 准备草稿
         </button>

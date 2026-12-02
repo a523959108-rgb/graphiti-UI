@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AS_OF_LABEL,
   asOfCutoff,
@@ -24,6 +24,7 @@ import {
   type AsOfSelection,
 } from "../p2";
 import { evidenceEpisodes, planSavedReplay, projectFacts, syncSelection } from "../p2/viewState";
+import { beginQuerySearch, nextQueryBinding, queryResponseCurrent } from "./querySession";
 import { CorrectionForm, CorrectionLaunchButton } from "../receipts";
 import type { ReviewHandoff } from "../review/handoff";
 import type { TimelineEntityRef, TimelineHandoff } from "../timeline/handoff";
@@ -50,11 +51,16 @@ type TraceResult = { fact: MemoryFact } & (
 
 export function QueryPage({
   settings,
+  active = true,
+  focusRequest = null,
   onOpenGraph,
   onOpenReview,
   onOpenTimeline,
 }: {
   settings: Settings | null;
+  /** 离开查询页时仍挂着，结果只留在这次会话的内存里。 */
+  active?: boolean;
+  focusRequest?: { nonce: number; target: "heading" | "query" | "selection" } | null;
   onOpenGraph: (intent: Omit<GraphIntent, "nonce">) => void;
   onOpenReview: (handoff: ReviewHandoff) => void;
   onOpenTimeline: (handoff: TimelineHandoff) => void;
@@ -82,6 +88,38 @@ export function QueryPage({
   const [detailOpen, setDetailOpen] = useState(false);
   const [traceResult, setTraceResult] = useState<TraceResult | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [bound, setBound] = useState({ key: "", generation: 0 });
+  const sectionRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const keywordRef = useRef<HTMLInputElement>(null);
+  const mode = settings?.mode ?? null;
+  const effectiveGroup = groupId.trim() || settings?.groupId || "main";
+  const binding = nextQueryBinding(bound, { mode, groupId: effectiveGroup });
+  if (binding.key !== bound.key || binding.generation !== bound.generation) {
+    setBound({ key: binding.key, generation: binding.generation });
+    if (binding.voidResults) {
+      setFacts(null);
+      setNodes(null);
+      setEpisodes(null);
+      setLastMeta({ facts: null, nodes: null, episodes: null });
+      setSelectedKey(null);
+      setDetailOpen(false);
+      setError(null);
+      setTraceResult(null);
+      setBusy(false);
+      setCopied(null);
+      setCorrectingId(null);
+      setMarkingId(null);
+    }
+  }
+  const scopeRef = useRef({ mode, groupId: effectiveGroup, generation: binding.generation });
+  scopeRef.current = { mode, groupId: effectiveGroup, generation: binding.generation };
+  const shownFacts = binding.voidResults ? null : facts;
+  const shownNodes = binding.voidResults ? null : nodes;
+  const shownEpisodes = binding.voidResults ? null : episodes;
+  const shownMeta = binding.voidResults ? { facts: null, nodes: null, episodes: null } : lastMeta;
+  const shownBusy = binding.voidResults ? false : busy;
+  const shownError = binding.voidResults ? null : error;
 
   useEffect(() => {
     const next = settings?.groupId;
@@ -90,6 +128,26 @@ export function QueryPage({
   }, [settings?.groupId]);
 
   useEffect(() => {
+    if (!active || !focusRequest) return;
+    const frame = window.requestAnimationFrame(() => {
+      if (focusRequest.target === "query" && keywordRef.current) {
+        keywordRef.current.focus();
+        return;
+      }
+      if (focusRequest.target === "selection") {
+        const selected = sectionRef.current?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]');
+        if (selected) {
+          selected.focus();
+          return;
+        }
+      }
+      headingRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [active, focusRequest]);
+
+  useEffect(() => {
+    if (!active) return;
     function onKey(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       if (showTools !== "none") {
@@ -100,22 +158,32 @@ export function QueryPage({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showTools]);
+  }, [active, showTools]);
 
   async function runSearch(params: { tab: QueryTab; query: string; groupId: string; limit: number }) {
-    setError(null);
     const trimmedGroup = params.groupId.trim() || settings?.groupId || "main";
+    if (!settings?.mode) {
+      setError("正在读取连接模式，请稍后再搜索");
+      return;
+    }
     if (params.tab !== "episodes" && !params.query.trim()) {
       setError("查询词不能是空的");
       return;
     }
+    const started = beginQuerySearch(scopeRef.current.generation, { mode: settings.mode, groupId: trimmedGroup });
+    scopeRef.current = { mode: settings.mode, groupId: trimmedGroup, generation: started.stamp.generation };
+    setBound(started.binding);
+    setGroupId(trimmedGroup);
+    setError(null);
     setBusy(true);
+    const stamp = started.stamp;
     try {
       if (params.tab === "facts") {
         const body = await api<{ facts: MemoryFact[] }>("/api/query/facts", {
           method: "POST",
           body: JSON.stringify({ query: params.query, groupId: trimmedGroup, limit: params.limit }),
         });
+        if (!queryResponseCurrent(stamp, scopeRef.current)) return;
         setFacts(body.facts);
         setLastMeta((prev) => ({
           ...prev,
@@ -126,6 +194,7 @@ export function QueryPage({
           method: "POST",
           body: JSON.stringify({ query: params.query, groupId: trimmedGroup, limit: params.limit }),
         });
+        if (!queryResponseCurrent(stamp, scopeRef.current)) return;
         setNodes(body.nodes);
         setLastMeta((prev) => ({
           ...prev,
@@ -136,6 +205,7 @@ export function QueryPage({
           method: "POST",
           body: JSON.stringify({ groupId: trimmedGroup, limit: params.limit }),
         });
+        if (!queryResponseCurrent(stamp, scopeRef.current)) return;
         setEpisodes(body.episodes);
         setLastMeta((prev) => ({
           ...prev,
@@ -143,13 +213,14 @@ export function QueryPage({
         }));
       }
     } catch (caught) {
+      if (!queryResponseCurrent(stamp, scopeRef.current)) return;
       if (params.tab === "facts") setFacts(null);
       else if (params.tab === "nodes") setNodes(null);
       else setEpisodes(null);
       setLastMeta((prev) => ({ ...prev, [params.tab]: null }));
       setError(caught instanceof Error ? caught.message : "查询失败");
     } finally {
-      setBusy(false);
+      if (queryResponseCurrent(stamp, scopeRef.current)) setBusy(false);
     }
   }
 
@@ -259,13 +330,13 @@ export function QueryPage({
     }
   }
 
-  const activeMeta = lastMeta[tab];
-  const factMeta = lastMeta.facts;
+  const activeMeta = shownMeta[tab];
+  const factMeta = shownMeta.facts;
   const visibleFacts = useMemo(() => {
-    if (!facts) return null;
-    if (!factMeta) return facts;
+    if (!shownFacts) return null;
+    if (!factMeta) return shownFacts;
     return projectFacts(
-      facts,
+      shownFacts,
       {
         query: factMeta.query,
         groupId: factMeta.groupId,
@@ -274,10 +345,10 @@ export function QueryPage({
       },
       filterFactsAsOf,
     );
-  }, [asOf, factMeta, facts]);
+  }, [asOf, factMeta, shownFacts]);
 
   const activeItems: Array<MemoryFact | MemoryNode | MemoryEpisode> =
-    tab === "facts" ? (visibleFacts ?? []) : tab === "nodes" ? (nodes ?? []) : (episodes ?? []);
+    tab === "facts" ? (visibleFacts ?? []) : tab === "nodes" ? (shownNodes ?? []) : (shownEpisodes ?? []);
   const selectedId = syncSelection(
     selectedKey,
     activeItems.map((item) => item.uuid),
@@ -323,7 +394,7 @@ export function QueryPage({
 
   const currentTrace = traceResult?.fact === selectedFact ? traceResult : null;
 
-  const count = error ? null : activeItems.length;
+  const count = shownError ? null : activeItems.length;
   const cutoffDate = useMemo(() => {
     if (!asOf.asOfDate) return null;
     try {
@@ -335,23 +406,23 @@ export function QueryPage({
   const now = new Date();
   const counts: Record<QueryTab, number | null> = {
     facts: visibleFacts ? visibleFacts.length : null,
-    nodes: nodes ? nodes.length : null,
-    episodes: episodes ? episodes.length : null,
+    nodes: shownNodes ? shownNodes.length : null,
+    episodes: shownEpisodes ? shownEpisodes.length : null,
   };
 
-  const selectedNode = tab === "nodes" ? ((nodes ?? []).find((item) => item.uuid === selectedId) ?? null) : null;
-  const selectedEpisode = tab === "episodes" ? ((episodes ?? []).find((item) => item.uuid === selectedId) ?? null) : null;
+  const selectedNode = tab === "nodes" ? ((shownNodes ?? []).find((item) => item.uuid === selectedId) ?? null) : null;
+  const selectedEpisode = tab === "episodes" ? ((shownEpisodes ?? []).find((item) => item.uuid === selectedId) ?? null) : null;
   const factEpisodes = selectedFact
     ? mergeEpisodes(
         currentTrace?.state === "ready" ? currentTrace.data.episodes : [],
-        evidenceEpisodes(episodes ?? [], selectedFact.episodes),
+        evidenceEpisodes(shownEpisodes ?? [], selectedFact.episodes),
       )
     : [];
 
   return (
-    <section className="page">
+    <section className="page" ref={sectionRef} hidden={active ? undefined : true}>
       <div className="page-head">
-        <h2>查询</h2>
+        <h2 tabIndex={-1} ref={headingRef}>查询</h2>
         <p>搜索事实或节点，也可按分组读取近期片段。选中结果后查看证据。</p>
       </div>
 
@@ -419,6 +490,7 @@ export function QueryPage({
           <label className="query-field query-field-grow">
             <span>查询词</span>
             <input
+              ref={keywordRef}
               aria-label="查询词"
               value={query}
               placeholder={tab === "facts" ? "输入关键字搜索事实" : "输入关键字搜索节点"}
@@ -442,13 +514,13 @@ export function QueryPage({
           />
         </label>
         <div className="query-submit">
-          <Button type="submit" loading={busy}>
-            {busy ? "搜索中…" : tab === "episodes" ? "读取片段" : "搜索"}
+          <Button type="submit" loading={shownBusy}>
+            {shownBusy ? "搜索中…" : tab === "episodes" ? "读取片段" : "搜索"}
           </Button>
         </div>
       </form>
 
-      {showTools === "asof" ? <AsOfDateControl value={asOf} onChange={setAsOf} facts={facts ?? undefined} /> : null}
+      {showTools === "asof" ? <AsOfDateControl value={asOf} onChange={setAsOf} facts={shownFacts ?? undefined} /> : null}
       {showTools === "saved" ? (
         <SavedQueryList
           draft={{
@@ -464,31 +536,31 @@ export function QueryPage({
       {showTools === "evidence" ? (
         <CopyEvidenceButton
           facts={visibleFacts ?? undefined}
-          episodes={evidenceEpisodes(episodes ?? [], (visibleFacts ?? []).flatMap((fact) => fact.episodes))}
+          episodes={evidenceEpisodes(shownEpisodes ?? [], (visibleFacts ?? []).flatMap((fact) => fact.episodes))}
           asOfDate={asOf.asOfDate}
           query={factMeta?.query ?? ""}
           groupId={factMeta?.groupId ?? ""}
         />
       ) : null}
 
-      {error ? (
+      {shownError ? (
         <Feedback tone="error" title="请求失败">
-          {error}
+          {shownError}
         </Feedback>
       ) : null}
 
-      {!error && busy && activeItems.length === 0 ? (
+      {!shownError && shownBusy && activeItems.length === 0 ? (
         <Feedback tone="loading" title={tab === "episodes" ? "正在读取片段" : "正在搜索"} />
       ) : null}
-      {!error && !busy && !activeMeta ? (
+      {!shownError && !shownBusy && !activeMeta ? (
         <Feedback tone="empty" title="还没有查询">
           输入查询词后搜索。近期片段可以直接按分组读取。
         </Feedback>
       ) : null}
-      {!error && activeMeta && count === 0 ? (
+      {!shownError && activeMeta && count === 0 ? (
         <Feedback tone="empty" title="没有结果">
-          {tab === "facts" && facts && facts.length > 0
-            ? `这次已加载 ${facts.length} 条，没有留在当前截至日期和时间状态中。换日期或勾选状态不会重新请求 MCP。`
+          {tab === "facts" && shownFacts && shownFacts.length > 0
+            ? `这次已加载 ${shownFacts.length} 条，没有留在当前截至日期和时间状态中。换日期或勾选状态不会重新请求 MCP。`
             : "换一个查询词、分组或截至日期后再搜。"}
         </Feedback>
       ) : null}
@@ -498,8 +570,8 @@ export function QueryPage({
           <span>
             在分组 <strong className="mono-inline">{activeMeta.groupId}</strong> 中找到 <strong>{count}</strong> 条
             {tab === "facts" ? "事实" : tab === "nodes" ? "节点" : "片段"}
-            {tab === "facts" && asOf.asOfDate && facts && visibleFacts
-              ? `。截至 ${asOf.asOfDate}（北京时间该日结束）只筛选这次已加载的 ${facts.length} 条，当前显示 ${visibleFacts.length} 条，不会再请求 MCP。`
+            {tab === "facts" && asOf.asOfDate && shownFacts && visibleFacts
+              ? `。截至 ${asOf.asOfDate}（北京时间该日结束）只筛选这次已加载的 ${shownFacts.length} 条，当前显示 ${visibleFacts.length} 条，不会再请求 MCP。`
               : "。"}
           </span>
           {tab !== "episodes" && activeMeta.query ? (
@@ -520,11 +592,11 @@ export function QueryPage({
               在图谱中查看这次搜索
             </Button>
           ) : null}
-          {tab === "facts" && facts && facts.length > 0 ? (
+          {tab === "facts" && shownFacts && shownFacts.length > 0 ? (
             <Button
               variant="secondary"
               title="把这次事实查询结果交给待核对，不再发一次查询"
-              onClick={() => onOpenReview({ origin: "query", facts: facts.map((fact) => reviewFactFromMemory(fact)) })}
+              onClick={() => onOpenReview({ origin: "query", facts: shownFacts.map((fact) => reviewFactFromMemory(fact)) })}
             >
               待核对这些事实
             </Button>
