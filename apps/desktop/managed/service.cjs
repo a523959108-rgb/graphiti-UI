@@ -5,7 +5,7 @@ const {promisify} = require('node:util');
 const {setTimeout: delay} = require('node:timers/promises');
 const exec = promisify(execFile);
 
-const ports = { console: 4187, engine: 8775, models: 11445 };
+const ports = { console: 4187, existing: 4188, engine: 8775, models: 11445 };
 const url = (name) => 'http://127.0.0.1:' + ports[name];
 const models = [
   ['qwen2.5:7b', '845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e'],
@@ -21,6 +21,36 @@ function createManager(app, notify) {
   const resources = app.isPackaged ? process.resourcesPath : path.join(__dirname, '../dist');
   const data = path.join(root, 'console');
   let work;
+  let activeMode;
+  let download;
+
+  function checkAppLocation() {
+    if (app.isPackaged && (/^\/Volumes\//.test(process.execPath) || process.execPath.includes('/AppTranslocation/')))
+      throw Error('请先将应用拖到「应用程序」，推出磁盘映像，再打开安装。');
+  }
+
+  async function startConsole(part, directory, endpoint, defaults) {
+    await fs.mkdir(directory, {recursive:true, mode:0o700});
+    try {
+      await fs.writeFile(path.join(directory,'settings.json'), JSON.stringify({
+        mode:'live', groupId:'main', mcpUrl:endpoint, ...defaults
+      }), {flag:'wx',mode:0o600});
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+    notify('正在启动控制台服务');
+    await ensureAgent(part,[process.execPath,path.join(resources,'service.mjs')], {
+      ELECTRON_RUN_AS_NODE:'1', GRAPHITI_UI_STATIC:app.isPackaged ? path.join(resources,'web') : path.join(__dirname,'../../web/dist'),
+      GRAPHITI_UI_DATA:directory, GRAPHITI_UI_PORT:String(ports[part])
+    }, '/api/health', health => health.ok && health.service === 'graphiti-ui');
+    return url(part);
+  }
+
+  async function attachExisting() {
+    checkAppLocation();
+    await fs.mkdir(root,{recursive:true,mode:0o700});
+    return startConsole('existing',path.join(app.getPath('userData'),'data'),'http://127.0.0.1:8765/mcp',{});
+  }
   async function pid(part) {
     try {
       const {stdout} = await exec('/bin/launchctl', ['print', domain + '/' + label(part)]);
@@ -65,8 +95,7 @@ function createManager(app, notify) {
     throw Error(part + ' 启动未完成。请查看服务日志。');
   }
   async function install() {
-    if (app.isPackaged && (/^\/Volumes\//.test(process.execPath) || process.execPath.includes('/AppTranslocation/')))
-      throw Error('请先将应用拖到「应用程序」，推出磁盘映像，再打开安装。');
+    checkAppLocation();
     await fs.mkdir(root,{recursive:true,mode:0o700});
     notify('正在准备独立运行时');
     try {await fs.access(path.join(runtime,'python/bin/python3'));}
@@ -78,23 +107,43 @@ function createManager(app, notify) {
     notify('启动本地模型服务');
     await ensureAgent('models',[path.join(runtime,'ollama/ollama'),'serve'],
       {OLLAMA_HOST:'127.0.0.1:'+ports.models,OLLAMA_MODELS:path.join(root,'models'),OLLAMA_NO_CLOUD:'1',OLLAMA_CONTEXT_LENGTH:'8192'},'/api/tags',j=>Array.isArray(j.models));
-    for (const [name,digest] of models) {
-      const installed = async () => (await (await fetch(url('models')+'/api/tags')).json()).models.some(m=>m.name===name && m.digest===digest);
+    for (const [name, digest] of models) {
+      const installed = async () => {
+        const response = await fetch(url('models') + '/api/tags', {signal:AbortSignal.timeout(5000)});
+        return (await response.json()).models.some(model => model.name === name && model.digest === digest);
+      };
       if (await installed()) continue;
-      notify('下载并验证 '+ name);
-      const r = await fetch(url('models')+'/api/pull',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:name,stream:true})});
-      if (!r.ok) throw Error('模型下载失败：HTTP '+r.status);
-      let buffer='';
-      for await (const chunk of r.body) {
-        buffer+=Buffer.from(chunk).toString('utf8');
-        const lines=buffer.split('\n'); buffer=lines.pop();
-        for(const line of lines.filter(Boolean)) {
-          const update=JSON.parse(line);
-          if (update.error) throw Error(update.error);
-          notify(name+' · '+update.status+(update.total?' '+Math.floor(100*update.completed/update.total)+'%':''));
+      const space = await fs.statfs(root);
+      const minimum = name === models[0][0] ? 5_800_000_000 : 750_000_000;
+      if (space.bavail * space.bsize < minimum) throw Error('模型下载空间不足，请释放磁盘空间后重试。');
+      notify('下载并验证 ' + name);
+      download = new AbortController();
+      try {
+        const response = await fetch(url('models') + '/api/pull', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({model:name,stream:true}), signal:download.signal
+        });
+        if (!response.ok) throw Error('模型下载失败，HTTP ' + response.status);
+        let buffer = '';
+        const decoder = new TextDecoder();
+        for await (const chunk of response.body) {
+          buffer += decoder.decode(chunk, {stream:true});
+          const lines = buffer.split('\n');
+          buffer = lines.pop();
+          for (const line of lines.filter(Boolean)) {
+            const update = JSON.parse(line);
+            if (update.error) throw Error(update.error);
+            const percent = update.total ? ' ' + Math.floor(100 * (update.completed || 0) / update.total) + '%' : '';
+            notify(name + ' · ' + update.status + percent);
+          }
         }
+      } catch (error) {
+        if (download.signal.aborted) throw Error('模型下载已暂停，可点「安装并启动」继续。');
+        throw error;
+      } finally {
+        download = undefined;
       }
-      if (!await installed()) throw Error('模型标识未通过版本核对：'+name);
+      if (!await installed()) throw Error('模型标识未通过版本核对：' + name);
     }
     const providers={openai:{api_key:'ollama-local',api_url:url('models')+'/v1'}};
     const config=path.join(root,'engine.json');
@@ -105,16 +154,16 @@ function createManager(app, notify) {
     notify('正在启动 Graphiti 引擎');
     await ensureAgent('engine',[path.join(runtime,'python/bin/python3'),path.join(runtime,'graphiti/mcp_server/main.py'),'--config',config],
       {PYTHONPATH:path.join(runtime,'site'),PYTHONNOUSERSITE:'1',PYTHONUNBUFFERED:'1',SEMAPHORE_LIMIT:'2',GRAPHITI_TELEMETRY_ENABLED:'false'}, '/health',j=>j.service==='graphiti-mcp');
-    await fs.mkdir(data,{recursive:true});
-    try {await fs.writeFile(path.join(data,'settings.json'),JSON.stringify({mode:'live',groupId:'main',mcpUrl:url('engine')+'/mcp'}),{flag:'wx',mode:0o600});}
-    catch(e){if(e.code!=='EEXIST')throw e;}
-    notify('正在启动控制台服务');
-    await ensureAgent('console',[process.execPath,path.join(resources,'service.mjs')],
-      {ELECTRON_RUN_AS_NODE:'1',GRAPHITI_UI_STATIC:path.join(resources,'web'),GRAPHITI_UI_DATA:data,GRAPHITI_UI_PORT:String(ports.console)},'/api/health',j=>j.service==='graphiti-ui');
-    return url('console');
+    return startConsole('console', data, url('engine')+'/mcp', {
+      modelLabel: models[0][0], embedderLabel: models[1][0], embeddingDimensions:'1024'
+    });
   }
-  return {root, url:url('console'), start(){
-    if (!work) work=install().finally(()=>{work=null;});
+  return {root, get downloading() { return Boolean(download); }, pause() { download?.abort(); }, start(mode) {
+    if (work && activeMode !== mode) throw Error('另一项服务操作正在执行。');
+    if (!work) {
+      activeMode = mode;
+      work = (mode === 'existing' ? attachExisting() : install()).finally(() => { work = null; });
+    }
     return work;
   }};
 }
