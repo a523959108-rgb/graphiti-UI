@@ -1,87 +1,35 @@
-const { app, BrowserWindow } = require("electron");
-const { spawn } = require("node:child_process");
-const fs = require("node:fs");
-const http = require("node:http");
-const path = require("node:path");
-
+const {app,BrowserWindow,ipcMain,shell} = require('electron');
+const path=require('node:path');
+const {pathToFileURL}=require('node:url');
+const {createManager}=require('./managed/service.cjs');
 const host = "127.0.0.1";
-const port = process.env.GRAPHITI_UI_PORT || "4177";
-
-function firstExisting(candidates) {
-  return candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[0];
+const setupPage=pathToFileURL(path.join(__dirname,'setup.html')).href;
+let window,manager,progress='准备安装',ready=false;
+function show() {
+  if(window && !window.isDestroyed()){window.show();return;}
+  window=new BrowserWindow({width:920,height:760,title:'Graphiti 服务中心',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});
+  window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  window.webContents.on('will-navigate',(event,url)=>{if(url!==setupPage)event.preventDefault();});
+  window.loadFile(path.join(__dirname,'setup.html'));
 }
-
-function serverEntry() {
-  return firstExisting([
-    path.join(process.resourcesPath, "server", "index.js"),
-    path.join(__dirname, "../server/dist/index.js"),
-  ]);
+if(!app.requestSingleInstanceLock())app.quit();
+else {
+ app.on('second-instance',show);
+ app.whenReady().then(()=>{
+   manager=createManager(app,text=>{progress=text;});
+   ipcMain.handle('setup',async(event,action)=>{
+     if(event.senderFrame?.url!==setupPage || event.sender!==window.webContents) throw Error('无权管理服务');
+     if(action==='status')return {progress,ready};
+     if(action==='start'){ready=false;try{await manager.start();ready=true;progress='本地记忆服务已就绪';return true;}catch(e){progress=e.message;throw e;}}
+     if(action==='logs'){await shell.openPath(manager.root);return;}
+     if(!ready)throw Error('请先启动并检查服务');
+     const endpoint=new URL(manager.url);
+     if(endpoint.hostname!==host)throw Error('服务地址无效');
+     if(action==='browser')return shell.openExternal(endpoint.href);
+     if(action==='desktop'){const w=new BrowserWindow({width:1280,height:840,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});await w.loadURL(endpoint.href);return;}
+     throw Error('未知操作');
+   });
+   show();
+ });
+ app.on('window-all-closed',()=>app.quit());
 }
-
-function staticDir() {
-  return firstExisting([
-    path.join(process.resourcesPath, "web"),
-    path.join(__dirname, "../web/dist"),
-  ]);
-}
-
-let child = null;
-
-function startServer() {
-  const entry = serverEntry();
-  child = spawn(process.execPath, [entry], {
-    env: {
-      ...process.env,
-      ELECTRON_RUN_AS_NODE: "1",
-      GRAPHITI_UI_HOST: host,
-      GRAPHITI_UI_PORT: String(port),
-      GRAPHITI_UI_STATIC: staticDir(),
-      GRAPHITI_UI_DATA: path.join(app.getPath("userData"), "data"),
-    },
-    stdio: "inherit",
-  });
-}
-
-function waitForApi() {
-  const url = `http://${host}:${port}/api/health`;
-  const started = Date.now();
-  return new Promise((resolve, reject) => {
-    const tick = () => {
-      const request = http.get(url, (response) => {
-        response.resume();
-        if (response.statusCode === 200) resolve();
-        else retry();
-      });
-      request.on("error", retry);
-    };
-    const retry = () => {
-      if (Date.now() - started > 15000) reject(new Error("本控制台没有在 127.0.0.1 上启动"));
-      else setTimeout(tick, 200);
-    };
-    tick();
-  });
-}
-
-app.whenReady().then(async () => {
-  startServer();
-  await waitForApi();
-  const window = new BrowserWindow({
-    width: 1280,
-    height: 840,
-    title: "Graphiti 共享记忆",
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
-  });
-  await window.loadURL(`http://${host}:${port}/`);
-});
-
-app.on("before-quit", () => {
-  if (child && !child.killed) child.kill("SIGTERM");
-});
-
-app.on("window-all-closed", () => {
-  app.quit();
-});

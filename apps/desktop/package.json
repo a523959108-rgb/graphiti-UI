@@ -10,7 +10,8 @@
   },
   "devDependencies": {
     "electron": "^33.4.11",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^25.1.8",
+    "esbuild": "0.28.2"
   },
   "build": {
     "appId": "local.graphiti.console",
@@ -19,12 +20,15 @@
       "output": "../../release"
     },
     "files": [
-      "main.cjs"
+      "main.cjs",
+      "preload.cjs",
+      "setup.*",
+      "managed/service.cjs"
     ],
     "extraResources": [
       {
-        "from": "../server/dist",
-        "to": "server"
+        "from": "dist",
+        "to": "."
       },
       {
         "from": "../web/dist",
@@ -36,6 +40,7 @@
       "target": [
         "dmg"
       ]
-    }
+    },
+    "npmRebuild": false
   }
 }

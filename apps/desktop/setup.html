@@ -1,0 +1,11 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+<link rel="stylesheet" href="setup.css"><title>Graphiti 服务中心</title>
+<main><header>Graphiti 共享记忆</header><h1>本机服务中心</h1>
+<p>在此 Mac 创建独立记忆库，使用本地模型写入和检索。关闭窗口后服务仍然运行。</p>
+<section><h2>新建或启动记忆库</h2><p>首次安装会准备 Graphiti、Relate 数据库，并从 Ollama 下载 Qwen2.5 7B 和 Qwen3 Embedding 0.6B，模型约 5.4 GB。后续启动复用已安装的组件。</p>
+<button id="start">安装并启动</button> <button id="logs">打开服务目录与日志</button>
+<p id="status" role="status"></p></section>
+<section><h2>写入第一条记忆</h2><p>进入工作台，选择「写入」保存一条记忆。抽取完成后，在「查询」输入自己的问题，打开来源核对原文。</p>
+<button id="desktop" disabled>打开桌面工作台</button> <button id="browser" disabled>用浏览器打开</button></section>
+</main><script src="setup.js"></script></html>

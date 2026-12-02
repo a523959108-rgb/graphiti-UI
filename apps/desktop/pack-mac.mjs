@@ -1,17 +1,23 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import path from "node:path";
+import { build } from "esbuild";
 
-if (process.platform !== "darwin") {
-  console.error(
-    `Mac DMG 只能在 macOS 上构建，因为封装磁盘映像需要 hdiutil。当前系统是 ${process.platform}。本脚本不会生成 DMG，也不会留下占位文件。请在 Mac 上按 docs/PACKAGING.md 操作。`,
-  );
+if (process.platform !== "darwin" || process.arch !== "arm64") {
+  console.error("首写候选包需要在 Apple Silicon macOS 上构建。");
   process.exit(1);
 }
-
+const require = createRequire(import.meta.url);
 const desktop = path.dirname(fileURLToPath(import.meta.url));
-const result = spawnSync("npx", ["electron-builder", "--mac", "dmg"], {
-  cwd: desktop,
-  stdio: "inherit",
-});
-process.exit(result.status ?? 1);
+function run(command,args,cwd) {
+  const result = spawnSync(command,args,{cwd,stdio:"inherit"});
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+run("npm",["run","build"],path.resolve(desktop,"../.."));
+run("/bin/bash",["managed/build-runtime.sh"],desktop);
+await build({entryPoints:[path.join(desktop,"../server/dist/index.js")],outfile:path.join(desktop,"dist/service.mjs"),
+  bundle:true,platform:"node",format:"esm",target:"node20",
+  banner:{js:'import {createRequire} from "node:module";const require=createRequire(import.meta.url);'}});
+run(process.execPath,[require.resolve("electron-builder/cli.js"),"--mac","dmg","--arm64","--publish","never",
+  "--config.electronVersion="+require("electron/package.json").version],desktop);

@@ -1,0 +1,112 @@
+diff --git a/mcp_server/src/graphiti_mcp_server.py b/mcp_server/src/graphiti_mcp_server.py
+index 3382b08..38de921 100644
+--- a/mcp_server/src/graphiti_mcp_server.py
++++ b/mcp_server/src/graphiti_mcp_server.py
+@@ -309,6 +360,21 @@ class GraphitiService:
+                         cross_encoder=cross_encoder_client,
+                         max_coroutines=self.semaphore_limit,
+                     )
++                elif self.config.database.provider.lower() == 'relate':
++                    from graphiti_core.driver.relate_driver import RelateDriver
++
++                    relate_driver = RelateDriver(
++                        db_config['path'],
++                        namespace=db_config.get('namespace', 'neo4j'),
++                    )
++
++                    self.client = Graphiti(
++                        graph_driver=relate_driver,
++                        llm_client=llm_client,
++                        embedder=embedder_client,
++                        cross_encoder=cross_encoder_client,
++                        max_coroutines=self.semaphore_limit,
++                    )
+                 else:
+                     raise ValueError(
+                         f'Unsupported database provider: {self.config.database.provider}'
+@@ -1161,12 +1227,17 @@ async def get_status() -> StatusResponse:
+     try:
+         client = await graphiti_service.get_client()
+
+-        # Test database connection with a simple query
+-        async with client.driver.session() as session:
+-            result = await session.run('MATCH (n) RETURN count(n) as count')
+-            # Consume the result to verify query execution
+-            if result:
+-                _ = [record async for record in result]
++        # Test database connection. RelateDriver.session().run() returns a
++        # (records, header, _) tuple rather than a Neo4j async result, so prefer
++        # health_check() when the driver provides it.
++        driver = client.driver
++        if hasattr(driver, 'health_check'):
++            await driver.health_check()
++        else:
++            async with driver.session() as session:
++                result = await session.run('MATCH (n) RETURN count(n) as count')
++                if result is not None and hasattr(result, '__aiter__'):
++                    _ = [record async for record in result]
+
+         # Use the provider from the service's config, not the global
+         provider_name = graphiti_service.config.database.provider
+@@ -1236,7 +1307,7 @@ async def initialize_server() -> ServerConfig:
+     )
+     parser.add_argument(
+         '--database-provider',
+-        choices=['neo4j', 'falkordb'],
++        choices=['neo4j', 'falkordb', 'relate'],
+         help='Database provider to use',
+     )
+
+diff --git a/mcp_server/src/config/schema.py b/mcp_server/src/config/schema.py
+index 8c21ad4..4c4a249 100644
+--- a/mcp_server/src/config/schema.py
++++ b/mcp_server/src/config/schema.py
+@@ -200,11 +200,19 @@ class FalkorDBProviderConfig(BaseModel):
+     database: str = 'default_db'
+
+
++class RelateProviderConfig(BaseModel):
++    """Embedded Relate graph database configuration (no separate server)."""
++
++    path: str = ':memory:'
++    namespace: str = 'neo4j'
++
++
+ class DatabaseProvidersConfig(BaseModel):
+     """Database providers configuration."""
+
+     neo4j: Neo4jProviderConfig | None = None
+     falkordb: FalkorDBProviderConfig | None = None
++    relate: RelateProviderConfig | None = None
+
+
+ class DatabaseConfig(BaseModel):
+diff --git a/mcp_server/src/services/factories.py b/mcp_server/src/services/factories.py
+index 30a6e25..255ff9f 100644
+--- a/mcp_server/src/services/factories.py
++++ b/mcp_server/src/services/factories.py
+@@ -596,5 +593,24 @@ class DatabaseDriverFactory:
+                     'database': database,
+                 }
+
++            case 'relate':
++                if config.providers.relate:
++                    relate_config = config.providers.relate
++                else:
++                    from config.schema import RelateProviderConfig
++
++                    relate_config = RelateProviderConfig()
++
++                import os
++
++                path = os.environ.get('RELATE_PATH', relate_config.path)
++                namespace = os.environ.get('RELATE_NAMESPACE', relate_config.namespace)
++
++                return {
++                    'driver': 'relate',
++                    'path': path,
++                    'namespace': namespace,
++                }
++
+             case _:
+                 raise ValueError(f'Unsupported Database provider: {provider}')
