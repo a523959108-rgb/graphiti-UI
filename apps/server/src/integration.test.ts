@@ -447,6 +447,7 @@ describe("诊断接入与回执核对", () => {
     const app = readFileSync(path.resolve(import.meta.dirname, "../../web/src/App.tsx"), "utf8");
     const write = readFileSync(path.resolve(import.meta.dirname, "../../web/src/pages/WritePage.tsx"), "utf8");
     const codync = readFileSync(path.resolve(import.meta.dirname, "../../web/src/codync/CodyncPage.tsx"), "utf8");
+    const receipt = readFileSync(path.resolve(import.meta.dirname, "../../web/src/codync/CodyncReceiptPanel.tsx"), "utf8");
     expect(page).toContain("checkReceipt");
     expect(page).not.toContain("submitMemory");
     expect(page).not.toContain('"/api/memory"');
@@ -455,7 +456,9 @@ describe("诊断接入与回执核对", () => {
     expect(app).toContain("IntegrationDiagnosticPage");
     expect(app).toContain("INTEGRATION_DIAGNOSTIC_HANDOFF");
     expect(write).toContain("到集成诊断核对");
-    expect(codync).toContain("到集成诊断核对");
+    expect(codync).toContain("CodyncReceiptPanel");
+    expect(codync).toContain("onOpenDiagnostic");
+    expect(receipt).toContain("到集成诊断核对");
   });
 });
 

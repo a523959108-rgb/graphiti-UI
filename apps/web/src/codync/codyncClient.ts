@@ -6,6 +6,9 @@ import {
   type CodyncMemoryDraft,
   type CodyncTaskDetail,
   type CodyncTaskSummary,
+  type CodyncLinkedFact,
+  type CodyncReceiptLink,
+  type CodyncReceiptLinkState,
   type PublicReceipt,
   type ReceiptStatus,
 } from "@graphiti-ui/domain";
@@ -243,15 +246,107 @@ export function failedBatchRow(item: CodyncBatchItemInput, message: string, perm
   };
 }
 
-/** 核对用已有的 POST /api/receipts/:submissionId/check，不会再次写入。 */
-export async function checkCodyncSubmission(submissionId: string): Promise<PublicReceipt> {
-  const { response, body } = await request(`/api/receipts/${encodeURIComponent(submissionId)}/check`, {
-    method: "POST",
-  });
+/** 核对用已有的 POST /api/receipts/:submissionId/check，并带上这一次的分组。不会再次写入。 */
+export async function checkCodyncSubmission(submissionId: string, groupId: string): Promise<PublicReceipt> {
+  const params = new URLSearchParams();
+  params.set("groupId", groupId.trim());
+  const { response, body } = await request(
+    `/api/receipts/${encodeURIComponent(submissionId)}/check?${params.toString()}`,
+    { method: "POST" },
+  );
   if (!response.ok) throw new ApiError(text(body.error) || `请求失败（${response.status}）`);
   const receipt = asReceipt(body.receipt);
-  if (!receipt) throw new ApiError("没有这条回执");
+  if (!receipt || receipt.groupId !== groupId.trim()) throw new ApiError("回执不在这一分组");
   return receipt;
+}
+
+export function codyncReceiptLinkPath(botId: string, taskId: string, groupId: string): string {
+  const params = new URLSearchParams();
+  params.set("groupId", groupId.trim());
+  return `/api/codync/tasks/${encodeURIComponent(botId)}/${encodeURIComponent(taskId)}/receipt?${params.toString()}`;
+}
+
+export function codyncTaskByReceiptPath(submissionId: string, groupId: string): string {
+  const params = new URLSearchParams();
+  params.set("groupId", groupId.trim());
+  return `/api/codync/receipts/${encodeURIComponent(submissionId)}/task?${params.toString()}`;
+}
+
+const LINK_STATES = new Set<CodyncReceiptLinkState>([
+  "linked",
+  "received",
+  "pending-index",
+  "unconfirmed",
+  "unlinked",
+  "legacy",
+  "unreadable",
+  "absent",
+]);
+
+/**
+ * 只收下与这次任务、分组一致的回执。事实还要带同一片段标识。
+ * 对不上就当这次没有读到，避免把另一条任务或另一个分组画出来。
+ */
+export function parseCodyncReceiptLink(
+  value: unknown,
+  requested: { botId: string; taskId: string; groupId: string },
+): CodyncReceiptLink | null {
+  const row = asRecord(value);
+  const groupId = requested.groupId.trim();
+  if (text(row.botId) !== requested.botId || text(row.taskId) !== requested.taskId || text(row.groupId) !== groupId) {
+    return null;
+  }
+  const state = row.state;
+  if (!isLinkState(state)) return null;
+  const episodeUuid = text(row.episodeUuid) || null;
+  const facts: CodyncLinkedFact[] = [];
+  if (episodeUuid && Array.isArray(row.facts)) {
+    for (const item of row.facts) {
+      const fact = asLinkedFact(item);
+      if (fact && fact.groupId === groupId && fact.episodeUuid === episodeUuid) facts.push(fact);
+    }
+  }
+  const receiptStatus = row.receiptStatus;
+  return {
+    botId: requested.botId,
+    taskId: requested.taskId,
+    groupId,
+    submissionId: text(row.submissionId),
+    receiptStatus: isReceiptStatus(receiptStatus) ? receiptStatus : null,
+    statusLabel: text(row.statusLabel),
+    mode: row.mode === "sample" || row.mode === "live" ? row.mode : null,
+    state,
+    note: text(row.note),
+    checkAvailable: row.checkAvailable === true,
+    episodeUuid,
+    episodeName: text(row.episodeName) || null,
+    facts,
+  };
+}
+
+export async function fetchCodyncReceiptLink(input: {
+  botId: string;
+  taskId: string;
+  groupId: string;
+}): Promise<CodyncReceiptLink> {
+  const { response, body } = await request(codyncReceiptLinkPath(input.botId, input.taskId, input.groupId));
+  if (!response.ok) throw new ApiError(text(body.error) || `请求失败（${response.status}）`);
+  const link = parseCodyncReceiptLink(body, input);
+  if (!link) throw new ApiError("回执不在这一任务的这一分组");
+  return link;
+}
+
+export async function fetchCodyncTaskByReceipt(
+  submissionId: string,
+  groupId: string,
+): Promise<CodyncImportRecord | null> {
+  const { response, body } = await request(codyncTaskByReceiptPath(submissionId, groupId));
+  if (!response.ok) throw new ApiError(text(body.error) || `请求失败（${response.status}）`);
+  const task = asImport(body.task);
+  if (!task || task.submissionId.toLowerCase() !== submissionId.trim().toLowerCase() || task.groupId !== groupId.trim()) {
+    return null;
+  }
+  return task;
 }
 
 async function request(path: string, init?: RequestInit): Promise<{ response: Response; body: Record<string, unknown> }> {
@@ -371,6 +466,19 @@ function asReceipt(value: unknown): PublicReceipt | null {
 
 function isReceiptStatus(value: unknown): value is ReceiptStatus {
   return value === "queued" || value === "matched" || value === "unconfirmed";
+}
+
+function isLinkState(value: unknown): value is CodyncReceiptLinkState {
+  return typeof value === "string" && LINK_STATES.has(value as CodyncReceiptLinkState);
+}
+
+function asLinkedFact(value: unknown): CodyncLinkedFact | null {
+  const row = asRecord(value);
+  const uuid = text(row.uuid);
+  const episodeUuid = text(row.episodeUuid);
+  const groupId = text(row.groupId);
+  if (!uuid || !episodeUuid || !groupId) return null;
+  return { uuid, name: text(row.name), fact: text(row.fact), groupId, episodeUuid };
 }
 
 function modeOf(value: unknown): "live" | "sample" {

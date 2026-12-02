@@ -10,11 +10,13 @@ export function WritePage({
   liveConnected,
   onOpenGraph,
   onOpenDiagnostic,
+  onOpenTask,
 }: {
   settings: Settings | null;
   liveConnected: boolean;
   onOpenGraph: (intent: Omit<GraphIntent, "nonce">) => void;
   onOpenDiagnostic?: (submissionId: string) => void;
+  onOpenTask?: (botId: string, taskId: string, groupId: string) => void;
 }) {
   const sample = settings?.mode === "sample";
   const disconnected = !sample && !liveConnected;
@@ -205,7 +207,7 @@ export function WritePage({
         </div>
       ) : null}
       {error ? <div className="banner banner-danger">{error}</div> : null}
-      <ReceiptHistory settings={settings} refreshKey={receiptKey} onOpenGraph={onOpenGraph} />
+      <ReceiptHistory settings={settings} refreshKey={receiptKey} onOpenGraph={onOpenGraph} onOpenTask={onOpenTask} />
     </section>
   );
 }

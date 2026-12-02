@@ -34,6 +34,7 @@ export function CodyncBatchPanel({
   onClose,
   onRetry,
   onCheck,
+  onOpenReceipt,
   onOpenDiagnostic,
 }: {
   tasks: CodyncTaskSummary[];
@@ -54,6 +55,7 @@ export function CodyncBatchPanel({
   onClose: () => void;
   onRetry: (row: CodyncBatchRow) => void;
   onCheck: (row: CodyncBatchRow) => void;
+  onOpenReceipt?: (row: CodyncBatchRow) => void;
   onOpenDiagnostic?: (submissionId: string) => void;
 }) {
   const blocked = tasks.some((task) => drafts[taskKey(task)]?.error);
@@ -147,6 +149,7 @@ export function CodyncBatchPanel({
           busy={rowBusyKey === `${row.botId}/${row.taskId}`}
           onRetry={() => onRetry(row)}
           onCheck={() => onCheck(row)}
+          onOpenReceipt={onOpenReceipt ? () => onOpenReceipt(row) : undefined}
           onOpenDiagnostic={onOpenDiagnostic}
         />
       ))}
@@ -159,12 +162,14 @@ function BatchRowResult({
   busy,
   onRetry,
   onCheck,
+  onOpenReceipt,
   onOpenDiagnostic,
 }: {
   row: CodyncBatchRow;
   busy: boolean;
   onRetry: () => void;
   onCheck: () => void;
+  onOpenReceipt?: () => void;
   onOpenDiagnostic?: (submissionId: string) => void;
 }) {
   const submissionId = row.receipt?.submissionId || row.import?.submissionId || "";
@@ -184,6 +189,11 @@ function BatchRowResult({
       {row.permissionRevoked ? <p>{CODYNC_BOT_REVOKED_MESSAGE}</p> : null}
       {row.outcome === "unconfirmed" ? <p>还不能确定是否入队。核对只读，不会重新提交。</p> : null}
       <div className="button-row">
+        {submissionId && onOpenReceipt ? (
+          <Button variant="secondary" disabled={busy} onClick={onOpenReceipt}>
+            查看这一分组的回执
+          </Button>
+        ) : null}
         {row.reconcile && submissionId ? (
           <Button variant="secondary" disabled={busy} onClick={onCheck}>
             {busy ? "正在核对" : row.checkHint || "查一下是否已提交"}

@@ -11,7 +11,9 @@ import {
   classifyCodyncImportResult,
   codyncBotPermissionDenied,
   codyncSourceDescription,
+  codyncTaskForReceipt,
   findCodyncImport,
+  isSubmissionId,
   normalizeGroupId,
   parseThreadList,
   parseThreadRead,
@@ -33,6 +35,7 @@ import type { CodyncImportCaller } from "./codyncClient.js";
 import { CodyncUnavailable } from "./codyncClient.js";
 import type { MemoryReceiptDeps } from "./memoryReceipt.js";
 import { submitMemory } from "./memoryReceipt.js";
+import { loadCodyncReceiptLink } from "./codyncReceiptLink.js";
 import type { CodyncStore } from "./codyncStore.js";
 
 const DUPLICATE_MESSAGE = "这条结论已经导入过这一分组，返回已有回执。";
@@ -160,6 +163,27 @@ export function mountCodyncRoutes(app: Hono, deps: CodyncRouteDeps): void {
 
   app.get("/api/codync/imports", (c) => {
     return c.json(stripSensitive({ imports: deps.codyncImports.list().map(presentImport) }));
+  });
+
+  app.get("/api/codync/tasks/:botId/:taskId/receipt", async (c) => {
+    const botId = c.req.param("botId").trim();
+    const taskId = c.req.param("taskId").trim();
+    const groupId = c.req.query("groupId") ?? "";
+    if (!botId || !taskId) return missing(c);
+    if (!groupId.trim()) throw new SettingsError("请指定分组");
+    const link = await loadCodyncReceiptLink(deps, { botId, taskId, groupId });
+    if (!link) return c.json({ error: "没有这一任务在这一分组的回执" }, 404);
+    deps.logs.push("Codync 回执", true, `${link.botId}/${link.taskId} ${link.groupId} ${link.state}`);
+    return c.json(stripSensitive(link));
+  });
+
+  app.get("/api/codync/receipts/:submissionId/task", (c) => {
+    const submissionId = c.req.param("submissionId");
+    const groupId = c.req.query("groupId") ?? "";
+    if (!isSubmissionId(submissionId)) throw new SettingsError("提交标识不合法");
+    if (!groupId.trim()) throw new SettingsError("请指定分组");
+    const task = codyncTaskForReceipt(deps.codyncImports.list(), submissionId, groupId);
+    return c.json(stripSensitive({ task: task ? presentImport(task) : null }));
   });
 }
 
