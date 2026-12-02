@@ -1,47 +1,49 @@
-# 在 Mac 上打 DMG
+# Mac 图形安装候选包
 
-DMG 只能在 macOS 上生成。封装磁盘映像用的是系统自带的 `hdiutil`，Linux 云主机没有这个工具。在 Linux 上运行 `npm run pack:mac` 会以退出码 1 结束，并且不会留下 `.dmg` 文件。这不是构建失败后的半成品，而是故意停住。
+首版在 Apple Silicon 上验证。将 DMG 中的「Graphiti 共享记忆」拖入应用程序目录，推出磁盘映像，再打开应用。在本机服务中心点「安装并启动」。首次使用需要联网下载模型，之后可用桌面窗口或默认浏览器打开同一个工作台。用户端无需安装 Node、Python、Docker、Homebrew 或填写云 API Key。
 
-本仓库当前没有附带 DMG。没有人在这台 Linux 环境里打出过安装包。
+## 安装内容与数据
 
-## 前置条件
+| 组件 | 位置与用途 |
+| --- | --- |
+| 桌面和网页 | 应用自带 Electron、控制台服务和同版本 Web 资源 |
+| Graphiti 引擎 | 内置 Python 3.12.13、Graphiti 0.32.1 MCP 和 Relate 数据库驱动 |
+| 本地模型 | 内置 Ollama 0.40.19；从官方仓库下载 Qwen2.5 7B 和 Qwen3 Embedding 0.6B，约 5.4 GB。向导按模型清单摘要核验后启动引擎 |
+| 存储 | 应用的用户数据目录下，`managed` 保存数据库、模型、设置、回执和日志。服务中心可打开这个目录 |
 
-- 一台 Mac
-- Node.js 22
-- Xcode Command Line Tools（提供 `hdiutil`）
-- 仓库已克隆，并且依赖按锁文件安装
+模型、引擎及控制台分别监听本机回环端口 11445、8775、4187。三个用户级 LaunchAgent 独立于窗口运行。安装程序核对监听进程归属，端口冲突时提示处理。关闭桌面后可继续用浏览器访问。开发环境使用的默认端口为 4177 和 8765。
 
-代码签名和公证不是这一步的必需项。要签名时，在本机钥匙串里准备好证书，或通过环境变量把证书交给 electron-builder。不要把证书、`.p12`、密码写进仓库。
+进入工作台，选择「写入」，填写名称和一条具体事实。提交后保留回执。待 Graphiti 完成抽取，在「查询 → 事实」用自己的问题检索，核对命中事实和来源片段。模型下载失败可从服务中心再次启动。
 
-常用变量（都留在本机，不提交）：
+已有实例可在服务中心选择「使用已有记忆库」。它直接启动独立的 4188 控制台，复用原桌面的设置与回执，无需下载模型。默认 MCP 在本机 8765，其他本机地址通过工作台「状态」修改。批次导入与冲突预览在同一首版里程碑跟踪。
 
-- `CSC_LINK`：证书文件路径或 base64
-- `CSC_KEY_PASSWORD`：证书密码
-- `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`：公证
+## 维护者构建
 
-不设置这些变量时，electron-builder 会打出未签名的 DMG。未签名的包可以在自己的机器上打开，分发给别人时 Gatekeeper 会拦截。
-
-## 命令
-
-在仓库根目录：
+准备 Apple Silicon Mac、Node.js 22、npm、Git、uv 和 macOS 命令行工具，在仓库根目录运行：
 
 ```bash
 npm ci
 npm test
-npm run build
+npm run typecheck
 npm run pack:mac
 ```
 
-`npm run build` 会先编出领域包、网页和 API。`pack:mac` 只在 `darwin` 上调用 electron-builder，目标是 `dmg`。
+打包脚本按固定上游提交取 Graphiti MCP，应用仓库内的 Relate 适配补丁，按哈希安装 Python 依赖，并校验 Ollama 归档。运行时压缩包、服务和网页作为应用资源进入 DMG，产物在 `release/`。构建缓存默认位于 `~/Library/Caches/graphiti-console-build`，可用 `GRAPHITI_BUILD_CACHE` 改到其他位置。
 
-产物在 `release/`，文件名类似 `Graphiti 共享记忆-0.1.0-arm64.dmg`（Intel Mac 则是 `x64`）。`release/` 已在 `.gitignore` 里，不要把 DMG 提交回仓库。
+工程测试包与面向公众的正式发行包分别标注。正式发行须有 Developer ID 签名、公证及公开校验和。首版验证项目和状态见 [Mac 首写](https://github.com/a523959108-rgb/graphiti-UI/issues/53) 和 [已有实例接入与导入](https://github.com/a523959108-rgb/graphiti-UI/issues/54)。
 
-## 应用在做什么
+## Mac mini 工程验收
 
-DMG 里的应用启动后，只在 `127.0.0.1:4177` 拉起本控制台的 API，并让窗口打开这个地址。它不会监听 `0.0.0.0`，也不会自己打开 Relate 数据库。Graphiti 仍然是用户已经在 `127.0.0.1:8765` 上运行的那个进程。
+测试环境为 M4 Mac mini、16 GB、macOS 27.0.1。验收从空的托管目录开始，测试控制器挂载发行 DMG 并把应用复制到用户的应用程序目录，随后通过真实 Electron 窗口点击安装、写入、查询和查看原文。安装器使用随包提供的运行时和本地模型。系统本身已有其他软件。
 
-窗口关闭时，应用会停掉自己启动的 API 进程。它不会按端口去结束那个共享的 Graphiti。
+| 操作 | 实测结果 |
+| --- | --- |
+| 安装并启动 | 从按下按钮到控制台就绪约 4 分 23 秒，含一次主动暂停与恢复。两个模型的清单文件层合计 5,322,238,190 字节。完成首写后托管目录约 5.74 GiB |
+| 暂停和继续 | 主模型在界面显示 24% 时暂停，再次启动从 25% 继续。通过清单及文件摘要核验后启动真实引擎 |
+| 写入和检索 | 在 `main` 写入「青瓷项目的评审日是周四。」。用「青瓷项目哪天评审？」查到该事实，从图谱展开同一来源原文。提交入队至后台处理完成约 27 秒 |
+| 回执和重启 | 退出 Electron 后，控制台仍可核对回执。停止模型、引擎和控制台进程，通过服务中心重新启动并检索，回执、来源和事实 UUID 与重启前一致，原文只有一条 |
+| 已有实例 | 在第二个控制台图形界面填写已经运行的 MCP 地址，读回同一事实，原引擎 PID 保持一致。此用例复用了上一步的测试引擎；批次导入仍在首版里程碑中 |
 
-## 开发时打开窗口
+此包已通过 ad hoc 应用签名检查和 DMG 校验。全新系统、浏览器下载后的 Gatekeeper 安装体验、整机重启再登录、Developer ID 签名与公证仍待正式发行验收。16 GB 是此次实测配置，最低内存尚待测定。
 
-先 `npm run build`，再在 `apps/desktop` 里执行 `npx electron .`。没有图形界面的机器不用做这一步。界面验收可以用 `npm run dev`，浏览器打开 `http://127.0.0.1:5173`。
+[下载本次 DMG、SHA-256 与图谱来源截图](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.2)
