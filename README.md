@@ -1,6 +1,6 @@
 # Graphiti 共享记忆
 
-本机 Graphiti 运维与子图控制台。它只作为已经在跑的 Graphiti MCP 的客户端，默认连接 `http://127.0.0.1:8765/mcp`（无尾斜杠；Graphiti v0.32.1 + relate-db 1.0.1）。不打开数据库文件，不启动第二个写入进程，不提供清空整张图或 Cypher 输入。
+在本机写入、检索和核对 Graphiti 记忆。Apple Silicon 工程预览提供桌面服务中心，可创建带本地模型的新库，也可连接已有的 Graphiti MCP。网页和桌面共用控制台服务。已有库的默认连接地址为 `http://127.0.0.1:8765/mcp`。
 
 规格见 [docs/PRD.md](docs/PRD.md)。许可证是 MIT。
 
@@ -11,7 +11,7 @@
 | 1. 规格、脚手架、应用壳、回环绑定 | 已完成 | 中文 PRD、workspaces、回环校验、脱敏、应用壳。 |
 | 2. 运维控制台 | 已完成 | 状态探测、事实/节点/片段查询、add_memory、脱敏日志、启动守卫、样例模式。 |
 | 3. 子图可视化 | 已完成 | 2D/3D、三种边线型、类型筛选、侧栏、从查询结果跳转。真实图只是搜索加最近片段拼出的子图。 |
-| 4. Mac 打包准备 | 已完成 | `docs/PACKAGING.md` 和 `npm run pack:mac`。本环境是 Linux，没有生成 DMG。 |
+| 4. Mac 图形安装 | 工程预览已实测 | M4 Mac mini 已完成新建库、真实首写、自然语言检索、来源核对和后台重启读回。已有库支持连接，批次导入排入首版。见 [安装与验收记录](docs/PACKAGING.md)。 |
 | Codync 任务结论 | 已接线，待审阅 | 样例可导入。同一 Bot 的两条导入去掉提交标识后共用别名。本环境没有连接真实 Codync，也没有连接 `127.0.0.1:8765`。 |
 | 派单 | 待审阅 | 样例里可派单、跟踪、换 Bot 评审并回写。和导入共用 `CodyncCaller`。本环境没有连接真实 Codync，也没有连接 `127.0.0.1:8765`。 |
 
@@ -19,7 +19,7 @@
 
 ## 实时连接
 
-默认 MCP 地址是 `http://127.0.0.1:8765/mcp`。实机上无尾斜杠的 `POST /mcp` 会接受请求；`POST /mcp/` 返回 307，Location 指向无尾斜杠。客户端在请求前把已保存的 `/mcp/` 收成 `/mcp`，因此不用重填，也不跟随重定向。非回环地址仍然拒绝。本环境没有真实 Graphiti 进程，不能据此声称已经连上过 `127.0.0.1:8765`。
+默认 MCP 地址是 `http://127.0.0.1:8765/mcp`。实机上无尾斜杠的 `POST /mcp` 会接受请求；`POST /mcp/` 返回 307，Location 指向无尾斜杠。客户端在请求前把已保存的 `/mcp/` 收成 `/mcp`，因此不用重填，也不跟随重定向。托管引擎使用独立的本机 8775 端口。
 
 ## 实时 MCP 解析
 
@@ -72,7 +72,7 @@ npm run dev
 
 `npm run build && npm start` 会在 `127.0.0.1:4177` 同时提供界面和 API。开发时用 `npm run dev`，界面在 `http://127.0.0.1:5173`。
 
-Mac 安装包的步骤在 [docs/PACKAGING.md](docs/PACKAGING.md)。`npm run pack:mac` 只在 macOS 上打 DMG。这里是 Linux，仓库里没有 DMG。
+Mac 工程预览提供 DMG、校验和与实测截图。[下载工程预览](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.2) · [安装与构建](docs/PACKAGING.md)
 
 ## 截至某日、收藏查询与复制证据
 
@@ -122,7 +122,7 @@ npx vite --config apps/web/vite.activity.config.ts
 
 左侧导航有「任务」，渲染 `apps/web/src/codync/CodyncPage.tsx`。样例模式不启动 Codync 子进程，列表来自 `packages/domain/src/codync.ts` 的共用样例。实时模式用 stdio：`CODYNC_MCP_ARGV` 是 JSON 数组时用它，否则用 `codync-host mcp`。令牌只放在环境变量 `CODYNC_MCP_TOKEN`，不进参数、数据文件、日志或接口响应。导入记录写在数据目录的 `codync-imports.json`，和 `receipts.json` 同级。
 
-本环境没有连接过真实 Codync，也没有连接过 `127.0.0.1:8765` 上的 Graphiti。这里是 Linux，不打 DMG。
+本节记录 Codync 的 Linux 样例验收。Mac 图形安装的实测记录见上方安装文档。
 
 样例怎么点：
 
