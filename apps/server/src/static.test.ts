@@ -65,8 +65,11 @@ describe("界面约束", () => {
     expect(source).not.toMatch(/["'`]clear_graph["'`]/);
     expect(source).not.toMatch(/<button[^>]*>[^<]*清空/);
     const desktop = readFileSync(path.resolve(import.meta.dirname, "../../desktop/main.cjs"), "utf8");
-    expect(desktop).toContain('const host = "127.0.0.1"');
-    expect(desktop).not.toContain("0.0.0.0");
+    const manager = readFileSync(path.resolve(import.meta.dirname, "../../desktop/managed/service.cjs"), "utf8");
+    expect(manager).toContain("'http://127.0.0.1:' + ports[name]");
+    expect(manager).toContain("OLLAMA_HOST:'127.0.0.1:'");
+    expect(manager).toContain("transport:'http',host:'127.0.0.1'");
+    expect(desktop + manager).not.toContain("0.0.0.0");
   });
 });
 
