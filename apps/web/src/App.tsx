@@ -166,6 +166,10 @@ export function App() {
       window.removeEventListener("popstate", onHash);
     };
   }, [applyLocation]);
+  function openCodyncTask(botId: string, taskId: string, groupId: string) {
+    setCodyncFocus({ botId, taskId, groupId });
+    navigate("codync", { from: page });
+  }
 
   function openGraph(intent: Omit<GraphIntent, "nonce">) {
     nonceRef.current += 1;
@@ -289,19 +293,19 @@ export function App() {
             <WorkbenchPage
               key={locationHash || "#workbench"}
               onOpenDiagnostic={openDiagnostic}
-              onOpenTask={(botId, taskId, groupId) => {
-                setCodyncFocus({ botId, taskId, groupId });
-                navigate("codync", { from: "project" });
-              }}
+              onOpenTask={openCodyncTask}
             />
           ) : null}
-          {page === "codync" ? <CodyncPage focus={codyncFocus} onOpenDiagnostic={openDiagnostic} /> : null}
+          {page === "codync" ? (
+            <CodyncPage focus={codyncFocus} onOpenDiagnostic={openDiagnostic} onOpenGraph={openGraph} />
+          ) : null}
           {page === "write" ? (
             <WritePage
               settings={settings}
               liveConnected={Boolean(liveUp)}
               onOpenGraph={openGraph}
               onOpenDiagnostic={openDiagnostic}
+              onOpenTask={openCodyncTask}
             />
           ) : null}
           {page === "dispatch" ? <DispatchPage onOpenDiagnostic={openDiagnostic} /> : null}

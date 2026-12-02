@@ -53,3 +53,32 @@
   gap: var(--space-2);
   align-items: center;
 }
+
+.codync-trace {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+}
+
+.codync-trace-facts {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.codync-trace-fact {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.codync-trace-fact p {
+  margin: 0;
+}

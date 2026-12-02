@@ -9,8 +9,10 @@ import {
 } from "@graphiti-ui/domain";
 import { api } from "../api";
 import { formatBeijing } from "../format";
+import type { GraphIntent } from "../intent";
 import { Button, Feedback, SelectableList, StatusLabel, Workspace } from "../ui";
 import { CodyncBatchPanel, type CodyncBatchDraft } from "./CodyncBatchPanel";
+import { CodyncReceiptPanel } from "./CodyncReceiptPanel";
 import {
   batchRowFromImport,
   checkCodyncSubmission,
@@ -34,9 +36,11 @@ import "./codync.css";
 export function CodyncPage({
   focus = null,
   onOpenDiagnostic,
+  onOpenGraph,
 }: {
   focus?: { botId: string; taskId: string; groupId?: string } | null;
   onOpenDiagnostic?: (submissionId: string) => void;
+  onOpenGraph?: (intent: Omit<GraphIntent, "nonce">) => void;
 } = {}) {
   const [phase, setPhase] = useState<"loading" | "disconnected" | "error" | "ready">("loading");
   const [mode, setMode] = useState<"live" | "sample" | null>(null);
@@ -57,7 +61,7 @@ export function CodyncPage({
   const [submitBusy, setSubmitBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitResult, setSubmitResult] = useState<CodyncImportResult | null>(null);
-  const [checkBusy, setCheckBusy] = useState(false);
+  const [openTrace, setOpenTrace] = useState<{ botId: string; taskId: string; groupId: string } | null>(null);
   const [checked, setChecked] = useState<string[]>([]);
   const [limitNote, setLimitNote] = useState<string | null>(null);
   const [batchOpen, setBatchOpen] = useState(false);
@@ -135,6 +139,7 @@ export function CodyncPage({
     setSelectedKey(null);
     setDetailOpen(false);
     setSubmitResult(null);
+    setOpenTrace(null);
     setChecked([]);
     setBatchOpen(false);
     setBatchRows(null);
@@ -163,7 +168,7 @@ export function CodyncPage({
   const focused = useRef<string | null>(null);
   useEffect(() => {
     if (!focus?.botId || !focus.taskId) return;
-    const key = taskKey({ botId: focus.botId, taskId: focus.taskId });
+    const key = `${taskKey({ botId: focus.botId, taskId: focus.taskId })}/${focus.groupId ?? ""}`;
     if (focused.current === key) return;
     const task = tasks.find((item) => item.botId === focus.botId && item.taskId === focus.taskId);
     if (!task) return;
@@ -172,10 +177,10 @@ export function CodyncPage({
       groupTouched.current = true;
       setGroupId(focus.groupId);
     }
-    void selectTask(task);
+    void selectTask(task, focus.groupId);
   }, [focus, tasks]);
 
-  async function selectTask(task: CodyncTaskSummary) {
+  async function selectTask(task: CodyncTaskSummary, traceGroup?: string) {
     const key = taskKey(task);
     const request = detailRequest.current + 1;
     detailRequest.current = request;
@@ -186,6 +191,7 @@ export function CodyncPage({
     setViewBusy(true);
     setSubmitError(null);
     setSubmitResult(null);
+    setOpenTrace(traceGroup ? { botId: task.botId, taskId: task.taskId, groupId: traceGroup } : null);
     setName("");
     setBody("");
     try {
@@ -208,6 +214,9 @@ export function CodyncPage({
 
   async function submit() {
     if (!view || submitBusy) return;
+    const request = detailRequest.current;
+    const botId = view.task.botId;
+    const taskId = view.task.taskId;
     setSubmitError(null);
     setSubmitResult(null);
     if (!name.trim()) {
@@ -221,14 +230,28 @@ export function CodyncPage({
     setSubmitBusy(true);
     try {
       const result = await submitCodyncImport({
-        botId: view.task.botId,
-        taskId: view.task.taskId,
+        botId,
+        taskId,
         groupId: groupId.trim() || settingsGroupId,
         name: name.trim(),
         body,
         source: "text",
       });
+      if (detailRequest.current !== request) return;
       setSubmitResult(result);
+      const writtenGroup = result.import?.groupId || groupId.trim() || settingsGroupId;
+      setOpenTrace({ botId, taskId, groupId: writtenGroup });
+      try {
+        const next = await fetchCodyncTask(botId, taskId);
+        if (detailRequest.current !== request) return;
+        setView((current) =>
+          current && current.task.botId === botId && current.task.taskId === taskId
+            ? { ...current, imports: next.imports }
+            : current,
+        );
+      } catch {
+        // 回执面板已经按这次的分组打开。导入列表等下次点开任务再读。
+      }
     } catch (caught) {
       if (caught instanceof CodyncDisconnectedError) {
         disconnect();
@@ -371,8 +394,13 @@ export function CodyncPage({
     const key = taskKey(row);
     setRowBusyKey(key);
     setBatchError(null);
+    const group = row.import?.groupId || row.receipt?.groupId || batchGroup.trim();
     try {
-      const receipt = await checkCodyncSubmission(submissionId);
+      const receipt = await checkCodyncSubmission(submissionId, group);
+      if (receipt.groupId !== group) {
+        setBatchError("核对结果不是这一分组的回执");
+        return;
+      }
       replaceBatchRow({
         ...row,
         receipt,
@@ -387,28 +415,12 @@ export function CodyncPage({
     }
   }
 
-  async function checkSubmission() {
-    const submissionId = submitResult?.receipt?.submissionId || submitResult?.import?.submissionId;
-    if (!submissionId || checkBusy) return;
-    setCheckBusy(true);
-    setSubmitError(null);
-    try {
-      const receipt = await checkCodyncSubmission(submissionId);
-      setSubmitResult((current) =>
-        current
-          ? {
-              ...current,
-              receipt,
-              unconfirmed: receipt.status === "unconfirmed",
-              checkHint: receipt.status === "unconfirmed" ? current.checkHint || "查一下是否已提交" : "",
-            }
-          : current,
-      );
-    } catch (caught) {
-      setSubmitError(caught instanceof Error ? caught.message : "核对失败");
-    } finally {
-      setCheckBusy(false);
-    }
+  async function openImportedReceipt(row: CodyncBatchRow) {
+    const task = tasks.find((item) => item.botId === row.botId && item.taskId === row.taskId);
+    if (!task || batchBusy) return;
+    const group = row.import?.groupId || row.receipt?.groupId || batchGroup.trim();
+    setBatchOpen(false);
+    await selectTask(task, group);
   }
 
   return (
@@ -547,6 +559,7 @@ export function CodyncPage({
                 }}
                 onRetry={(row) => void retryBatchRow(row)}
                 onCheck={(row) => void checkBatchRow(row)}
+                onOpenReceipt={(row) => void openImportedReceipt(row)}
                 onOpenDiagnostic={onOpenDiagnostic}
               />
             ) : (
@@ -601,6 +614,14 @@ export function CodyncPage({
                         {view.imports.map((item) => (
                           <li key={`${item.groupId}:${item.submissionId}`}>
                             分组 {item.groupId} · 提交标识 <span className="ui-mono">{item.submissionId}</span>
+                            <Button
+                              variant="text"
+                              onClick={() =>
+                                setOpenTrace({ botId: view.task.botId, taskId: view.task.taskId, groupId: item.groupId })
+                              }
+                            >
+                              查看这一分组的回执
+                            </Button>
                           </li>
                         ))}
                       </ul>
@@ -613,11 +634,14 @@ export function CodyncPage({
                   </div>
                 </form>
               ) : null}
-              {submitResult ? (
-                <ImportReceipt
-                  result={submitResult}
-                  busy={checkBusy}
-                  onCheck={() => void checkSubmission()}
+              {submitResult?.message ? <p className="ui-meta">{submitResult.message}</p> : null}
+              {submitResult?.duplicate ? <p>这是已有回执，不是新的一次写入。</p> : null}
+              {openTrace && view && openTrace.botId === view.task.botId && openTrace.taskId === view.task.taskId ? (
+                <CodyncReceiptPanel
+                  botId={openTrace.botId}
+                  taskId={openTrace.taskId}
+                  groupId={openTrace.groupId}
+                  onOpenGraph={onOpenGraph}
                   onOpenDiagnostic={onOpenDiagnostic}
                 />
               ) : null}
@@ -632,43 +656,6 @@ export function CodyncPage({
         />
       ) : null}
     </section>
-  );
-}
-
-function ImportReceipt({
-  result,
-  busy,
-  onCheck,
-  onOpenDiagnostic,
-}: {
-  result: CodyncImportResult;
-  busy: boolean;
-  onCheck: () => void;
-  onOpenDiagnostic?: (submissionId: string) => void;
-}) {
-  const submissionId = result.receipt?.submissionId || result.import?.submissionId || "";
-  const statusLabel = result.unconfirmed ? "暂未确认" : result.receipt?.statusLabel || "";
-  const tone = result.unconfirmed || result.duplicate ? "warning" : "success";
-  return (
-    <div className={result.unconfirmed || result.duplicate ? "banner banner-amber codync-receipt" : "banner banner-green codync-receipt"} role="status">
-      <StatusLabel tone={tone}>{result.duplicate ? "已有回执" : statusLabel || "已写入"}</StatusLabel>
-      {statusLabel ? <p>回执状态 {statusLabel}</p> : null}
-      {submissionId ? <p className="ui-mono">提交标识 {submissionId}</p> : null}
-      {result.message ? <p>{result.message}</p> : null}
-      {result.duplicate ? <p>这是已有回执，不是新的一次写入。</p> : null}
-      {result.unconfirmed && submissionId ? (
-        <div className="button-row">
-          <Button variant="secondary" disabled={busy} onClick={onCheck}>
-            {busy ? "正在核对" : "查一下是否已提交"}
-          </Button>
-          {onOpenDiagnostic ? (
-            <Button variant="secondary" onClick={() => onOpenDiagnostic(submissionId)}>
-              到集成诊断核对
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
   );
 }
 

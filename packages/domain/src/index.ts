@@ -276,6 +276,13 @@ export type {
   CodyncTaskSummary,
   CodyncThreadPage,
 } from "./codync.js";
+export { codyncTaskForReceipt, presentCodyncReceiptLink } from "./codyncReceiptLink.js";
+export type {
+  CodyncLinkedFact,
+  CodyncReceiptLink,
+  CodyncReceiptLinkInput,
+  CodyncReceiptLinkState,
+} from "./codyncReceiptLink.js";
 export {
   RetrievalBook,
   decisionFactViews,
