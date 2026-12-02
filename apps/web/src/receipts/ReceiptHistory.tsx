@@ -3,10 +3,12 @@ import {
   RECEIPT_STATUS_LABEL,
   type MemoryEpisode,
   type PublicReceipt,
+  type CodyncImportRecord,
   type ReceiptStatus,
   type Settings,
 } from "@graphiti-ui/domain";
 import { api } from "../api";
+import { fetchCodyncTaskByReceipt } from "../codync/codyncClient";
 import { formatBeijing } from "../format";
 import type { GraphIntent } from "../intent";
 import { Button, Feedback, SelectableList, StatusLabel, Workspace, type StatusTone } from "../ui";
@@ -40,10 +42,12 @@ export function ReceiptHistory({
   settings,
   refreshKey = 0,
   onOpenGraph,
+  onOpenTask,
 }: {
   settings: Settings | null;
   refreshKey?: number;
   onOpenGraph: (intent: Omit<GraphIntent, "nonce">) => void;
+  onOpenTask?: (botId: string, taskId: string, groupId: string) => void;
 }) {
   const initialGroup = settings?.groupId || "main";
   const [groupDraft, setGroupDraft] = useState(initialGroup);
@@ -74,6 +78,7 @@ export function ReceiptHistory({
   const [trace, setTrace] = useState<EpisodeTraceBody | null>(null);
   const [traceError, setTraceError] = useState<string | null>(null);
   const [traceLoading, setTraceLoading] = useState(false);
+  const [taskLink, setTaskLink] = useState<CodyncImportRecord | null>(null);
   const cursor = pageCursors[pageIndex] ?? null;
   const seenRefresh = useRef(refreshKey);
   const mode = settings?.mode ?? null;
@@ -93,6 +98,7 @@ export function ReceiptHistory({
     setTrace(null);
     setTraceError(null);
     setTraceLoading(false);
+    setTaskLink(null);
     setPage(null);
     setListError(null);
     setLoading(true);
@@ -234,6 +240,32 @@ export function ReceiptHistory({
       cancelled = true;
     };
   }, [traceTarget?.groupId, traceTarget?.episodeUuid, detail?.submissionId, requestScope.id]);
+
+  const submissionId = detail?.submissionId ?? null;
+  const detailGroupId = detail?.groupId ?? null;
+  const taskJump = Boolean(onOpenTask);
+  useEffect(() => {
+    if (!taskJump || !submissionId || !detailGroupId) {
+      setTaskLink(null);
+      return;
+    }
+    let cancelled = false;
+    fetchCodyncTaskByReceipt(submissionId, detailGroupId)
+      .then((task) => {
+        if (cancelled) return;
+        if (!task || task.submissionId !== submissionId || task.groupId !== detailGroupId) {
+          setTaskLink(null);
+          return;
+        }
+        setTaskLink(task);
+      })
+      .catch(() => {
+        if (!cancelled) setTaskLink(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [submissionId, detailGroupId, taskJump]);
 
   function commit(next?: Partial<AppliedFilters>) {
     const groupId = (next?.groupId ?? groupDraft).trim() || settings?.groupId || "main";
@@ -490,6 +522,12 @@ export function ReceiptHistory({
                 traceError={traceError}
                 traceLoading={traceLoading}
                 tracedEpisode={tracedEpisode}
+                taskLink={taskLink}
+                onOpenTask={
+                  taskLink && onOpenTask
+                    ? () => onOpenTask(taskLink.botId, taskLink.taskId, taskLink.groupId)
+                    : undefined
+                }
                 onCopy={() => void copySubmissionId(detail.submissionId)}
                 onCheck={() => void checkSelected()}
                 onOpenGraph={() => {
@@ -527,6 +565,8 @@ function ReceiptDetail({
   traceError,
   traceLoading,
   tracedEpisode,
+  taskLink,
+  onOpenTask,
   onCopy,
   onCheck,
   onOpenGraph,
@@ -540,6 +580,8 @@ function ReceiptDetail({
   traceError: string | null;
   traceLoading: boolean;
   tracedEpisode: MemoryEpisode | null;
+  taskLink: CodyncImportRecord | null;
+  onOpenTask?: () => void;
   onCopy: () => void;
   onCheck: () => void;
   onOpenGraph: () => void;
@@ -567,6 +609,11 @@ function ReceiptDetail({
         <Button variant="text" onClick={onCopy}>
           {copied ? "已复制提交标识" : "复制提交标识"}
         </Button>
+        {taskLink && onOpenTask ? (
+          <Button variant="secondary" onClick={onOpenTask}>
+            回到原任务{taskLink.title ? `：${taskLink.title}` : ""}
+          </Button>
+        ) : null}
       </div>
       {receipt.bodyExcerpt ? <p className="ui-evidence-body">{receipt.bodyExcerpt}</p> : null}
       {receipt.original ? (
