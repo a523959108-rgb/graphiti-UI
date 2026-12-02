@@ -7,12 +7,13 @@ import { DispatchPage } from "../dispatch/DispatchPage";
 import { HandoffPage } from "../handoff/HandoffPage";
 import { ProjectInbox } from "../project-inbox/ProjectInbox";
 import { TaskPrepPage } from "../tasks/TaskPrepPage";
+import { AgentMemoryPanel } from "./AgentMemoryPanel";
 import { Feedback } from "../ui";
 import "../tasks/tasks.css";
 import "../handoff/handoff.css";
 import "./workbench.css";
 
-type Step = "prep" | "cite" | "dispatch" | "handoff" | "decisions" | "inbox";
+type Step = "prep" | "cite" | "dispatch" | "handoff" | "decisions" | "inbox" | "memory";
 
 const DRAFT_KEY = "graphiti-workbench-draft";
 
@@ -51,7 +52,7 @@ export function WorkbenchPage({
   }, []);
 
   useEffect(() => {
-    if (draft?.id === selectedDraftId || (step !== "decisions" && step !== "inbox") || !selectedDraftId) return;
+    if (draft?.id === selectedDraftId || (step !== "decisions" && step !== "inbox" && step !== "memory") || !selectedDraftId) return;
     setDraftError(null);
     let cancelled = false;
     api<{ drafts: TaskDraft[] }>("/api/task-prep")
@@ -128,10 +129,10 @@ export function WorkbenchPage({
   return (
     <div className="workbench">
       <header className="page-head">
-        <h2>项目</h2>
+        <h2>项目工作台</h2>
         <p>准备带来源的任务草稿，复核引用后交给 Codync。</p>
       </header>
-      <div className="workbench-steps" role="tablist" aria-label="项目任务步骤">
+      <div className="workbench-steps" role="tablist" aria-label="项目工作台步骤">
         <button type="button" className={step === "prep" ? "is-active" : ""} onClick={() => chooseStep("prep")}>
           1. 准备草稿
         </button>
@@ -149,6 +150,9 @@ export function WorkbenchPage({
         </button>
         <button type="button" className={step === "inbox" ? "is-active" : ""} disabled={!selectedDraftId} onClick={() => chooseStep("inbox")}>
           项目待办
+        </button>
+        <button type="button" className={step === "memory" ? "is-active" : ""} disabled={!selectedDraftId} onClick={() => chooseStep("memory")}>
+          Agent 可见记忆
         </button>
       </div>
       {notice ? <p className="banner banner-green">{notice}</p> : null}
@@ -201,6 +205,18 @@ export function WorkbenchPage({
             onOpenDraft={openDispatch}
             onOpenRun={openDispatch}
             onOpenReceipt={({ submissionId }) => onOpenDiagnostic(submissionId)}
+          />
+        ) : <Feedback tone={draftError ? "error" : "loading"} title={draftError ?? "正在读取草稿"} />
+      ) : null}
+      {step === "memory" ? (
+        scopedDraft ? (
+          <AgentMemoryPanel
+            key={`${scopedDraft.projectId}/${scopedDraft.groupId}/${scopedDraft.botId}`}
+            projectId={scopedDraft.projectId}
+            projectName={scopedDraft.projectName}
+            groupId={scopedDraft.groupId}
+            botId={scopedDraft.botId}
+            botName={scopedDraft.botName}
           />
         ) : <Feedback tone={draftError ? "error" : "loading"} title={draftError ?? "正在读取草稿"} />
       ) : null}
@@ -307,7 +323,7 @@ function readLocation(): { draftId: string | null; runId: string | null; step: S
   if (parts[2] === "handoff" && parts[3]) {
     return { draftId, runId: decodeURIComponent(parts[3]), step: "handoff" };
   }
-  if (parts[2] === "decisions" || parts[2] === "inbox") return { draftId, runId: null, step: parts[2] };
+  if (parts[2] === "decisions" || parts[2] === "inbox" || parts[2] === "memory") return { draftId, runId: null, step: parts[2] };
   if (parts[2] === "dispatch") {
     return { draftId, runId: parts[3] ? decodeURIComponent(parts[3]) : null, step: "dispatch" };
   }
@@ -319,7 +335,7 @@ function writeLocation(draftId: string | null, step: Step, runId: string | null)
   if (draftId && step === "handoff" && runId) url.hash = `workbench/${draftId}/handoff/${runId}`;
   else if (step === "handoff" && runId) url.hash = `workbench/handoff/${runId}`;
   else if (draftId && step === "dispatch" && runId) url.hash = `workbench/${draftId}/dispatch/${runId}`;
-  else if (draftId && (step === "decisions" || step === "inbox" || step === "dispatch")) url.hash = `workbench/${draftId}/${step}`;
+  else if (draftId && (step === "decisions" || step === "inbox" || step === "memory" || step === "dispatch")) url.hash = `workbench/${draftId}/${step}`;
   else if (draftId) url.hash = `workbench/${draftId}`;
   else url.hash = "workbench";
   window.history.replaceState(null, "", url);

@@ -17,13 +17,29 @@ import { assertNoGroupOverride, createProjectMemoryService, type ProjectMemorySe
 const SERVER_INFO = { name: "graphiti-project-memory", version: "0.1.0" };
 const PROTOCOL_VERSIONS = new Set(["2025-03-26", "2024-11-05"]);
 
+type Framing = "lines" | "headers";
+
 export class McpFrameParser {
+  framing: Framing | null = null;
   private buffer = Buffer.alloc(0);
 
   push(chunk: Buffer): unknown[] {
     this.buffer = Buffer.concat([this.buffer, chunk]);
     const messages: unknown[] = [];
+    if (!this.framing) {
+      const first = this.buffer.toString("ascii", 0, 64).trimStart()[0];
+      if (!first) return messages;
+      this.framing = first.toLowerCase() === "c" ? "headers" : "lines";
+    }
     while (this.buffer.length > 0) {
+      if (this.framing === "lines") {
+        const end = this.buffer.indexOf(10);
+        if (end === -1) break;
+        const line = this.buffer.subarray(0, end).toString("utf8").trim();
+        this.buffer = this.buffer.subarray(end + 1);
+        if (line) messages.push(JSON.parse(line) as unknown);
+        continue;
+      }
       const separator = this.buffer.indexOf("\r\n\r\n");
       if (separator === -1) break;
       const header = this.buffer.subarray(0, separator).toString("utf8");
@@ -40,7 +56,8 @@ export class McpFrameParser {
   }
 }
 
-export function encodeMcpMessage(payload: unknown): Buffer {
+export function encodeMcpMessage(payload: unknown, framing: Framing = "headers"): Buffer {
+  if (framing === "lines") return Buffer.from(JSON.stringify(payload) + "\n");
   const body = Buffer.from(JSON.stringify(payload), "utf8");
   const header = Buffer.from(`Content-Length: ${body.length}\r\n\r\n`, "utf8");
   return Buffer.concat([header, body]);
@@ -48,6 +65,7 @@ export function encodeMcpMessage(payload: unknown): Buffer {
 
 export function startProjectMemoryMcp(input: Readable, output: Writable, service: ProjectMemoryService): void {
   const parser = new McpFrameParser();
+  const reply = (message: unknown) => output.write(encodeMcpMessage(message, parser.framing ?? "lines"));
   let chain = Promise.resolve();
   input.on("data", (chunk: Buffer | string) => {
     const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
@@ -55,14 +73,14 @@ export function startProjectMemoryMcp(input: Readable, output: Writable, service
     try {
       messages = parser.push(bytes);
     } catch {
-      write(output, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "无法解析 MCP 消息" } });
+      reply({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "无法解析 MCP 消息" } });
       return;
     }
     for (const message of messages) {
       chain = chain
         .then(async () => {
           const response = await dispatchProjectMemory(message, service);
-          if (response) write(output, response);
+          if (response) reply(response);
         })
         .catch(() => undefined);
     }
@@ -150,10 +168,6 @@ function toolPayload(value: unknown, isError: boolean) {
     structuredContent: safe,
     isError,
   };
-}
-
-function write(output: Writable, payload: unknown): void {
-  output.write(encodeMcpMessage(payload));
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

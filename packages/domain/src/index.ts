@@ -442,6 +442,30 @@ export type {
   ProjectMemorySetupRequest,
 } from "./projectMemorySetup.js";
 export {
+  AGENT_MEMORY_AUTH_LABEL,
+  AGENT_MEMORY_READER_LABEL,
+  AGENT_MEMORY_UNVERIFIED_LABEL,
+  acceptAgentMemoryPreview,
+  agentMemoryConnection,
+  agentMemoryReader,
+  classifyAgentMemoryAuth,
+  parseAgentMemoryRequest,
+  resolveAgentMemoryScope,
+} from "./agentMemory.js";
+export type {
+  AgentMemoryAuth,
+  AgentMemoryAuthState,
+  AgentMemoryConnection,
+  AgentMemoryFact,
+  AgentMemoryPreview,
+  AgentMemoryPreviewState,
+  AgentMemoryProject,
+  AgentMemoryReader,
+  AgentMemoryReaderKind,
+  AgentMemoryRequest,
+  AgentMemoryScope,
+} from "./agentMemory.js";
+export {
   CITATION_BUCKET_LABEL,
   CITATION_CHECK_LIMIT,
   CITATION_CHECK_SCOPE,

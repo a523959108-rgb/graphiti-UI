@@ -18,6 +18,7 @@ import {
 import { api } from "../api";
 import { formatBeijing } from "../format";
 import type { GraphIntent } from "../intent";
+import { Button, Feedback } from "../ui";
 import type { TimelineBundle } from "./handoff";
 import "./timeline.css";
 
@@ -30,9 +31,15 @@ interface EpisodeTrace {
 export function TimelinePage({
   bundle,
   onOpenGraph,
+  onReturnQuery,
+  onReturnGraph,
+  onGoQuery,
 }: {
   bundle: TimelineBundle | null;
   onOpenGraph: (intent: Omit<GraphIntent, "nonce">) => void;
+  onReturnQuery: () => void;
+  onReturnGraph: () => void;
+  onGoQuery: () => void;
 }) {
   const [extraFacts, setExtraFacts] = useState<ReviewFact[]>([]);
   const [names, setNames] = useState<Map<string, string>>(new Map());
@@ -164,29 +171,30 @@ export function TimelinePage({
 
   return (
     <section className="page timeline-page">
-      <div className="page-head">
-        <h2>时间线</h2>
-        <p>看一个人、项目或设备的关系从何时开始、何时失效，以及哪条片段把它记进来。时间都是北京时间。</p>
-      </div>
-
-      <div className="card timeline-rules">
-        <p className="hint">{ENTITY_TIMELINE_SCOPE}</p>
-        <p className="hint">{ENTITY_TIMELINE_RULE}</p>
+      <div className="page-head split">
+        <div>
+          <h2>时间线</h2>
+          <p>看一个人、项目或设备的关系从何时开始、何时失效，以及哪条片段把它记进来。时间都是北京时间。</p>
+        </div>
+        {bundle?.origin === "query" ? (
+          <Button variant="secondary" onClick={onReturnQuery}>
+            返回查询
+          </Button>
+        ) : null}
+        {bundle?.origin === "graph" ? (
+          <Button variant="secondary" onClick={onReturnGraph}>
+            返回图谱
+          </Button>
+        ) : null}
       </div>
 
       {supplementError ? <div className="banner banner-danger">{supplementError}</div> : null}
       {traceError ? <div className="banner banner-danger">{traceError}</div> : null}
 
       {bundle == null || timeline == null ? (
-        <div className="card">
-          <h3>还没有选中实体</h3>
-          <p className="hint">
-            在图谱里点中一个人、项目或设备，再点「查看时间线」。查询结果里也可以从节点，或从一条事实的出发实体、目标实体打开。
-          </p>
-          <p className="hint">
-            样例演示：状态页把模式改成「样例」，打开图谱，点「样例项目」，再点「查看时间线」。默认不画出已失效边时，时间线里仍有陈宁和赵青。北京时间 2025-06-01 00:00 之前是陈宁，从这一刻起换成赵青。林夏和周衡的重叠也在「当前负责人」这一组。
-          </p>
-        </div>
+        <Feedback tone="empty" title="还没有选中实体" action={<Button onClick={onGoQuery}>去查询</Button>}>
+          在查询结果里打开出发实体或目标实体的时间线。样例可搜索「待核对样例」，再从一条事实进入。
+        </Feedback>
       ) : (
         <>
           <article className="card timeline-entity">
@@ -247,6 +255,12 @@ export function TimelinePage({
           )}
         </>
       )}
+
+      <details className="fold">
+        <summary>时间线怎么排</summary>
+        <p>{ENTITY_TIMELINE_SCOPE}</p>
+        <p>{ENTITY_TIMELINE_RULE}</p>
+      </details>
     </section>
   );
 }

@@ -100,11 +100,34 @@ button, input, textarea, select { font: inherit; color: inherit; }
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-3);
   padding: var(--space-2);
   background: var(--color-sidebar);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-panel);
+}
+
+.rail-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rail-group-label {
+  margin: 0;
+  padding: 2px 12px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+.rail-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .rail-item {
@@ -160,6 +183,7 @@ select:focus-visible,
 
 .content { flex: 1; min-width: 0; }
 .page { min-width: 0; }
+.page[hidden] { display: none !important; }
 
 .page-head { margin: 0 0 var(--space-4); }
 .page-head h2 {
@@ -169,6 +193,41 @@ select:focus-visible,
   font-weight: 600;
   letter-spacing: 0;
   line-height: 34px;
+}
+
+.page-head h2:focus {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 4px;
+}
+
+.fold {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  padding: var(--space-2) var(--space-4) var(--space-3);
+}
+
+.fold summary {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--color-accent);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.fold summary:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.fold p {
+  margin: 8px 0 0;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 20px;
 }
 .page-head p { margin: 0; color: var(--color-text-muted); max-width: 72ch; font-size: 14px; line-height: 20px; }
 
@@ -869,7 +928,8 @@ textarea { resize: vertical; line-height: 1.55; }
 
 @media (max-width: 860px) {
   .body { flex-direction: column; padding: var(--space-4); gap: var(--space-3); }
-  .rail { width: auto; flex-direction: row; flex-wrap: wrap; }
+  .rail { width: auto; }
+  .rail-group-items { flex-direction: row; flex-wrap: wrap; }
   .grid-2, .query-bar { grid-template-columns: 1fr; }
   .query-field-grow, .query-field-group, .query-field-limit, .query-submit { width: 100%; flex-basis: 100%; }
   .query-submit .btn { width: 100%; }

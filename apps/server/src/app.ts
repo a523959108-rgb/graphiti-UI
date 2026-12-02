@@ -92,6 +92,8 @@ export interface AppDeps {
   integrationProbe?: IntegrationProbe | null;
   /** 测试注入。生产环境不传，项目记忆连接器自己解析入口。 */
   projectMemoryProbe?: Pick<ProjectMemoryRouteDeps, "resolveEntry" | "callTool">;
+  /** 测试注入。未传时，可见记忆用当前模式的 Codync worker_capabilities。 */
+  readWorkerCapabilities?: () => Promise<unknown>;
   now: () => Date;
   readLogFile: (filePath: string) => Promise<string>;
   staticRoot?: string | null;
@@ -380,6 +382,9 @@ export function createApp(deps: AppDeps): Hono {
     now: deps.now,
     resolveEntry: deps.projectMemoryProbe?.resolveEntry,
     callTool: deps.projectMemoryProbe?.callTool,
+    readCapabilities:
+      deps.readWorkerCapabilities ??
+      (deps.codyncFor ? () => deps.codyncFor!(deps.settings.current.mode).capabilities() : undefined),
   });
   mountContextPackRoutes(app, {
     logs: deps.logs,

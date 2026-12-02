@@ -17,6 +17,7 @@ import { api } from "../api";
 import { formatBeijing } from "../format";
 import type { GraphIntent } from "../intent";
 import { CorrectionForm, CorrectionLaunchButton } from "../receipts";
+import { Button, Feedback } from "../ui";
 import type { ReviewBundle } from "./handoff";
 import { loadMemoryReviews, markMemoryReview, unmarkMemoryReview } from "./reviewClient";
 import "./review.css";
@@ -30,9 +31,15 @@ interface EpisodeTrace {
 export function ReviewPage({
   bundle,
   onOpenGraph,
+  onReturnQuery,
+  onReturnGraph,
+  onGoQuery,
 }: {
   bundle: ReviewBundle | null;
   onOpenGraph: (intent: Omit<GraphIntent, "nonce">) => void;
+  onReturnQuery: () => void;
+  onReturnGraph: () => void;
+  onGoQuery: () => void;
 }) {
   const [reviews, setReviews] = useState<MemoryReview[]>([]);
   const [reviewError, setReviewError] = useState<string | null>(null);
@@ -128,30 +135,36 @@ export function ReviewPage({
 
   return (
     <section className="page review-page">
-      <div className="page-head">
-        <h2>待核对</h2>
-        <p>在已经加载的事实里找出可能冲突或可能重复的一组，并排看有效期和来源。时间都是北京时间。</p>
-      </div>
-
-      <div className="card review-rules">
-        <p className="hint">{MEMORY_REVIEW_SCOPE}</p>
-        <p className="hint">{MEMORY_REVIEW_CONFLICT_RULE}</p>
-        <p className="hint">{MEMORY_REVIEW_DUPLICATE_RULE}</p>
+      <div className="page-head split">
+        <div>
+          <h2>待核对</h2>
+          <p>在已经加载的事实里找出可能冲突或可能重复的一组，并排看有效期和来源。时间都是北京时间。</p>
+        </div>
+        {bundle?.origin === "query" ? (
+          <Button variant="secondary" onClick={onReturnQuery}>
+            返回查询
+          </Button>
+        ) : null}
+        {bundle?.origin === "graph" ? (
+          <Button variant="secondary" onClick={onReturnGraph}>
+            返回图谱
+          </Button>
+        ) : null}
       </div>
 
       {reviewError ? <div className="banner banner-danger">{reviewError}</div> : null}
       {traceError ? <div className="banner banner-danger">{traceError}</div> : null}
 
       {bundle == null ? (
-        <div className="card">
-          <h3>还没有交来事实</h3>
-          <p className="hint">
-            在查询页完成一次事实搜索，或在图谱页载入子图后，使用「待核对这些事实」或「待核对已画出的边」。核对只用那一批已经加载的事实。
-          </p>
-          <p className="hint">
-            样例演示：把模式改成样例，在查询页搜索「待核对样例」，再打开待核对。可以看到重叠的「当前负责人」，以及一对可能重复的代号。
-          </p>
-        </div>
+        <Feedback
+          tone="empty"
+          title="还没有交来事实"
+          action={
+            <Button onClick={onGoQuery}>去查询</Button>
+          }
+        >
+          先搜索事实，再点「待核对这些事实」。样例模式可以搜索「待核对样例」。
+        </Feedback>
       ) : (
         <>
           <p className="meta">
@@ -202,6 +215,13 @@ export function ReviewPage({
           ) : null}
         </>
       )}
+
+      <details className="fold">
+        <summary>匹配规则</summary>
+        <p>{MEMORY_REVIEW_SCOPE}</p>
+        <p>{MEMORY_REVIEW_CONFLICT_RULE}</p>
+        <p>{MEMORY_REVIEW_DUPLICATE_RULE}</p>
+      </details>
     </section>
   );
 }

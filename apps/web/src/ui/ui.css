@@ -283,7 +283,8 @@
 @media (max-width: 720px) {
   .btn,
   .rail-item,
-  .tab {
+  .tab,
+  .fold summary {
     min-height: 44px;
   }
 }

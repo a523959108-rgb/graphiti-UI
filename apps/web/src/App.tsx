@@ -8,6 +8,7 @@ import { IntegrationDiagnosticPage } from "./diagnostic/IntegrationDiagnosticPag
 import { DispatchPage } from "./dispatch/DispatchPage";
 import { WorkbenchPage } from "./workbench/WorkbenchPage";
 import type { GraphIntent } from "./intent";
+import { navigationHash, parseAppHash, type AppPage } from "./navigation/location";
 import { GraphPage } from "./pages/GraphPage";
 import { LogsPage } from "./pages/LogsPage";
 import { QueryPage } from "./pages/QueryPage";
@@ -20,48 +21,52 @@ import { SettingsPage } from "./settings/SettingsPage";
 import { StatusPage } from "./pages/StatusPage";
 import { WritePage } from "./pages/WritePage";
 
-type Page = "status" | "query" | "retrieval" | "activity" | "project" | "codync" | "write" | "dispatch" | "diagnostic" | "logs" | "graph" | "review" | "timeline" | "settings";
+type Page = AppPage;
 
-const PAGES: { id: Page; label: string }[] = [
-  { id: "status", label: "状态" },
-  { id: "query", label: "查询" },
-  { id: "retrieval", label: "检索测试" },
-  { id: "activity", label: "活动" },
-  { id: "project", label: "项目" },
-  { id: "codync", label: "任务" },
-  { id: "write", label: "写入" },
-  { id: "dispatch", label: "派单" },
-  { id: "diagnostic", label: INTEGRATION_DIAGNOSTIC_HANDOFF.navLabel },
-  { id: "logs", label: "日志" },
-  { id: "graph", label: "图谱" },
-  { id: "review", label: "待核对" },
-  { id: "timeline", label: "时间线" },
-  { id: "settings", label: "设置" },
+const PAGE_LABEL: Record<Page, string> = {
+  status: "状态",
+  query: "查询",
+  retrieval: "检索测试",
+  activity: "活动",
+  project: "项目工作台",
+  codync: "导入结论",
+  write: "写入",
+  dispatch: "派单",
+  diagnostic: INTEGRATION_DIAGNOSTIC_HANDOFF.navLabel,
+  logs: "日志",
+  graph: "图谱",
+  review: "待核对",
+  timeline: "时间线",
+  settings: "设置",
+};
+
+const NAV_GROUPS: { id: string; label: string; pages: Page[] }[] = [
+  { id: "memory", label: "查记忆", pages: ["query", "graph", "review", "timeline", "retrieval", "activity"] },
+  { id: "agents", label: "Agent 协作", pages: ["project", "codync", "dispatch", "write"] },
+  { id: "ops", label: "运维", pages: ["status", "logs", "diagnostic", "settings"] },
 ];
 
-function diagnosticIdFromHash(hash: string): string | null {
-  const bare = hash.replace(/^#/, "");
-  if (!bare.startsWith("diagnostic/")) return null;
-  const raw = decodeURIComponent(bare.slice("diagnostic/".length));
-  return isSubmissionId(raw) ? raw.toLowerCase() : null;
-}
+type QueryFocus = { nonce: number; target: "heading" | "query" | "selection" };
 
-function initialPage(): Page {
-  const hash = window.location.hash;
-  if (hash.startsWith("#workbench")) return "project";
-  if (hash.startsWith("#diagnostic")) return "diagnostic";
-  if (hash.startsWith("#dispatch")) return "dispatch";
-  return "status";
+function locationKey(hash: string): string {
+  const parsed = parseAppHash(hash);
+  return `${parsed.fellBack ? "status" : parsed.hash}|${parsed.page}|${parsed.submissionId ?? ""}`;
 }
 
 export function App() {
-  const [page, setPage] = useState<Page>(initialPage);
+  const [page, setPage] = useState<Page>(() => parseAppHash(window.location.hash).page);
+  const [locationHash, setLocationHash] = useState(() => window.location.hash);
   const [diagnosticHandoff, setDiagnosticHandoff] = useState(() => ({
-    submissionId: diagnosticIdFromHash(window.location.hash),
+    submissionId: parseAppHash(window.location.hash).submissionId,
     nonce: 0,
   }));
   const diagnosticRef = useRef(diagnosticHandoff);
   diagnosticRef.current = diagnosticHandoff;
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const appliedLocation = useRef(locationKey(window.location.hash));
+  const focusNonce = useRef(0);
+  const [queryFocus, setQueryFocus] = useState<QueryFocus | null>(null);
   const [codyncFocus, setCodyncFocus] = useState<{ botId: string; taskId: string; groupId: string } | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<StatusReport | null>(null);
@@ -89,27 +94,108 @@ export function App() {
     });
   }, [refreshStatus]);
 
+  const focusQuery = useCallback((target: QueryFocus["target"]) => {
+    focusNonce.current += 1;
+    setQueryFocus({ nonce: focusNonce.current, target });
+  }, []);
+
+  const applyLocation = useCallback((hash: string, focus: QueryFocus["target"] | null) => {
+    const next = parseAppHash(hash);
+    if (next.fellBack) {
+      const key = locationKey("#status");
+      appliedLocation.current = key;
+      if (window.location.hash !== "#status") {
+        const url = new URL(window.location.href);
+        url.hash = "status";
+        window.history.replaceState({ page: "status", from: null }, "", url);
+      }
+      setLocationHash("#status");
+      setPage("status");
+      return;
+    }
+    const key = locationKey(hash);
+    appliedLocation.current = key;
+    setLocationHash(window.location.hash);
+    setPage(next.page);
+    if (next.page === "diagnostic") {
+      const handoff = { submissionId: next.submissionId, nonce: diagnosticRef.current.nonce + 1 };
+      diagnosticRef.current = handoff;
+      setDiagnosticHandoff(handoff);
+    }
+    if (next.page === "query" && focus) focusQuery(focus);
+  }, [focusQuery]);
+
+  const navigate = useCallback((
+    nextPage: Page,
+    options?: { replace?: boolean; submissionId?: string | null; from?: Page | null; focus?: QueryFocus["target"] | null },
+  ) => {
+    const submissionId = options?.submissionId === undefined ? diagnosticRef.current.submissionId : options.submissionId;
+    const target = navigationHash(nextPage, window.location.hash, nextPage === "diagnostic" ? submissionId : null);
+    if (target == null) {
+      setPage(nextPage);
+      return;
+    }
+    const current = parseAppHash(window.location.hash);
+    const currentHash = current.page === "status" && current.hash === "" ? "status" : current.hash;
+    const same = !current.fellBack && current.page === nextPage && currentHash === target;
+    const url = new URL(window.location.href);
+    url.hash = target;
+    const state = { page: nextPage, from: options?.from ?? null };
+    if (options?.replace || same) window.history.replaceState(state, "", url);
+    else window.history.pushState(state, "", url);
+    applyLocation(`#${target}`, options?.focus ?? null);
+  }, [applyLocation]);
+
+  useEffect(() => {
+    const initial = parseAppHash(window.location.hash);
+    if (initial.fellBack) {
+      const url = new URL(window.location.href);
+      url.hash = "status";
+      window.history.replaceState({ page: "status", from: null }, "", url);
+      appliedLocation.current = locationKey("#status");
+    }
+    function onHash() {
+      const key = locationKey(window.location.hash);
+      if (key === appliedLocation.current && !parseAppHash(window.location.hash).fellBack) return;
+      applyLocation(window.location.hash, parseAppHash(window.location.hash).page === "query" ? "selection" : null);
+    }
+    window.addEventListener("hashchange", onHash);
+    window.addEventListener("popstate", onHash);
+    return () => {
+      window.removeEventListener("hashchange", onHash);
+      window.removeEventListener("popstate", onHash);
+    };
+  }, [applyLocation]);
   function openCodyncTask(botId: string, taskId: string, groupId: string) {
     setCodyncFocus({ botId, taskId, groupId });
-    setPage("codync");
+    navigate("codync", { from: page });
   }
 
   function openGraph(intent: Omit<GraphIntent, "nonce">) {
     nonceRef.current += 1;
     setGraphIntent({ ...intent, nonce: nonceRef.current });
-    setPage("graph");
+    navigate("graph", { from: pageRef.current });
   }
 
   function openReview(handoff: Omit<ReviewBundle, "nonce">) {
     reviewNonceRef.current += 1;
     setReviewBundle({ ...handoff, nonce: reviewNonceRef.current });
-    setPage("review");
+    navigate("review", { from: handoff.origin === "query" ? "query" : "graph" });
   }
 
   function openTimeline(handoff: Omit<TimelineBundle, "nonce">) {
     timelineNonceRef.current += 1;
     setTimelineBundle({ ...handoff, nonce: timelineNonceRef.current });
-    setPage("timeline");
+    navigate("timeline", { from: handoff.origin === "query" ? "query" : "graph" });
+  }
+
+  function returnTo(origin: "query" | "graph") {
+    const state = window.history.state as { from?: string } | null;
+    if (state?.from === origin) {
+      window.history.back();
+      return;
+    }
+    navigate(origin, { focus: origin === "query" ? "selection" : null });
   }
 
   function openDiagnostic(submissionId?: string) {
@@ -119,13 +205,11 @@ export function App() {
         : submissionId === ""
           ? null
           : diagnosticRef.current.submissionId;
-    const next = { submissionId: nextId, nonce: diagnosticRef.current.nonce + 1 };
-    diagnosticRef.current = next;
-    setDiagnosticHandoff(next);
-    setPage("diagnostic");
-    const url = new URL(window.location.href);
-    url.hash = nextId ? `diagnostic/${nextId}` : "diagnostic";
-    window.history.replaceState(null, "", url);
+    navigate("diagnostic", {
+      submissionId: nextId,
+      replace: pageRef.current === "diagnostic",
+      from: pageRef.current === "diagnostic" ? null : pageRef.current,
+    });
   }
 
   const sample = status?.mode === "sample";
@@ -156,40 +240,30 @@ export function App() {
       ) : null}
       <div className="body">
         <nav className="rail" aria-label="目的地">
-          {PAGES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={page === item.id ? "rail-item is-active" : "rail-item"}
-              aria-current={page === item.id ? "page" : undefined}
-              onClick={() => {
-                const url = new URL(window.location.href);
-                if (item.id === "project") {
-                  if (!url.hash.startsWith("#workbench")) url.hash = "workbench";
-                  window.history.replaceState(null, "", url);
-                  setPage(item.id);
-                  return;
-                }
-                if (item.id === "diagnostic") {
-                  openDiagnostic();
-                  return;
-                }
-                if (item.id === "dispatch") {
-                  url.hash = "dispatch";
-                  window.history.replaceState(null, "", url);
-                  setPage(item.id);
-                  return;
-                }
-                if (url.hash.startsWith("#workbench") || url.hash.startsWith("#diagnostic") || url.hash.startsWith("#dispatch")) {
-                  url.hash = "";
-                  window.history.replaceState(null, "", url);
-                }
-                setPage(item.id);
-              }}
-            >
-              <NavIcon id={item.id} />
-              <span>{item.label}</span>
-            </button>
+          {NAV_GROUPS.map((group) => (
+            <div key={group.id} className="rail-group" role="group" aria-labelledby={`rail-${group.id}`}>
+              <p id={`rail-${group.id}`} className="rail-group-label">{group.label}</p>
+              <div className="rail-group-items">
+                {group.pages.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={page === id ? "rail-item is-active" : "rail-item"}
+                    aria-current={page === id ? "page" : undefined}
+                    onClick={() => {
+                      if (id === "diagnostic") {
+                        openDiagnostic();
+                        return;
+                      }
+                      navigate(id, { focus: id === "query" ? "heading" : null });
+                    }}
+                  >
+                    <NavIcon id={id} />
+                    <span>{PAGE_LABEL[id]}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           ))}
         </nav>
         <main className="content">
@@ -205,13 +279,19 @@ export function App() {
               }}
             />
           ) : null}
-          {page === "query" ? (
-            <QueryPage settings={settings} onOpenGraph={openGraph} onOpenReview={openReview} onOpenTimeline={openTimeline} />
-          ) : null}
+          <QueryPage
+            settings={settings}
+            active={page === "query"}
+            focusRequest={queryFocus}
+            onOpenGraph={openGraph}
+            onOpenReview={openReview}
+            onOpenTimeline={openTimeline}
+          />
           {page === "retrieval" ? <RetrievalTestsPage settings={settings} onOpenGraph={openGraph} /> : null}
           {page === "activity" ? <ActivityPage /> : null}
           {page === "project" ? (
             <WorkbenchPage
+              key={locationHash || "#workbench"}
               onOpenDiagnostic={openDiagnostic}
               onOpenTask={openCodyncTask}
             />
@@ -241,8 +321,24 @@ export function App() {
           {page === "graph" ? (
             <GraphPage settings={settings} intent={graphIntent} onOpenReview={openReview} onOpenTimeline={openTimeline} />
           ) : null}
-          {page === "review" ? <ReviewPage bundle={reviewBundle} onOpenGraph={openGraph} /> : null}
-          {page === "timeline" ? <TimelinePage bundle={timelineBundle} onOpenGraph={openGraph} /> : null}
+          {page === "review" ? (
+            <ReviewPage
+              bundle={reviewBundle}
+              onOpenGraph={openGraph}
+              onReturnQuery={() => returnTo("query")}
+              onReturnGraph={() => returnTo("graph")}
+              onGoQuery={() => navigate("query", { focus: "query" })}
+            />
+          ) : null}
+          {page === "timeline" ? (
+            <TimelinePage
+              bundle={timelineBundle}
+              onOpenGraph={openGraph}
+              onReturnQuery={() => returnTo("query")}
+              onReturnGraph={() => returnTo("graph")}
+              onGoQuery={() => navigate("query", { focus: "query" })}
+            />
+          ) : null}
           {page === "settings" ? <SettingsPage /> : null}
         </main>
       </div>
