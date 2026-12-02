@@ -23,7 +23,8 @@
       "main.cjs",
       "preload.cjs",
       "setup.*",
-      "managed/service.cjs"
+      "managed/service.cjs",
+      "managed/models.cjs"
     ],
     "extraResources": [
       {
