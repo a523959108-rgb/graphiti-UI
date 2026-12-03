@@ -1,14 +1,209 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
-<link rel="stylesheet" href="setup.css"><title>Graphiti 服务中心</title>
-<main><header>Graphiti 共享记忆</header><h1>本机服务中心</h1>
-<p>在此 Mac 创建独立记忆库，使用本地模型写入和检索。关闭窗口后服务仍然运行。</p>
-<section><h2>新建或启动记忆库</h2><p>首次安装会准备 Graphiti、Relate 数据库，并从 Ollama 下载 Qwen2.5 7B 和 Qwen3 Embedding 0.6B，模型约 5.4 GB。后续启动复用已安装的组件。</p>
-<button id="start">安装并启动</button> <button id="pause" hidden>暂停下载</button> <button id="logs">打开服务目录与日志</button>
-</section>
-<section><h2>连接已有 Graphiti</h2><p>启动控制台，沿用原桌面工作台的配置和回执。默认连接本机 8765 端口；其他地址可在工作台「状态」中设置。</p>
-<button id="existing">使用已有记忆库</button></section>
-<p id="status" role="status"></p>
-<section><h2>写入第一条记忆</h2><p>进入工作台，选择「写入」保存一条记忆。抽取完成后，在「查询」输入自己的问题，打开来源核对原文。</p>
-<button id="desktop" disabled>打开桌面工作台</button> <button id="browser" disabled>用浏览器打开</button></section>
-</main><script src="setup.js"></script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Graphiti 服务中心</title>
+  <link rel="stylesheet" href="setup.css">
+  <script src="setup.js" defer></script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect class="mark-bg" width="32" height="32" rx="8"/>
+          <g class="mark-edges">
+            <line x1="16" y1="17" x2="8.5" y2="10"/>
+            <line x1="16" y1="17" x2="23.5" y2="9"/>
+            <line x1="16" y1="17" x2="24" y2="23.5"/>
+            <line x1="16" y1="17" x2="9" y2="24"/>
+            <line x1="8.5" y1="10" x2="23.5" y2="9"/>
+          </g>
+          <g class="mark-nodes">
+            <circle cx="16" cy="17" r="3.4"/>
+            <circle cx="8.5" cy="10" r="2.2"/>
+            <circle cx="23.5" cy="9" r="2.2"/>
+            <circle cx="24" cy="23.5" r="2.2"/>
+            <circle cx="9" cy="24" r="1.8"/>
+          </g>
+        </svg>
+        <div class="brand-text">
+          <strong>Graphiti</strong>
+          <span>服务中心</span>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="主导航">
+        <button id="homeTab" aria-label="服务中心" class="nav-item" type="button" aria-controls="home" aria-current="page">
+          <svg class="ico" viewBox="0 0 20 20" aria-hidden="true">
+            <rect x="3" y="3.5" width="14" height="5" rx="1.5"/>
+            <rect x="3" y="11.5" width="14" height="5" rx="1.5"/>
+            <circle cx="6" cy="6" r=".6"/><circle cx="6" cy="14" r=".6"/>
+          </svg>
+          <span class="nav-label">服务中心</span>
+        </button>
+        <button id="modelsTab" aria-label="模型设置" class="nav-item" type="button" aria-controls="models">
+          <svg class="ico" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M10 2.5l1.6 4.4 4.4 1.6-4.4 1.6L10 14.5l-1.6-4.4L4 8.5l4.4-1.6z"/>
+            <path d="M15.5 13.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>
+          </svg>
+          <span class="nav-label">模型设置</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <button id="logs" aria-label="打开服务目录与日志" class="nav-item subtle" type="button">
+          <svg class="ico" viewBox="0 0 20 20" aria-hidden="true">
+            <rect x="4" y="3" width="12" height="14" rx="2"/>
+            <line x1="7" y1="7.5" x2="13" y2="7.5"/>
+            <line x1="7" y1="10.5" x2="13" y2="10.5"/>
+            <line x1="7" y1="13.5" x2="10.5" y2="13.5"/>
+          </svg>
+          <span class="nav-label">日志</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <section id="home" class="view" aria-labelledby="readyTitle">
+        <header class="hero">
+          <svg class="hero-graph" viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="ring" cx="60" cy="60" r="30"/>
+            <g class="edges">
+              <line x1="60" y1="60" x2="24" y2="34"/>
+              <line x1="60" y1="60" x2="96" y2="28"/>
+              <line x1="60" y1="60" x2="100" y2="82"/>
+              <line x1="60" y1="60" x2="30" y2="94"/>
+              <line x1="60" y1="60" x2="62" y2="12"/>
+              <line x1="24" y1="34" x2="62" y2="12"/>
+              <line x1="96" y1="28" x2="100" y2="82"/>
+              <line x1="24" y1="34" x2="30" y2="94"/>
+            </g>
+            <g class="nodes">
+              <circle cx="24" cy="34" r="6"/>
+              <circle cx="96" cy="28" r="7"/>
+              <circle cx="100" cy="82" r="5.5"/>
+              <circle cx="30" cy="94" r="6.5"/>
+              <circle cx="62" cy="12" r="4.5"/>
+            </g>
+            <circle class="core" cx="60" cy="60" r="11"/>
+          </svg>
+          <div class="hero-text">
+            <p class="status-pill">
+              <span class="dot" aria-hidden="true"></span>
+              <span id="connectionState">正在检查</span>
+            </p>
+            <h1 id="readyTitle">开始使用共享记忆</h1>
+            <p id="active" class="meta">尚未连接记忆库</p>
+          </div>
+        </header>
+
+        <div class="launch">
+          <button id="desktop" disabled class="btn primary large" type="button">
+            <svg class="ico" viewBox="0 0 20 20" aria-hidden="true">
+              <rect x="2.5" y="4" width="15" height="12" rx="2"/>
+              <line x1="2.5" y1="7.5" x2="17.5" y2="7.5"/>
+            </svg>
+            打开工作台
+          </button>
+          <button id="browser" disabled class="btn large" type="button">在浏览器中打开</button>
+        </div>
+
+        <div class="setup">
+          <h2 class="section-label">
+            <span class="when-setup">选择记忆库</span>
+            <span class="when-ready">其他记忆库</span>
+          </h2>
+          <div class="choices">
+            <button id="start" class="choice recommended" type="button" aria-label="安装或启动本机记忆库" aria-describedby="startDesc">
+              <span class="choice-icon" aria-hidden="true">
+                <svg class="ico" viewBox="0 0 20 20">
+                  <rect x="2.5" y="4" width="15" height="10" rx="2"/>
+                  <line x1="6" y1="17" x2="14" y2="17"/>
+                  <line x1="10" y1="6.5" x2="10" y2="11.5"/>
+                  <line x1="7.5" y1="9" x2="12.5" y2="9"/>
+                </svg>
+              </span>
+              <span class="choice-body">
+                <span class="choice-title">本机记忆库</span>
+                <span id="startDesc" class="choice-desc">在这台 Mac 运行模型。首次下载约 5.4 GB，无需 API Key。</span>
+              </span>
+              <span class="choice-cta" aria-hidden="true">安装并启动</span>
+            </button>
+
+            <button id="existing" class="choice" type="button" aria-label="接入已有库" aria-describedby="existingDesc">
+              <span class="choice-icon" aria-hidden="true">
+                <svg class="ico" viewBox="0 0 20 20">
+                  <path d="M8.5 11.5l3-3"/>
+                  <path d="M7 9.5L5.2 11.3a2.6 2.6 0 0 0 3.7 3.7l1.8-1.8"/>
+                  <path d="M13 10.5l1.8-1.8a2.6 2.6 0 0 0-3.7-3.7L9.3 6.8"/>
+                </svg>
+              </span>
+              <span class="choice-body">
+                <span class="choice-title">接入已有库</span>
+                <span id="existingDesc" class="choice-desc">连接已在运行的 Graphiti 服务，再到工作台核对连接或导入。</span>
+              </span>
+              <span class="choice-cta" aria-hidden="true">连接</span>
+            </button>
+          </div>
+
+          <div class="progress-row">
+            <button id="pause" hidden class="btn small" type="button">暂停下载</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="models" class="view" aria-labelledby="modelsTitle" hidden>
+        <header class="view-head">
+          <h1 id="modelsTitle">模型设置</h1>
+          <p class="meta">选择抽取与向量模型的来源，测试通过后再应用。</p>
+        </header>
+
+        <form id="profile" class="profile">
+          <div class="provider-col">
+            <label class="field-label" for="provider">提供方</label>
+            <select id="provider" name="provider" size="4"><option value="managed" selected>本机托管 · 自动安装</option></select>
+            <p id="tip" class="tip" aria-live="polite"></p>
+          </div>
+
+          <div class="fields-col" id="remoteFields" hidden>
+            <div class="group">
+              <div class="field">
+                <label for="key">API Key</label>
+                <input id="key" name="key" type="password" maxlength="4096" aria-describedby="keyHelp" autocomplete="new-password" spellcheck="false" placeholder="粘贴 API Key">
+                <p id="keyHelp" class="help" aria-live="polite"></p>
+              </div>
+              <div class="field">
+                <label for="url">Base URL</label>
+                <input id="url" name="url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://">
+              </div>
+            </div>
+
+            <div class="group">
+              <div class="field">
+                <label for="chat">抽取模型</label>
+                <input id="chat" name="chat" type="text" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="field">
+                <label for="embedding">向量模型</label>
+                <input id="embedding" name="embedding" type="text" autocomplete="off" spellcheck="false">
+              </div>
+            </div>
+
+            <p id="disclosure" class="disclosure"></p>
+          </div>
+
+          <footer class="actionbar">
+            <button id="test" class="btn" type="button">测试连接</button>
+            <button id="apply" class="btn primary" type="submit">应用</button>
+          </footer>
+        </form>
+      </section>
+      <p class="service-feedback" id="status" role="status" aria-live="polite"></p>
+    </main>
+  </div>
+</body>
+</html>

@@ -4,6 +4,12 @@ import type { AsOfSelection } from "./p2";
 export type GraphJumpKind = "search" | "fact" | "node" | "episode";
 export type QueryTab = "facts" | "nodes" | "episodes";
 
+export interface MemorySearch {
+  query: string;
+  groupId: string;
+  fromWrite: boolean;
+}
+
 export interface GraphIntent {
   kind: GraphJumpKind;
   query: string;

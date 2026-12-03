@@ -1,3 +1,6 @@
+import type { AgentAccess } from "./agentAccess.js";
+import { mountAgentRoutes } from "./agentRoutes.js";
+import type { LibraryImports } from "./libraryImport.js";
 import { Hono } from "hono";
 import type { TaskDraftSnapshot } from "@graphiti-ui/domain";
 import {
@@ -51,6 +54,8 @@ import { mountStatic } from "./static.js";
 import type { SettingsStore } from "./settingsStore.js";
 
 export interface AppDeps {
+  agents?: AgentAccess;
+  libraries?: LibraryImports;
   settings: SettingsStore;
   logs: LogBuffer;
   mcp: McpClient;
@@ -76,6 +81,7 @@ export interface AppDeps {
 }
 
 function failureStatus(error: unknown): 400 | 403 | 502 | 500 {
+  if (error instanceof Error && error.name === "CodyncPermissionError") return 403;
   if (error instanceof ToolDeniedError) return 403;
   if (error instanceof SettingsError) return 400;
   if (error instanceof McpCallError) return 502;
@@ -113,7 +119,30 @@ export function createApp(deps: AppDeps): Hono {
     return c.json({ error: message }, failureStatus(error));
   });
 
-  app.get("/api/health", (c) => c.json({ ok: true, service: "graphiti-ui", bind: "loopback-only" }));
+  if (deps.agents) mountAgentRoutes(app, deps.agents, memoryDeps);
+  const libraries = deps.libraries;
+  if (libraries) {
+    app.use("/api/libraries/*", async (c, next) => {
+      if (deps.settings.current.mode !== "live") return c.json({ error: "请切换到实时模式使用已有库" }, 400);
+      if (c.req.method === "POST") {
+        if (!c.req.header("content-type")?.startsWith("application/json")) return c.json({ error: "需要 JSON 请求" }, 415);
+        const origin = c.req.header("origin");
+        if (origin && origin !== new URL(c.req.url).origin) return c.json({ error: "需要同源工作台" }, 403);
+      }
+      return next();
+    });
+    app.post("/api/libraries/inspect", async c => {
+      const body = await readObject(c);
+      return c.json(await libraries.inspect(body.address, textField(body, "token")));
+    });
+    app.get("/api/libraries/batches", async c => c.json(await libraries.list()));
+    app.get("/api/libraries/batches/:id", async c => c.json(await libraries.get(c.req.param("id"))));
+    app.post("/api/libraries/preview", async c => c.json(await libraries.preview(await readObject(c))));
+    app.post("/api/libraries/batches/:id/confirm", async c => c.json(await libraries.confirm(c.req.param("id"), (await readObject(c)).selected)));
+    app.post("/api/libraries/batches/:id/step", async c => c.json(await libraries.step(c.req.param("id"), textField(await readObject(c), "targetToken"))));
+  }
+
+  app.get("/api/health", (c) => c.json({ ok: true, service: "graphiti-ui", bind: "loopback-only", ...(deps.agents ? { agentAccess: 1, agentRoster: 5 } : {}) }));
 
   app.get("/api/settings", (c) => c.json(deps.settings.current));
 

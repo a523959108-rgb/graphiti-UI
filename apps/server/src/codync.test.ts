@@ -310,7 +310,7 @@ describe("Codync 客户端", () => {
       return { jsonrpc: "2.0", id: message.id, error: { message: "unexpected" } };
     });
     const caller = new CodyncCaller({
-      env: { CODYNC_MCP_TOKEN: TOKEN, PATH: "/usr/bin" },
+      env: { CODYNC_MCP_ARGV: JSON.stringify(["codync-host", "mcp"]), CODYNC_MCP_TOKEN: TOKEN, PATH: "/usr/bin" },
       spawn: spawnImpl,
     });
     expect(caller.transport).toBe("stdio");
@@ -962,4 +962,18 @@ describe("Codync 活动标记", () => {
     expect(both[0]?.codync).toBeNull();
     expect(both[0]?.source.id).toBe(items[0]?.source.id);
   });
+});
+
+it("Codync 2.56 uses a real newline-framed child and reports scoped denial", async () => {
+  const script = `
+    require("node:readline").createInterface({input:process.stdin}).on("line", line => {
+      const req = JSON.parse(line);
+      if (!req.id) return;
+      const result = req.method === "initialize" ? {protocolVersion:req.params.protocolVersion} :
+        {isError:true,content:[{type:"text",text:"permission denied"}]};
+      process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:req.id,result}) + "\\n");
+    });`;
+  const caller = new CodyncCaller({env:{...process.env, CODYNC_MCP_ARGV:JSON.stringify([process.execPath,"-e",script]), CODYNC_MCP_FRAMING:"ndjson", CODYNC_MCP_URL:""}});
+  await caller.probe();
+  await expect(caller.listDone()).rejects.toMatchObject({name:"CodyncPermissionError"});
 });

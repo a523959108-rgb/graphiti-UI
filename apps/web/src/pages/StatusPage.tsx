@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Settings, StatusReport } from "@graphiti-ui/domain";
 import { api } from "../api";
 import { formatBeijing } from "../format";
@@ -8,31 +8,25 @@ export function StatusPage({
   status,
   error,
   onRefresh,
-  onSettings,
+  onOpenSettings,
 }: {
   settings: Settings | null;
   status: StatusReport | null;
   error: string | null;
   onRefresh: () => Promise<void>;
-  onSettings: (next: Settings) => Promise<void>;
+  onOpenSettings: () => void;
 }) {
-  const [draft, setDraft] = useState<Settings | null>(settings);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-
-  useEffect(() => setDraft(settings), [settings]);
 
   const listening = status?.listener.listening ?? false;
   const owns = status?.consoleOwnsProcess ?? false;
   const sample = status?.mode === "sample";
   const savedCommand = settings?.startCommand.length ?? 0;
-  const draftCommand = draft?.startCommand.length ?? 0;
   const startReason = sample
     ? "样例模式只改内存，不会启动 Graphiti。"
     : savedCommand === 0
-      ? draftCommand > 0
-        ? "启动命令还没保存。保存后，端口空闲时才会启动。"
-        : "没有配置启动命令。默认不启动，避免第二个写入进程。"
+      ? "可以在连接设置的高级设置中配置启动命令。"
       : listening
         ? "端口上已有服务。本控制台不会再启动一个写入者。"
         : "端口空闲，可以按已保存的参数启动。";
@@ -59,6 +53,7 @@ export function StatusPage({
           <p>探测已经在跑的 Graphiti。写入只走它的 MCP，本控制台不打开 Relate 文件。</p>
         </div>
         <div className="button-row">
+          <button className="btn btn-ghost" type="button" onClick={onOpenSettings}>连接设置</button>
           <button className="btn" type="button" disabled={Boolean(busy)} onClick={() => run("检查", onRefresh)}>
             {busy === "检查" ? "检查中" : "重新检查"}
           </button>
@@ -176,97 +171,6 @@ export function StatusPage({
         ) : null}
       </article>
 
-      {draft ? (
-        <SettingsCard
-          draft={draft}
-          busy={busy === "保存"}
-          onChange={setDraft}
-          onSave={() => run("保存", () => onSettings(draft))}
-        />
-      ) : null}
     </section>
-  );
-}
-
-function SettingsCard({
-  draft,
-  busy,
-  onChange,
-  onSave,
-}: {
-  draft: Settings;
-  busy: boolean;
-  onChange: (next: Settings) => void;
-  onSave: () => void;
-}) {
-  function patch(partial: Partial<Settings>) {
-    onChange({ ...draft, ...partial });
-  }
-
-  return (
-    <article className="card stack">
-      <h3>连接设置</h3>
-      <div className="form-grid">
-        <label>
-          MCP 地址
-          <input value={draft.mcpUrl} onChange={(event) => patch({ mcpUrl: event.target.value })} />
-          <span className="hint">默认 http://127.0.0.1:8765/mcp。已保存的 /mcp/ 会在请求前收成无尾斜杠，不会跟随重定向。</span>
-        </label>
-        <label>
-          默认分组
-          <input value={draft.groupId} onChange={(event) => patch({ groupId: event.target.value })} />
-        </label>
-        <label>
-          模式
-          <select value={draft.mode} onChange={(event) => patch({ mode: event.target.value as Settings["mode"] })}>
-            <option value="live">实时：读写 127.0.0.1 上的 Graphiti</option>
-            <option value="sample">样例：只改本进程内存</option>
-          </select>
-        </label>
-        <label>
-          抽取模型（只用于展示）
-          <input value={draft.modelLabel} onChange={(event) => patch({ modelLabel: event.target.value })} />
-        </label>
-        <label>
-          向量模型（只用于展示）
-          <input value={draft.embedderLabel} onChange={(event) => patch({ embedderLabel: event.target.value })} />
-        </label>
-        <label>
-          向量维度（只用于展示）
-          <input
-            value={draft.embeddingDimensions}
-            onChange={(event) => patch({ embeddingDimensions: event.target.value })}
-          />
-        </label>
-        <label className="span-2">
-          外部日志绝对路径
-          <input
-            value={draft.logFilePath}
-            placeholder="/absolute/path/mcp.log"
-            onChange={(event) => patch({ logFilePath: event.target.value })}
-          />
-        </label>
-        <label className="span-2">
-          启动命令，每行一个参数。留空则不能启动。
-          <textarea
-            rows={4}
-            value={draft.startCommand.join("\n")}
-            onChange={(event) =>
-              patch({
-                startCommand: event.target.value
-                  .split("\n")
-                  .map((item) => item.trim())
-                  .filter(Boolean),
-              })
-            }
-          />
-        </label>
-      </div>
-      <div className="button-row">
-        <button className="btn" type="button" disabled={busy} onClick={onSave}>
-          {busy ? "保存中" : "保存设置"}
-        </button>
-      </div>
-    </article>
   );
 }

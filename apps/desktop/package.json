@@ -22,11 +22,17 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "workbench-preload.cjs",
       "setup.*",
       "managed/service.cjs",
-      "managed/models.cjs"
+      "managed/models.cjs",
+      "managed/providers.cjs"
     ],
     "extraResources": [
+      { "from": "managed/graphiti-agents", "to": "graphiti-agents" },
+      { "from": "../server/agents-cli.cjs", "to": "agents-cli.cjs" },
+      { "from": "../server/acp-memory.cjs", "to": "acp-memory.cjs" },
+      { "from": "../server/agent-bridge.cjs", "to": "agent-bridge.cjs" },
       {
         "from": "dist",
         "to": "."
@@ -34,6 +40,10 @@
       {
         "from": "../web/dist",
         "to": "web"
+      },
+      {
+        "from": "managed/model-engine.py",
+        "to": "model-engine.py"
       }
     ],
     "mac": {
@@ -43,6 +53,7 @@
       ]
     },
     "npmRebuild": false,
-    "afterPack": "managed/sign-test-build.cjs"
+    "afterPack": "managed/sign-test-build.cjs",
+    "afterSign": "managed/notarize-app.cjs"
   }
 }

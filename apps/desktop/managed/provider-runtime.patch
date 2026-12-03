@@ -1,0 +1,29 @@
+--- a/site/graphiti_core/embedder/openai.py
++++ b/site/graphiti_core/embedder/openai.py
+@@ -16,0 +17 @@
++import os
+@@ -58 +59 @@
+-            input=input_data, model=self.config.embedding_model
++            input=input_data, model=self.config.embedding_model, encoding_format="float"
+@@ -63,4 +64,13 @@
+-        result = await self.client.embeddings.create(
+-            input=input_data_list, model=self.config.embedding_model
+-        )
+-        return [embedding.embedding[: self.config.embedding_dim] for embedding in result.data]
++        if not input_data_list:
++            return []
++        size = int(os.environ.get('GRAPHITI_EMBED_BATCH_SIZE') or len(input_data_list))
++        vectors = []
++        for start in range(0, len(input_data_list), size):
++            result = await self.client.embeddings.create(
++                input=input_data_list[start:start + size],
++                model=self.config.embedding_model,
++                encoding_format='float',
++            )
++            vectors.extend(item.embedding[:self.config.embedding_dim]
++                           for item in sorted(result.data, key=lambda item: item.index))
++        return vectors
+--- a/graphiti/mcp_server/src/services/factories.py
++++ b/graphiti/mcp_server/src/services/factories.py
+@@ -479,0 +480 @@
++                        model=config.model,

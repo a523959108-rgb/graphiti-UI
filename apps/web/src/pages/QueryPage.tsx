@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AS_OF_LABEL,
   asOfCutoff,
@@ -15,7 +15,7 @@ import {
 import { api } from "../api";
 import { formatBeijing } from "../format";
 import { colorFor } from "../graph/colors";
-import type { GraphIntent, QueryTab } from "../intent";
+import type { GraphIntent, MemorySearch, QueryTab } from "../intent";
 import {
   AsOfDateControl,
   CopyEvidenceButton,
@@ -36,19 +36,22 @@ interface LastSearchMeta {
 }
 
 export function QueryPage({
+  initialSearch,
   settings,
   onOpenGraph,
   onOpenReview,
   onOpenTimeline,
 }: {
+  initialSearch: MemorySearch | null;
   settings: Settings | null;
   onOpenGraph: (intent: Omit<GraphIntent, "nonce">) => void;
   onOpenReview: (handoff: ReviewHandoff) => void;
   onOpenTimeline: (handoff: TimelineHandoff) => void;
 }) {
   const [tab, setTab] = useState<QueryTab>("facts");
-  const [query, setQuery] = useState("");
-  const [groupId, setGroupId] = useState(settings?.groupId ?? "main");
+  const [query, setQuery] = useState(initialSearch?.query ?? "");
+  const started = useRef(false);
+  const [groupId, setGroupId] = useState(initialSearch?.groupId ?? settings?.groupId ?? "main");
   const [limit, setLimit] = useState(10);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,9 +71,9 @@ export function QueryPage({
 
   useEffect(() => {
     const next = settings?.groupId;
-    if (!next) return;
+    if (!next || initialSearch) return;
     setGroupId((current) => (current === "main" ? next : current));
-  }, [settings?.groupId]);
+  }, [settings?.groupId, initialSearch]);
 
   async function runSearch(params: { tab: QueryTab; query: string; groupId: string; limit: number }) {
     setError(null);
@@ -122,6 +125,12 @@ export function QueryPage({
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (!initialSearch || started.current) return;
+    started.current = true;
+    void runSearch({tab: "facts", query: initialSearch.query, groupId: initialSearch.groupId, limit: 10});
+  }, [initialSearch]);
 
   async function markExpected(fact: MemoryFact) {
     const meta = lastMeta.facts;
@@ -225,7 +234,7 @@ export function QueryPage({
     <section className="page">
       <div className="page-head">
         <h2>查询</h2>
-        <p>事实和节点需要查询词。近期片段按分组读取，不跑语义搜索。点击结果可带上下文精准跳到图谱。</p>
+        <p>查找事实、节点和近期原文。从结果可打开图谱，核对来源。</p>
       </div>
 
       <div className="query-top-row">
@@ -355,6 +364,10 @@ export function QueryPage({
               ? `（原始 ${facts.length} 条，已按截至 ${asOf.asOfDate} 筛选）`
               : "。"}
           </span>
+          {tab === "facts" && facts?.length === 0 && initialSearch?.fromWrite &&
+            activeMeta.query === initialSearch.query && activeMeta.groupId === initialSearch.groupId && (
+              <p role="status">这条记忆已提交，索引可能还在处理。稍后点「搜索」重查即可。</p>
+            )}
           {tab !== "episodes" && activeMeta.query ? (
             <button
               type="button"

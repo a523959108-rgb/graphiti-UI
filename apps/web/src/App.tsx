@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Settings, StatusReport } from "@graphiti-ui/domain";
+import { HomePage } from "./pages/HomePage";
+import { LibraryImportPage } from "./pages/LibraryImportPage";
 import { ActivityPage } from "./activity/ActivityPage";
 import { api } from "./api";
 import { CodyncPage } from "./codync/CodyncPage";
-import type { GraphIntent } from "./intent";
+import type { GraphIntent, MemorySearch } from "./intent";
 import { GraphPage } from "./pages/GraphPage";
 import { LogsPage } from "./pages/LogsPage";
 import { QueryPage } from "./pages/QueryPage";
@@ -12,30 +14,26 @@ import type { ReviewBundle } from "./review/handoff";
 import { ReviewPage } from "./review/ReviewPage";
 import type { TimelineBundle } from "./timeline/handoff";
 import { TimelinePage } from "./timeline/TimelinePage";
-import { SourceAliasPage } from "./settings/SourceAliasPage";
+import { AgentAccessPage } from "./settings/AgentAccessPage";
+import { SettingsPage } from "./settings/SettingsPage";
 import { StatusPage } from "./pages/StatusPage";
 import { DispatchPage } from "./dispatch/DispatchPage";
 import { WritePage } from "./pages/WritePage";
 
-type Page = "status" | "query" | "retrieval" | "activity" | "codync" | "write" | "dispatch" | "logs" | "graph" | "review" | "timeline" | "settings";
-
-const PAGES: { id: Page; label: string }[] = [
-  { id: "status", label: "状态" },
-  { id: "query", label: "查询" },
-  { id: "retrieval", label: "检索测试" },
-  { id: "activity", label: "活动" },
-  { id: "codync", label: "任务" },
-  { id: "write", label: "写入" },
-  { id: "dispatch", label: "派单" },
-  { id: "logs", label: "日志" },
-  { id: "graph", label: "图谱" },
-  { id: "review", label: "待核对" },
-  { id: "timeline", label: "时间线" },
-  { id: "settings", label: "设置" },
-];
+const navigation = [
+  { title: "记忆", items: [["home", "记忆库"], ["query", "查询"], ["write", "写入"], ["graph", "图谱"], ["timeline", "时间线"]] },
+  { title: "整理", items: [["libraries", "旧库导入"], ["review", "待核对"], ["retrieval", "检索测试"]] },
+  { title: "协作", items: [["agents", "客户端接入"], ["codync", "Codync 任务"], ["dispatch", "派单"], ["activity", "活动"]] },
+  { title: "系统", items: [["status", "状态"], ["logs", "日志"], ["settings", "设置"]] },
+] as const;
+type Page = (typeof navigation)[number]["items"][number][0];
 
 export function App() {
-  const [page, setPage] = useState<Page>("status");
+  const [page, setPage] = useState<Page>("home");
+  const [initialSearch, setInitialSearch] = useState<MemorySearch | null>(null);
+  const [visitedSettings, setVisitedSettings] = useState(false);
+  const [hasWritten, setHasWritten] = useState(false);
+  const focusSearch = useRef(false);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<StatusReport | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -47,12 +45,10 @@ export function App() {
   const timelineNonceRef = useRef(0);
 
   const refreshStatus = useCallback(async () => {
-    const [nextSettings, nextStatus] = await Promise.all([
-      api<Settings>("/api/settings"),
-      api<StatusReport>("/api/status"),
+    await Promise.all([
+      api<Settings>("/api/settings").then(setSettings),
+      api<StatusReport>("/api/status").then(setStatus),
     ]);
-    setSettings(nextSettings);
-    setStatus(nextStatus);
     setError(null);
   }, []);
 
@@ -83,66 +79,85 @@ export function App() {
   const sample = status?.mode === "sample";
   const liveUp = status?.mode === "live" && status.listener.listening;
 
+  function navigate(next: Page) {
+    setInitialSearch(null);
+    if (next === "settings") setVisitedSettings(true);
+    if (next === "write") setHasWritten(true);
+    setPage(next);
+    window.scrollTo(0, 0);
+  }
+  function search(query: string, groupId: string, fromWrite = false) {
+    setInitialSearch({ query, groupId, fromWrite });
+    setPage("query");
+    window.scrollTo(0, 0);
+  }
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k" || event.isComposing) return;
+      event.preventDefault();
+      if (page === "home") document.getElementById("home-search")?.focus();
+      else { focusSearch.current = true; navigate("home"); }
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [page]);
+  useEffect(() => {
+    if (page === "home" && focusSearch.current) {
+      document.getElementById("home-search")?.focus();
+      focusSearch.current = false;
+    }
+  }, [page]);
+
+  const section = navigation.find(group => group.items.some(([id]) => id === page))!;
+  const current = section.items.find(([id]) => id === page)!;
   return (
-    <div className="shell">
-      <header className="topbar">
-        <div className="brand">
-          <Logo />
-          <div>
-            <h1>Graphiti 共享记忆</h1>
-            <p>本机控制台 · 只监听 127.0.0.1</p>
-          </div>
-        </div>
-        <div className="topbar-meta">
-          <span className={sample ? "pill pill-amber" : liveUp ? "pill pill-ok" : "pill pill-muted"}>
-            <span className="pill-dot" aria-hidden="true" />
-            {sample ? "样例模式" : liveUp ? "运行中" : status ? "未连接" : "正在检查"}
-          </span>
-          <span className="pill pill-muted">分组 {status?.groupId ?? settings?.groupId ?? "main"}</span>
-        </div>
-      </header>
-      {sample ? (
-        <div className="sample-strip" role="status">
-          样例模式：数据只在本进程内存里，不会写入 Graphiti。
-        </div>
-      ) : null}
-      <div className="body">
-        <nav className="rail" aria-label="目的地">
-          {PAGES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={page === item.id ? "rail-item is-active" : "rail-item"}
-              aria-current={page === item.id ? "page" : undefined}
-              onClick={() => setPage(item.id)}
-            >
-              <NavIcon id={item.id} />
-              <span>{item.label}</span>
-            </button>
-          ))}
+    <div className="workspace">
+      <aside className="workspace-sidebar">
+        <div className="workspace-brand"><Logo/><strong>Graphiti</strong></div>
+        <nav aria-label="工作台导航" className="workspace-nav">
+          {navigation.map(group => <div key={group.title} className="nav-group">
+            <p>{group.title}</p>
+            {group.items.map(([id,label]) => <button key={id} type="button" aria-current={id === page ? "page" : undefined} onClick={() => navigate(id)}>
+              <NavIcon id={id}/><span>{label}</span>
+            </button>)}
+          </div>)}
         </nav>
-        <main className="content">
+      </aside>
+      <div className="workspace-pane">
+        <header className="workspace-bar">
+          <div className="workspace-crumb"><span>{section.title}</span><span aria-hidden="true">/</span><strong>{current[1]}</strong></div>
+          <select className="mobile-pages" aria-label="前往页面" value={page} onChange={e => navigate(e.target.value as Page)}>
+            {navigation.map(group => <optgroup label={group.title} key={group.title}>{group.items.map(([id,label]) => <option key={id} value={id}>{label}</option>)}</optgroup>)}
+          </select>
+          <button type="button" className="runtime-state" data-state={sample ? "sample" : liveUp ? "live" : "offline"} onClick={() => navigate("status")}>
+            <i aria-hidden="true"/>{sample ? "样例模式" : liveUp ? "Graphiti 运行中" : (status || error) ? "Graphiti 未连接" : "正在检查 Graphiti"}
+          </button>
+        </header>
+        <main className="workspace-content">
+          {sample && <div className="sample-note" role="status">{page === "agents" ? "样例模式 · 可查看已有授权，连接新客户端需要实时记忆库" : "样例工作区 · 本次操作仅保存在演示数据中"}</div>}
+          {page === "home" && error && <div className="banner banner-danger" role="alert">{error} <button className="text-button" onClick={() => navigate("status")}>检查连接</button></div>}
+          {page === "home" && <HomePage settings={settings} connectionFailed={Boolean(error)} connected={Boolean(liveUp)} onWrite={() => navigate("write")} onSearch={search}
+            onStatus={() => navigate("status")} onEpisode={episode => openGraph({kind:"episode",query:"",highlight:episode.uuid,groupId:episode.group_id,episodeName:episode.name,episode,sourceTab:"episodes"})}/>}
           {page === "status" ? (
             <StatusPage
               settings={settings}
               status={status}
               error={error}
               onRefresh={refreshStatus}
-              onSettings={async (next) => {
-                await api("/api/settings", { method: "PUT", body: JSON.stringify(next) });
-                await refreshStatus();
-              }}
+              onOpenSettings={() => navigate("settings")}
             />
           ) : null}
           {page === "query" ? (
-            <QueryPage settings={settings} onOpenGraph={openGraph} onOpenReview={openReview} onOpenTimeline={openTimeline} />
+            <QueryPage initialSearch={initialSearch} settings={settings} onOpenGraph={openGraph} onOpenReview={openReview} onOpenTimeline={openTimeline} />
           ) : null}
           {page === "retrieval" ? <RetrievalTestsPage settings={settings} onOpenGraph={openGraph} /> : null}
           {page === "activity" ? <ActivityPage /> : null}
+          {page === "libraries" && settings ? <LibraryImportPage settings={settings} /> : null}
+          {page === "agents" && (settings
+            ? <AgentAccessPage settings={settings} changeLibrary={() => navigate("settings")}/>
+            : <p role="status">{error || "正在读取记忆库设置…"} {error && <button className="text-button" onClick={() => navigate("settings")}>连接设置</button>}</p>)}
           {page === "codync" ? <CodyncPage /> : null}
-          {page === "write" ? (
-            <WritePage settings={settings} liveConnected={Boolean(liveUp)} onOpenGraph={openGraph} />
-          ) : null}
+          {hasWritten && <div hidden={page !== "write"}><WritePage settings={settings} liveConnected={Boolean(liveUp)} onOpenGraph={openGraph} onSearch={(query, groupId) => search(query, groupId, true)}/></div>}
           {page === "dispatch" ? <DispatchPage /> : null}
           {page === "logs" ? <LogsPage /> : null}
           {page === "graph" ? (
@@ -150,7 +165,14 @@ export function App() {
           ) : null}
           {page === "review" ? <ReviewPage bundle={reviewBundle} onOpenGraph={openGraph} /> : null}
           {page === "timeline" ? <TimelinePage bundle={timelineBundle} onOpenGraph={openGraph} /> : null}
-          {page === "settings" ? <SourceAliasPage /> : null}
+          {visitedSettings && <div hidden={page !== "settings"}><SettingsPage onOpenAgents={() => navigate("agents")} settings={settings} error={error}
+            onRefresh={() => refreshStatus().catch(caught => setError(caught instanceof Error ? caught.message : "读取失败"))}
+            onSave={async (next) => {
+              const saved = await api<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(next) });
+              setSettings(saved);
+              void refreshStatus().catch(() => setError("设置已保存。服务状态暂时无法刷新。"));
+            }}
+          /></div>}
         </main>
       </div>
     </div>
@@ -160,11 +182,9 @@ export function App() {
 function Logo() {
   return (
     <svg className="logo" viewBox="0 0 32 32" aria-hidden="true">
-      <rect x="2" y="5" width="14" height="14" rx="4.5" fill="#1e6b43" />
-      <rect x="16" y="13" width="14" height="14" rx="4.5" fill="#c4622d" />
-      <path d="M12.5 13.5h7" stroke="#fbf7f1" strokeWidth="1.8" strokeLinecap="round" />
-      <circle cx="9" cy="12" r="2" fill="#fbf7f1" />
-      <circle cx="23" cy="20" r="2" fill="#fbf7f1" />
+      <rect width="32" height="32" rx="9" fill="currentColor"/>
+      <path d="M16 17 8.5 10l15-1-7.5 8 8 6.5m-8-6.5-7 7" fill="none" stroke="white" strokeWidth="1.4" strokeLinejoin="round"/>
+      <g fill="white"><circle cx="16" cy="17" r="3.4"/><circle cx="8.5" cy="10" r="2.2"/><circle cx="23.5" cy="9" r="2.2"/><circle cx="24" cy="23.5" r="2.2"/><circle cx="9" cy="24" r="1.8"/></g>
     </svg>
   );
 }
@@ -180,6 +200,8 @@ function NavIcon({ id }: { id: Page }) {
     strokeLinejoin: "round" as const,
     "aria-hidden": true,
   };
+  if (id === "home") return <svg {...props}><path d="m3 8 7-5 7 5v8H3z"/><path d="M8 16v-5h4v5"/></svg>;
+  if (id === "libraries") return <svg {...props}><path d="M3 5h8l2 2h4v9H3z"/><path d="M10 8v5m-2-2 2 2 2-2"/></svg>;
   if (id === "status") {
     return (
       <svg {...props}>
@@ -216,6 +238,7 @@ function NavIcon({ id }: { id: Page }) {
       </svg>
     );
   }
+  if (id === "agents") return <svg {...props}><circle cx="8" cy="7" r="2.5"/><path d="M3 16v-1a5 5 0 0 1 10 0v1m.5-11a2.5 2.5 0 0 1 0 5m1.5 2a4 4 0 0 1 2 3.5"/></svg>;
   if (id === "codync") {
     return (
       <svg {...props}>

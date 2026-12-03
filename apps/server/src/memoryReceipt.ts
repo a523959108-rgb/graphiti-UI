@@ -25,7 +25,7 @@ import type { ReceiptStore } from "./receiptStore.js";
 import type { SettingsStore } from "./settingsStore.js";
 
 export interface MemoryReceiptDeps {
-  settings: SettingsStore;
+  settings: Pick<SettingsStore, "current">;
   logs: LogBuffer;
   mcp: McpClient;
   sample: SampleMemory;
@@ -36,9 +36,9 @@ export interface MemoryReceiptDeps {
 export async function submitMemory(
   deps: MemoryReceiptDeps,
   body: Record<string, unknown>,
+  submissionId: string = crypto.randomUUID(),
 ): Promise<{ status: 200 | 504; payload: Record<string, unknown> }> {
   const original = readCorrection(body.correction);
-  const submissionId = crypto.randomUUID();
   const userSource = textField(body, "sourceDescription");
   const input = {
     name: textField(body, "name"),

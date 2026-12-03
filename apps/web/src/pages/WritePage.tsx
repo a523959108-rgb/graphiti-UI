@@ -8,9 +8,11 @@ export function WritePage({
   settings,
   liveConnected,
   onOpenGraph,
+  onSearch,
 }: {
   settings: Settings | null;
   liveConnected: boolean;
+  onSearch: (query: string, groupId: string) => void;
   onOpenGraph: (intent: Omit<GraphIntent, "nonce">) => void;
 }) {
   const sample = settings?.mode === "sample";
@@ -26,6 +28,7 @@ export function WritePage({
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receiptKey, setReceiptKey] = useState(0);
+  const [lastWrite, setLastWrite] = useState<{query: string; group: string} | null>(null);
 
   useEffect(() => {
     const next = settings?.groupId;
@@ -39,10 +42,7 @@ export function WritePage({
     setError(null);
     setMessage(null);
     setUnconfirmed(false);
-    if (!name.trim()) {
-      setError("名称不能是空的");
-      return;
-    }
+    const title = name.trim() || Array.from(body.trim().split("\n")[0]).slice(0, 48).join("");
     if (!body.trim()) {
       setError("内容不能是空的");
       return;
@@ -63,13 +63,14 @@ export function WritePage({
     setBusy(true);
     try {
       const result = await submitMemory({
-        name: name.trim(),
+        name: title,
         body,
         source,
         sourceDescription,
         groupId: groupId.trim() || settings?.groupId || "main",
         ...(parsedReferenceTime ? { referenceTime: parsedReferenceTime } : {}),
       });
+      setLastWrite({ query: title, group: groupId.trim() || settings?.groupId || "main" });
       setMessage(result.message);
       setUnconfirmed(result.outcome === "unconfirmed");
       setReceiptKey((value) => value + 1);
@@ -83,13 +84,13 @@ export function WritePage({
   return (
     <section className="page">
       <div className="page-head">
-        <h2>写入</h2>
+        <h2>写入记忆</h2>
         <p>
           {sample
             ? "当前是样例模式。这条记忆只留在本进程内存里，不会写入 Graphiti。"
             : disconnected
               ? "实时模式还没有连上 Graphiti。写入已禁用，不会把这条记忆改存到样例里。"
-              : "调用已有 MCP 的 add_memory。服务端先入队，再在后台抽取实体和关系，所以不会立刻出现在搜索里。"}
+              : "写下要记住的事实。提交后可查看回执，索引完成后就能搜回。"}
         </p>
       </div>
       <form
@@ -100,13 +101,10 @@ export function WritePage({
         }}
       >
         <label>
-          名称
-          <input value={name} placeholder="例如：今日备忘" onChange={(event) => setName(event.target.value)} />
-        </label>
-        <label>
-          内容
+          <span id="memory-body-label">内容</span>
           <textarea
-            rows={7}
+            aria-labelledby="memory-body-label"
+            rows={5}
             value={body}
             placeholder={
               source === "json" ? '例如：{"topic": "回环校验", "status": "已启用"}' : "用完整的句子写下要记住的事实。"
@@ -114,6 +112,9 @@ export function WritePage({
             onChange={(event) => setBody(event.target.value)}
           />
         </label>
+        <details className="write-options">
+          <summary>标题、来源与分组</summary>
+          <label>标题（可选）<input value={name} placeholder="默认取正文第一行" onChange={event => setName(event.target.value)}/></label>
         <div className="form-grid">
           <label>
             来源类型
@@ -162,6 +163,7 @@ export function WritePage({
               : "留空则提交时不传 referenceTime / reference_time 字段，由服务端按默认时间处理。"}
           </p>
         </div>
+        </details>
         <div className="button-row end">
           <button className="btn" type="submit" disabled={busy || disconnected}>
             {busy ? "提交中…" : sample ? "写入样例" : "写入"}
@@ -173,22 +175,23 @@ export function WritePage({
           <p>{message}</p>
           {unconfirmed ? (
             <span className="hint">请在下方「写入回执」点击「查一下是否已提交」，不要重复提交。</span>
-          ) : (
+          ) : lastWrite ? (
+            <div className="button-row"><button type="button" className="btn btn-sm" onClick={() => onSearch(lastWrite.query, lastWrite.group)}>搜回这条记忆</button>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={() =>
                 onOpenGraph({
                   kind: "search",
-                  query: name.trim(),
+                  query: lastWrite.query,
                   highlight: null,
-                  groupId: groupId.trim() || settings?.groupId || "main",
+                  groupId: lastWrite.group,
                 })
               }
             >
-              用该名称刷新图谱
-            </button>
-          )}
+              在图谱中查看
+            </button></div>
+          ) : null}
         </div>
       ) : null}
       {error ? <div className="banner banner-danger">{error}</div> : null}

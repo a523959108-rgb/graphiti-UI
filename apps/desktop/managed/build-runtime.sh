@@ -21,6 +21,7 @@ uv python install --no-bin 3.12.13
 pythonroot="$UV_PYTHON_INSTALL_DIR/cpython-3.12.13-macos-aarch64-none"
 cp -R "$pythonroot" "$runtime/python"
 uv pip install --no-config --only-binary :all: --require-hashes --target "$runtime/site" --python "$runtime/python/bin/python3" -r requirements.txt
+patch -s -d "$runtime" -p1 < provider-runtime.patch
 archive="$assets/ollama-darwin.tgz"
 if [[ ! -f "$archive" ]]; then
   curl -fL --retry 3 https://github.com/ollama/ollama/releases/download/v0.40.19/ollama-darwin.tgz -o "$archive.part"
@@ -28,5 +29,8 @@ if [[ ! -f "$archive" ]]; then
 fi
 echo "c335802128e9ac33fc0599fa9da661c3d44fbe0dc0176bb6a2f4134386205942  $archive" | shasum -a 256 -c -
 tar xzf "$archive" -C "$runtime/ollama"
+if [[ "${GRAPHITI_OFFICIAL_BUILD:-}" == 1 ]]; then
+  /usr/bin/python3 "$PWD/sign-runtime.py" "$runtime"
+fi
 COPYFILE_DISABLE=1 tar czf ../dist/runtime.tgz.part -C "$runtime" .
 mv ../dist/runtime.tgz.part ../dist/runtime.tgz
