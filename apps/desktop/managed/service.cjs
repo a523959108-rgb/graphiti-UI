@@ -266,7 +266,7 @@ function createManager(app, notify) {
     };
     const info = await health();
     if (info?.service !== 'graphiti-ui') throw Error('工作台服务未就绪');
-    if (info.agentAccess === 1) return;
+    if (info.agentRoster === 2) return;
     const {stdout} = await exec('/usr/bin/plutil', ['-convert','json','-o','-',agentFile(part)]);
     const args = JSON.parse(stdout).ProgramArguments;
     if (args?.[0] !== process.execPath || args?.[1] !== path.join(resources,'service.mjs') ||
@@ -274,7 +274,7 @@ function createManager(app, notify) {
     notify('正在更新工作台服务');
     await exec('/bin/launchctl', ['kickstart','-k',domain + '/' + label(part)]);
     for (let i = 0; i < 40; i++) {
-      if ((await health().catch(() => null))?.agentAccess === 1) return;
+      if ((await health().catch(() => null))?.agentRoster === 2) return;
       await delay(250);
     }
     throw Error('工作台更新未完成，请检查服务日志');

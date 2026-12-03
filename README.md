@@ -2,11 +2,11 @@
 
 在本机写入、检索和核对 Graphiti 记忆。Apple Silicon 工程预览提供桌面服务中心，可创建带本地模型的新库，也可连接已有的 Graphiti MCP。网页和桌面共用控制台服务。已有库的默认连接地址为 `http://127.0.0.1:8765/mcp`。
 
-Mac 服务中心的「模型设置」可选择本机托管、自建兼容服务、OpenAI 或阿里云百炼。本机托管自动准备模型，自建服务可填写自己的端点，第三方预设提供连接地址、推荐模型和 API Key 输入栏。界面可分别测试抽取与向量模型。[下载 Mac 工程预览](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.7) · [模型预设及接入说明](docs/PACKAGING.md#在-mac-服务中心选择模型)
+Mac 服务中心的「模型设置」可选择本机托管、自建兼容服务、OpenAI 或阿里云百炼。本机托管自动准备模型，自建服务可填写自己的端点，第三方预设提供连接地址、推荐模型和 API Key 输入栏。界面可分别测试抽取与向量模型。[下载 Mac 工程预览](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.8) · [模型预设及接入说明](docs/PACKAGING.md#在-mac-服务中心选择模型)
 
 工作台从「我的记忆库」打开。可以直接搜索、写入或点开最近记忆查看来源；按 ⌘K（Windows 和 Linux 用 Ctrl+K）可从其他页面回到搜索框。
 
-在「设置 → 接入 Agent」里可给 Codex、Claude Code 或 Claude 桌面版分配只读或读写权限。选择记忆分组并安装配置后，新开客户端会话即可调用。工作台记录首次成功调用和最近活动，支持单独撤销。[Agent 接入与权限说明](docs/SERVICE-AND-CLIENTS.md#多-agent-接入的演进)
+在「协作 → Agent 成员」查看谁在共用记忆。选择成员可查看权限和最近调用，点「添加同组成员」即可让另一位 Agent 接入同一分组。支持 Codex、Claude Code 和 Claude 桌面版，每份授权都可单独撤销。[Agent 接入与权限说明](docs/SERVICE-AND-CLIENTS.md#多-agent-接入的演进)
 
 规格见 [docs/PRD.md](docs/PRD.md)。许可证是 MIT。
 
@@ -78,7 +78,7 @@ npm run dev
 
 `npm run build && npm start` 会在 `127.0.0.1:4177` 同时提供界面和 API。开发时用 `npm run dev`，界面在 `http://127.0.0.1:5173`。
 
-Mac 工程预览提供 DMG、校验和与实测截图。[下载工程预览](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.7) · [安装与构建](docs/PACKAGING.md)
+Mac 工程预览提供 DMG、校验和与实测截图。[下载工程预览](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.8) · [安装与构建](docs/PACKAGING.md)
 
 ## 截至某日、收藏查询与复制证据
 

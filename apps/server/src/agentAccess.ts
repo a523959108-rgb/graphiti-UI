@@ -9,12 +9,25 @@ type WriteClaim = { fingerprint: string; submissionId: string; queued: boolean }
 export interface AgentGrant {
   id: string; name: string; client: AgentClient; group: string; endpoint: string;
   access: "read" | "write"; digest: string; created: string; revoked: string | null;
-  verified: string | null; events: AgentEvent[]; writes: Record<string, WriteClaim>;
+  serverName?: string; installedAt?: string | null; verified: string | null; events: AgentEvent[]; writes: Record<string, WriteClaim>;
 }
 type GrantBook = Record<string, AgentGrant>;
 export const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 
-export function publicGrant({ digest: _digest, writes: _writes, ...visible }: AgentGrant) { return visible; }
+export function agentServerName(grant: Pick<AgentGrant, "id" | "serverName">) {
+  return grant.serverName ?? "graphiti_" + grant.id.replaceAll("-", "").slice(0, 16);
+}
+
+function newServerName(name: string, client: AgentClient, group: string, id: string) {
+  const ascii = (value: string) => value.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  const label = (ascii(name) || ascii(client + "_" + group)).slice(0, 15).replace(/_+$/, "");
+  return "graphiti_" + label + "_" + id.replaceAll("-", "").slice(0, 12);
+}
+
+export function publicGrant({ digest: _digest, writes: _writes, ...visible }: AgentGrant) {
+  return { ...visible, installedAt: visible.installedAt ?? null, serverName: agentServerName(visible) };
+}
 
 export class AgentAccess {
   private book: GrantBook = {};
@@ -71,12 +84,20 @@ export class AgentAccess {
     const id = randomUUID();
     const token = "ga_" + randomBytes(32).toString("hex");
     const grant: AgentGrant = { id, name, group, access, client, endpoint: normalizeMcpUrl(endpoint),
-      digest: digest(token), created: new Date().toISOString(), revoked: null, verified: null, events: [], writes: {} };
+      serverName: newServerName(name, client, group, id),
+      digest: digest(token), created: new Date().toISOString(), revoked: null, installedAt: null, verified: null, events: [], writes: {} };
     await mkdir(this.dir, { recursive: true, mode: 0o700 });
     await writeFile(this.ticket(id), JSON.stringify({ token }), { mode: 0o600, flag: "wx" });
     try { await this.change(book => { book[id] = grant; }); }
     catch (error) { await rm(this.ticket(id), { force: true }); throw error; }
     return publicGrant(grant);
+  }
+  async markInstalled(id: string) {
+    await this.change(book => {
+      const grant = book[id];
+      if (!grant || grant.revoked) throw new SettingsError("授权已失效");
+      grant.installedAt = new Date().toISOString();
+    });
   }
   async revoke(id: string) {
     await this.change(book => {

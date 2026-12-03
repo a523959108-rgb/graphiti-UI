@@ -140,3 +140,19 @@ npm run pack:mac:release
 本机 234 项测试、类型检查、构建及两台 Mac 的应用签名完整性校验通过。该工程预览采用 ad-hoc 签名，仍待 Apple Developer ID 签名、公证及对应的 Gatekeeper 全新下载验收。
 
 [下载 preview.7 工程包、SHA-256 校验和及界面截图](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.7)
+
+### preview.8 多 Agent 成员工作台
+
+在本机 Mac 和无显示器的 Apple Silicon Mac mini 安装此版本后，通过服务中心打开「协作 → Agent 成员」。旧版「设置 → 接入 Agent」仍可进入同一页面。
+
+| 验收操作 | 结果 |
+| --- | --- |
+| 从一位可写成员添加同组成员 | 自动沿用分组，新成员默认只读。详情能查看同组其他成员并切换。 |
+| Mac mini 中注册两份手动配置 | 两个独立的 MCP 进程从同一个专用空分组读到空列表，工具列表分别符合读写和只读授权。 |
+| 在同组继续「添加并安装」到 Codex | 刷新后仍显示「待验证」。Codex 0.171.0 新会话按工作台中的服务名发现只读工具并完成读取，工作台更新为「已验证」。 |
+| 在隔离环境模拟安装失败 | 保留已建成员，重试和复制配置均复用原授权。已撤销成员仍可查看最近调用。 |
+| 桌面、键盘与窄窗口 | 375、768、1280、1440 像素宽度均无横向溢出。窄窗口在名单与详情间切换，返回后焦点回到成员。 |
+
+本轮在测试分组中核对 MCP 和实际 Codex 客户端调用。示例界面截图采用隔离数据。桌面应用使用 ad-hoc 签名。Developer ID 签名、公证及全新下载后的 Gatekeeper 验收仍待 Apple 发布凭据。
+
+[下载 preview.8 工程包、SHA-256 校验和及界面截图](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.8)

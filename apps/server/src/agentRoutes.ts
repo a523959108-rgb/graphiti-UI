@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { buildAddMemoryArgs, buildEpisodeQuery, buildFactQuery, normalizeMcpUrl, SettingsError } from "@graphiti-ui/domain";
-import { AgentAccess, digest, type AgentGrant } from "./agentAccess.js";
+import { AgentAccess, agentServerName, digest, type AgentGrant } from "./agentAccess.js";
 import { clientConfig, installClient } from "./agentInstall.js";
 import { submitMemory, type MemoryReceiptDeps } from "./memoryReceipt.js";
 import { fetchTransport, McpClient } from "./mcpClient.js";
@@ -64,6 +64,7 @@ export function mountAgentRoutes(app: Hono, store: AgentAccess, deps: Omit<Memor
     const g = store.get(c.req.param("id"));
     if (!g || g.revoked) return c.json({ error: "授权不可用" }, 404);
     await installClient(g, store.ticket(g.id));
+    await store.markInstalled(g.id);
     return c.json({ ok: true });
   });
   app.post("/api/agent-mcp", async c => {
@@ -77,7 +78,8 @@ export function mountAgentRoutes(app: Hono, store: AgentAccess, deps: Omit<Memor
     if (rpc.id === undefined && rpc.method.startsWith("notifications/")) return c.body(null, 202);
     const tools = g.access === "write" ? [...reads, write] : reads;
     if (rpc.method === "initialize") return result({ protocolVersion: "2025-06-18", capabilities: { tools: {} },
-      serverInfo: { name: "graphiti-agent", version: "1.0.0" }, instructions: "本连接的记忆分组为 " + g.group });
+      serverInfo: { name: agentServerName(g), title: g.name, version: "1.0.0" },
+      instructions: "成员「" + g.name + "」可使用记忆分组 " + g.group + "，权限为" + (g.access === "read" ? "只读" : "读写") });
     if (rpc.method === "ping") return result({});
     if (rpc.method === "tools/list") return result({ tools });
     if (rpc.method !== "tools/call") return fail(-32601, "方法不可用");

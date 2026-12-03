@@ -14,6 +14,7 @@ import type { ReviewBundle } from "./review/handoff";
 import { ReviewPage } from "./review/ReviewPage";
 import type { TimelineBundle } from "./timeline/handoff";
 import { TimelinePage } from "./timeline/TimelinePage";
+import { AgentAccessPage } from "./settings/AgentAccessPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { StatusPage } from "./pages/StatusPage";
 import { DispatchPage } from "./dispatch/DispatchPage";
@@ -22,7 +23,7 @@ import { WritePage } from "./pages/WritePage";
 const navigation = [
   { title: "记忆", items: [["home", "记忆库"], ["query", "查询"], ["write", "写入"], ["graph", "图谱"], ["timeline", "时间线"]] },
   { title: "整理", items: [["libraries", "旧库导入"], ["review", "待核对"], ["retrieval", "检索测试"]] },
-  { title: "协作", items: [["codync", "Codync 任务"], ["dispatch", "派单"], ["activity", "活动"]] },
+  { title: "协作", items: [["agents", "Agent 成员"], ["codync", "Codync 任务"], ["dispatch", "派单"], ["activity", "活动"]] },
   { title: "系统", items: [["status", "状态"], ["logs", "日志"], ["settings", "设置"]] },
 ] as const;
 type Page = (typeof navigation)[number]["items"][number][0];
@@ -30,6 +31,7 @@ type Page = (typeof navigation)[number]["items"][number][0];
 export function App() {
   const [page, setPage] = useState<Page>("home");
   const [initialSearch, setInitialSearch] = useState<MemorySearch | null>(null);
+  const [visitedSettings, setVisitedSettings] = useState(false);
   const [hasWritten, setHasWritten] = useState(false);
   const focusSearch = useRef(false);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -79,6 +81,7 @@ export function App() {
 
   function navigate(next: Page) {
     setInitialSearch(null);
+    if (next === "settings") setVisitedSettings(true);
     if (next === "write") setHasWritten(true);
     setPage(next);
     window.scrollTo(0, 0);
@@ -131,7 +134,7 @@ export function App() {
           </button>
         </header>
         <main className="workspace-content">
-          {sample && <div className="sample-note" role="status">样例工作区 · 本次操作仅保存在演示数据中</div>}
+          {sample && <div className="sample-note" role="status">{page === "agents" ? "样例模式 · 可查看已有授权，接入成员需要实时记忆库" : "样例工作区 · 本次操作仅保存在演示数据中"}</div>}
           {page === "home" && error && <div className="banner banner-danger" role="alert">{error} <button className="text-button" onClick={() => navigate("status")}>检查连接</button></div>}
           {page === "home" && <HomePage settings={settings} connectionFailed={Boolean(error)} connected={Boolean(liveUp)} onWrite={() => navigate("write")} onSearch={search}
             onStatus={() => navigate("status")} onEpisode={episode => openGraph({kind:"episode",query:"",highlight:episode.uuid,groupId:episode.group_id,episodeName:episode.name,episode,sourceTab:"episodes"})}/>}
@@ -150,6 +153,9 @@ export function App() {
           {page === "retrieval" ? <RetrievalTestsPage settings={settings} onOpenGraph={openGraph} /> : null}
           {page === "activity" ? <ActivityPage /> : null}
           {page === "libraries" && settings ? <LibraryImportPage settings={settings} /> : null}
+          {page === "agents" && (settings
+            ? <AgentAccessPage settings={settings} changeLibrary={() => navigate("settings")}/>
+            : <p role="status">{error || "正在读取记忆库设置…"} {error && <button className="text-button" onClick={() => navigate("settings")}>连接设置</button>}</p>)}
           {page === "codync" ? <CodyncPage /> : null}
           {hasWritten && <div hidden={page !== "write"}><WritePage settings={settings} liveConnected={Boolean(liveUp)} onOpenGraph={openGraph} onSearch={(query, groupId) => search(query, groupId, true)}/></div>}
           {page === "dispatch" ? <DispatchPage /> : null}
@@ -159,14 +165,14 @@ export function App() {
           ) : null}
           {page === "review" ? <ReviewPage bundle={reviewBundle} onOpenGraph={openGraph} /> : null}
           {page === "timeline" ? <TimelinePage bundle={timelineBundle} onOpenGraph={openGraph} /> : null}
-          {page === "settings" && <SettingsPage settings={settings} error={error}
+          {visitedSettings && <div hidden={page !== "settings"}><SettingsPage onOpenAgents={() => navigate("agents")} settings={settings} error={error}
             onRefresh={() => refreshStatus().catch(caught => setError(caught instanceof Error ? caught.message : "读取失败"))}
             onSave={async (next) => {
               const saved = await api<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(next) });
               setSettings(saved);
               void refreshStatus().catch(() => setError("设置已保存。服务状态暂时无法刷新。"));
             }}
-          />}
+          /></div>}
         </main>
       </div>
     </div>
@@ -232,6 +238,7 @@ function NavIcon({ id }: { id: Page }) {
       </svg>
     );
   }
+  if (id === "agents") return <svg {...props}><circle cx="8" cy="7" r="2.5"/><path d="M3 16v-1a5 5 0 0 1 10 0v1m.5-11a2.5 2.5 0 0 1 0 5m1.5 2a4 4 0 0 1 2 3.5"/></svg>;
   if (id === "codync") {
     return (
       <svg {...props}>

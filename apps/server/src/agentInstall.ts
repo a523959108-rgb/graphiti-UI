@@ -7,13 +7,13 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import lockfile from "proper-lockfile";
 import { SettingsError } from "@graphiti-ui/domain";
-import type { AgentGrant } from "./agentAccess.js";
+import { agentServerName, type AgentGrant } from "./agentAccess.js";
 
 const exec = promisify(execFile);
 export function clientConfig(grant: AgentGrant, ticket: string) {
   const electron = Boolean(process.versions.electron);
   const bridge = fileURLToPath(new URL(electron ? "./agent-bridge.cjs" : "../agent-bridge.cjs", import.meta.url));
-  const name = "graphiti_" + grant.id.replaceAll("-", "").slice(0, 16);
+  const name = agentServerName(grant);
   const config = { command: process.execPath, args: [bridge, ticket], ...(electron ? { env: { ELECTRON_RUN_AS_NODE: "1" } } : {}) };
   const toml = ["[mcp_servers." + name + "]", "command = " + JSON.stringify(config.command),
     "args = " + JSON.stringify(config.args), ...(electron ? ["env = { ELECTRON_RUN_AS_NODE = \"1\" }"] : [])].join("\n");

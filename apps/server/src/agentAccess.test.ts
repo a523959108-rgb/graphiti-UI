@@ -5,7 +5,7 @@ import path from "node:path";
 import { Hono } from "hono";
 import { DEFAULT_SETTINGS, SampleMemory } from "@graphiti-ui/domain";
 import { AgentAccess } from "./agentAccess.js";
-import { installClient } from "./agentInstall.js";
+import { clientConfig } from "./agentInstall.js";
 import { mountAgentRoutes } from "./agentRoutes.js";
 import { McpClient } from "./mcpClient.js";
 import { LogBuffer } from "./logBuffer.js";
@@ -83,6 +83,34 @@ describe("Agent access", () => {
     expect((await stat(store.ticket(g.id))).mode & 0o777).toBe(0o600);
     expect(JSON.stringify(store.list())).not.toContain("a test memory");
   });
+  it("gives distinct compatible service names to roles sharing a client and exposes their display names at handshake", async () => {
+    for (const [name, prefix] of [["资料研究员", "codex_scope"], ["Review Helper", "review_helper"]]) {
+      const member = await store.create({ name, client: "codex", group: "scope", access: "read" }, endpoint);
+      const config = clientConfig(store.get(member.id)!, store.ticket(member.id));
+      expect(config.name).toBe(member.serverName);
+      expect(config.name).toMatch(new RegExp("^graphiti_" + prefix + "_[a-f0-9]{12}$"));
+      const ticket = JSON.parse(await readFile(store.ticket(member.id), "utf8"));
+      const reply = await rpc(ticket.token, "initialize", {});
+      expect(reply.result).toMatchObject({serverInfo: {name: config.name, title: name}});
+    }
+  });
+  it("loads older members and distinguishes an installation from a verified call", async () => {
+    const {g} = await grant("read");
+    const file = path.join(dir, "grants.json");
+    const old = JSON.parse(await readFile(file, "utf8"));
+    delete old[g.id].installedAt;
+    delete old[g.id].serverName;
+    await writeFile(file, JSON.stringify(old));
+    await load();
+    const name = clientConfig(store.get(g.id)!, store.ticket(g.id)).name;
+    expect(name).toBe("graphiti_" + g.id.replaceAll("-", "").slice(0, 16));
+    expect(store.list()[0]).toMatchObject({ installedAt: null, verified: null, serverName: name });
+    await store.markInstalled(g.id);
+    await load();
+    expect(store.list()[0]).toMatchObject({ installedAt: expect.any(String), verified: null, serverName: name });
+    await store.revoke(g.id);
+    await expect(store.markInstalled(g.id)).rejects.toThrow();
+  });
   it.skipIf(process.platform !== "darwin")("merges independent Claude Desktop registrations without replacing another server or user settings", async () => {
     const mockHome = vi.spyOn(os, "homedir").mockReturnValue(dir);
     try {
@@ -93,7 +121,9 @@ describe("Agent access", () => {
       await writeFile(file, JSON.stringify(original));
       const inputs = await Promise.all(["alpha", "beta"].map(name =>
         store.create({ name, client: "claude-desktop", group: "scope", access: "read" }, endpoint)));
-      await Promise.all(inputs.map(({ id }) => installClient(store.get(id)!, store.ticket(id))));
+      const responses = await Promise.all(inputs.map(({ id }) => request("/api/agents/" + id + "/install", {})));
+      expect(responses.map(r => r.status)).toEqual([200, 200]);
+      expect(store.list().every(g => g.installedAt && !g.verified)).toBe(true);
       const merged = JSON.parse(await readFile(file, "utf8"));
       expect(merged.preferences).toEqual(original.preferences);
       expect(merged.mcpServers.existing).toEqual(original.mcpServers.existing);
