@@ -1,0 +1,29 @@
+.agent-access { max-width: 800px; }
+.agent-create, .agent-grant { padding: 20px 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.agent-access h3 { margin: 0; font-size: 18px; }
+.agent-create header p, .agent-grant p, .agent-grant li { color: var(--muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.agent-create header p, .agent-grant p { margin: 4px 0 12px; }
+.agent-library { padding: 12px 0; margin: 8px 0 16px; border-block: 1px solid var(--line); display: flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; }
+.agent-library strong, .agent-grant strong { color: var(--ink); font-size: 14px; }
+.agent-access code { color: var(--ink-soft); font: 12px/1.6 var(--mono); overflow-wrap: anywhere; }
+.agent-fields { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 20px; }
+.agent-fields label { min-width: 0; color: var(--ink-soft); }
+.agent-fields :is(input,select) { height: 40px; min-width: 0; }
+.agent-create footer, .agent-grant header, .agent-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.agent-create footer { justify-content: flex-end; padding-top: 18px; font-size: 13px; }
+.agent-access h3.agent-list-title { margin: 24px 0 10px; font-size: 16px; }
+.agent-grant + .agent-grant { margin-top: 10px; }
+.agent-grant header { justify-content: space-between; }
+.agent-state { color: var(--muted); font-size: 12px; }
+.agent-state[data-ok="true"] { color: var(--green); }
+.agent-actions { gap: 8px 16px; }
+.agent-grant .field-note:empty { display: none; }
+.agent-grant details { margin-top: 12px; font-size: 13px; }
+.agent-grant summary { cursor: pointer; color: var(--ink-soft); }
+.agent-grant ul { padding-left: 18px; }
+@media(max-width:650px) {
+  .agent-create, .agent-grant { padding: 16px; }
+  .agent-fields { grid-template-columns: minmax(0,1fr); }
+  .agent-actions button, .agent-create button { min-height: 44px; }
+  .settings-sections { gap: 16px; }
+}

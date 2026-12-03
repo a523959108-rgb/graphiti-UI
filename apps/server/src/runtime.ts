@@ -1,3 +1,4 @@
+import { AgentAccess } from "./agentAccess.js";
 import { LibraryImports } from "./libraryImport.js";
 import path from "node:path";
 import { existsSync } from "node:fs";
@@ -48,6 +49,8 @@ export async function createRuntime(dataFile?: string | null) {
   const memoryReviews = new MemoryReviewStore(file ? path.join(path.dirname(file), "memory-reviews.json") : null);
   await memoryReviews.load();
   const dataDir = file ? path.dirname(file) : null;
+  const agents = dataDir ? new AgentAccess(path.resolve(dataDir, "agent-access")) : undefined;
+  if (agents) await agents.load();
   const codyncImports = new CodyncStore(dataDir ? path.join(dataDir, "codync-imports.json") : null);
   await codyncImports.load();
   const now = () => new Date();
@@ -63,6 +66,7 @@ export async function createRuntime(dataFile?: string | null) {
   const logs = new LogBuffer();
   const mcp = new McpClient(fetchTransport(fetch), () => settings.current.mcpUrl);
   const app = createApp({
+    agents,
     libraries: dataDir ? new LibraryImports(dataDir) : undefined,
     settings,
     logs,
@@ -89,7 +93,9 @@ export async function createRuntime(dataFile?: string | null) {
     readLogFile: readLogTail,
     staticRoot: existingDirectory(process.env.GRAPHITI_UI_STATIC),
   });
-  return { app };
+  return { app, async bindAgents(host: string, port: number) {
+    if (agents) await agents.bind("http://" + (host.includes(":") ? "[" + host + "]" : host) + ":" + port + "/api/agent-mcp");
+  } };
 }
 
 /** 样例模式走共用样例，不启动子进程。其他模式用 stdio，令牌只留在 CODYNC_MCP_TOKEN。 */

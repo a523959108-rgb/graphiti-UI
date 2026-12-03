@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { Hono } from "hono";
+import { DEFAULT_SETTINGS, SampleMemory } from "@graphiti-ui/domain";
+import { AgentAccess } from "./agentAccess.js";
+import { installClient } from "./agentInstall.js";
+import { mountAgentRoutes } from "./agentRoutes.js";
+import { McpClient } from "./mcpClient.js";
+import { LogBuffer } from "./logBuffer.js";
+import { ReceiptStore } from "./receiptStore.js";
+
+describe("Agent access", () => {
+  let dir: string, store: AgentAccess, app: Hono;
+  const args: Record<string,unknown>[] = [];
+  const settings = { current: { ...DEFAULT_SETTINGS } };
+  const endpoint = DEFAULT_SETTINGS.mcpUrl;
+  async function load() {
+    store = new AgentAccess(dir); await store.load();
+    app = new Hono();
+    mountAgentRoutes(app, store, { settings, now: () => new Date(), receipts: new ReceiptStore(null),
+      logs: new LogBuffer(), sample: new SampleMemory() }, url => new McpClient({ post: async (_u, raw) => {
+      expect(url).toBe(endpoint);
+      const req = raw as { method: string; params?: { name: string; arguments: Record<string,unknown> } };
+      let result: unknown = {};
+      if (req.method === "tools/call") {
+        args.push(req.params!.arguments);
+        result = { structuredContent: { episodes: [{ uuid: "a", group_id: "scope" }, { uuid: "b", group_id: "elsewhere" }], message: "ok" } };
+      }
+      return { status: 200, contentType: "application/json", sessionId: null, body: JSON.stringify({ result }) };
+    } }, () => url));
+  }
+  beforeEach(async () => { dir = await mkdtemp(path.join(os.tmpdir(), "graphiti-agents-")); settings.current = { ...DEFAULT_SETTINGS }; args.length=0; await load(); });
+  afterEach(async () => { await rm(dir, { recursive:true, force:true }); });
+  async function grant(access: "read"|"write") {
+    const g = await store.create({ name: "test", client:"codex", group:"scope", access }, endpoint);
+    const token = JSON.parse(await readFile(store.ticket(g.id), "utf8")).token;
+    return {g, token};
+  }
+  function request(route: string, body: unknown, token?: string) {
+    return app.request("http://127.0.0.1:4177" + route, { method:"POST", headers: { "content-type":"application/json",
+      ...(token ? { authorization:"Bearer " + token } : {}) }, body:JSON.stringify(body) });
+  }
+  type RpcReply = { error?: unknown; result: { tools: { name: string }[]; isError?: boolean; content: {text: string}[] } };
+  const rpc = async (token: string, method: string, params: unknown) =>
+    (await request("/api/agent-mcp", { jsonrpc:"2.0", id:1, method, params }, token)).json() as Promise<RpcReply>;
+  const call = (token: string, name: string, params={}) => rpc(token,"tools/call",{name, arguments:params});
+  it("binds identities to a library and group, filters returned records and independently revokes", async () => {
+    const a = await grant("write"), b = await grant("read");
+    expect((await rpc(b.token,"tools/list",{})).result.tools.map((t: {name:string})=>t.name)).not.toContain("add_memory");
+    expect(store.get(b.g.id)?.verified).toBeNull();
+    expect((await request("/api/settings", {}, b.token)).status).toBe(403);
+    expect((await call(b.token,"add_memory")).error).toBeTruthy();
+    expect((await call(b.token,"get_episodes",{group_ids:["elsewhere"]})).result.isError).toBe(true);
+    expect(args).toHaveLength(0);
+    const read = await call(b.token,"get_episodes");
+    expect(JSON.parse(read.result.content[0].text).episodes).toEqual([{uuid:"a",group_id:"scope"}]);
+    expect(args.at(-1)?.group_ids).toBe("scope");
+    expect(store.get(b.g.id)?.verified).toBeTruthy();
+    await store.revoke(a.g.id);
+    expect((await request("/api/agent-mcp",{},a.token)).status).toBe(401);
+    await load();
+    expect((await call(b.token,"get_episodes")).result.isError).toBeUndefined();
+    settings.current.mcpUrl = "http://127.0.0.1:8775/mcp";
+    expect((await call(b.token,"get_episodes")).result.isError).toBe(true);
+    expect(args).toHaveLength(2);
+  });
+  it("deduplicates concurrent and restarted submissions, preserves attribution and never exports the ticket secret", async () => {
+    const {g,token} = await grant("write");
+    const input = {name:"test",episode_body:"a test memory",request_id:"item-1"};
+    await Promise.all([call(token,"add_memory",input),call(token,"add_memory",input)]);
+    expect(args).toHaveLength(1);
+    expect(args[0].source_description).toContain(g.id);
+    expect(args[0].group_id).toBe("scope");
+    await load();
+    expect(JSON.parse((await call(token,"add_memory",input)).result.content[0].text).replay).toBe(true);
+    expect((await call(token,"add_memory",{...input,episode_body:"changed"})).result.isError).toBe(true);
+    expect(args).toHaveLength(1);
+    const config = await app.request("http://127.0.0.1:4177/api/agents/"+g.id+"/config");
+    expect((await config.text())).not.toContain(token);
+    expect(await readFile(path.join(dir,"grants.json"),"utf8")).not.toContain(token);
+    expect((await stat(store.ticket(g.id))).mode & 0o777).toBe(0o600);
+    expect(JSON.stringify(store.list())).not.toContain("a test memory");
+  });
+  it.skipIf(process.platform !== "darwin")("merges independent Claude Desktop registrations without replacing another server or user settings", async () => {
+    const mockHome = vi.spyOn(os, "homedir").mockReturnValue(dir);
+    try {
+      const folder = path.join(dir, "Library/Application Support/Claude");
+      await mkdir(folder, { recursive: true });
+      const file = path.join(folder, "claude_desktop_config.json");
+      const original = { preferences: { theme: "dark" }, mcpServers: { existing: { command: "other" } } };
+      await writeFile(file, JSON.stringify(original));
+      const inputs = await Promise.all(["alpha", "beta"].map(name =>
+        store.create({ name, client: "claude-desktop", group: "scope", access: "read" }, endpoint)));
+      await Promise.all(inputs.map(({ id }) => installClient(store.get(id)!, store.ticket(id))));
+      const merged = JSON.parse(await readFile(file, "utf8"));
+      expect(merged.preferences).toEqual(original.preferences);
+      expect(merged.mcpServers.existing).toEqual(original.mcpServers.existing);
+      expect(Object.keys(merged.mcpServers)).toHaveLength(3);
+      for (const { id } of inputs) {
+        const serialized = JSON.stringify(merged);
+        expect(serialized).toContain(store.ticket(id));
+        expect(serialized).not.toContain(JSON.parse(await readFile(store.ticket(id), "utf8")).token);
+      }
+    } finally { mockHome.mockRestore(); }
+  });
+  it("rejects stale selections, demo mode and foreign workbench origins", async () => {
+    const body = { name:"test", client:"codex", group:"scope", access:"read", endpoint };
+    expect((await request("/api/agents",{...body,endpoint:"old"})).status).toBe(409);
+    settings.current.mode="sample"; expect((await request("/api/agents",body)).status).toBe(409);
+    expect((await app.request("http://127.0.0.1:4177/api/agents",{headers:{origin:"https://example.test"}})).status).toBe(403);
+    expect(store.list()).toEqual([]);
+  });
+});

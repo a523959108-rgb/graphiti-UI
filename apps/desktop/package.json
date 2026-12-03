@@ -29,6 +29,7 @@
       "managed/providers.cjs"
     ],
     "extraResources": [
+      { "from": "../server/agent-bridge.cjs", "to": "agent-bridge.cjs" },
       {
         "from": "dist",
         "to": "."

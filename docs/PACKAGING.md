@@ -123,3 +123,20 @@ npm run pack:mac:release
 本机 Mac 和无显示器的 Mac mini 均验证了从已安装的桌面工作台打开模型设置、重新打开已关闭的服务中心，以及切换窗口后保留连接表单草稿。独立环境验证了保存、错误恢复、重新载入、多行启动参数和 375、768、1280、1440 像素宽度的布局。
 
 [下载 preview.6 工程包、校验和与连接设置截图](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.6)
+
+### preview.7 Agent 接入
+
+在本机与无显示器的 Apple Silicon Mac mini 上安装同一工程预览，服务中心打开的新工作台均能进入「设置 → 接入 Agent」。浏览器在 390 像素宽度下完成布局检查。
+
+| 操作 | 真机结果 |
+| --- | --- |
+| 在 Mac mini 桌面创建授权并安装到 Codex | Codex 0.171.0 的 app-server 从新注册的 MCP 发现写入工具，将一条测试记忆提交到独立分组 |
+| 用本机 Claude Code 读取 Mac mini 的同组记忆 | Claude Code 2.1.309 通过测试用 SSH stdio 连接使用只读授权。它用 Mac mini 上已有的 Qwen2.5 7B 搜到了例会时间，再读取原文，返回了片段 UUID、原文、写入方授权 UUID 和提交标识 |
+| 拒绝只读凭据写入或自行改组 | 服务拒绝两次请求，调用记录可查看结果 |
+| 单独撤销 Codex | 已打开的连接在下一次请求时被拒绝，另一份只读凭据仍可读回同一条原文。验收后撤销测试授权并移除测试用的 Codex 注册 |
+
+自然语言概述可能误述来源，验收按读取原文字段的结果核对。Claude Code 原先配置的第三方模型网关在测试时返回 HTTP 401；本地模型验收使用临时配置。SSH 用于两台测试机之间的验收，发行包的图形注册面向同一台 Mac 上的客户端。Claude 桌面版的既有配置保留及并发合并通过自动化测试，本轮真实读写验收使用 Codex 与 Claude Code。
+
+本机 234 项测试、类型检查、构建及两台 Mac 的应用签名完整性校验通过。该工程预览采用 ad-hoc 签名，仍待 Apple Developer ID 签名、公证及对应的 Gatekeeper 全新下载验收。
+
+[下载 preview.7 工程包、SHA-256 校验和及界面截图](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.7)

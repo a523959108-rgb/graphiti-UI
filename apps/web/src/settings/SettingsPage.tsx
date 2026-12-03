@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { DEFAULT_SETTINGS, type Settings } from "@graphiti-ui/domain";
+import { AgentAccessPage } from "./AgentAccessPage";
 import { SourceAliasPage } from "./SourceAliasPage";
 import "./connection-settings.css";
 
@@ -11,14 +12,16 @@ interface SettingsProps {
 }
 
 export function SettingsPage({ settings, error, onRefresh, onSave }: SettingsProps) {
-  const [section, setSection] = useState<"connection" | "aliases">("connection");
+  const [section, setSection] = useState<"connection" | "agents" | "aliases">("connection");
 
+  const [visitedAgents, setVisitedAgents] = useState(false);
   const [visitedAliases, setVisitedAliases] = useState(false);
 
   return <section className="settings-page">
     <header className="page-head"><h2>设置</h2></header>
     <nav className="settings-sections" aria-label="设置分类">
       <button aria-current={section === "connection" ? "page" : undefined} onClick={() => setSection("connection")}>连接设置</button>
+      <button aria-current={section === "agents" ? "page" : undefined} onClick={() => { setVisitedAgents(true); setSection("agents"); }}>接入 Agent</button>
       <button aria-current={section === "aliases" ? "page" : undefined} onClick={() => { setVisitedAliases(true); setSection("aliases"); }}>来源别名</button>
     </nav>
     <div hidden={section !== "connection"}>
@@ -27,6 +30,7 @@ export function SettingsPage({ settings, error, onRefresh, onSave }: SettingsPro
         ? <ConnectionForm settings={settings} onSave={onSave}/>
         : !error && <p role="status" className="hint">正在读取连接设置…</p>}
     </div>
+    {visitedAgents && <div hidden={section !== "agents"}>{settings ? <AgentAccessPage key={JSON.stringify([settings.mcpUrl, settings.groupId])} settings={settings} active={section === "agents"} changeLibrary={() => setSection("connection")}/> : <p role="status">{error || "正在读取记忆库配置…"}</p>}</div>}
     {visitedAliases && <div hidden={section !== "aliases"}><SourceAliasPage/></div>}
   </section>;
 }

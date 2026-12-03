@@ -1,3 +1,5 @@
+import type { AgentAccess } from "./agentAccess.js";
+import { mountAgentRoutes } from "./agentRoutes.js";
 import type { LibraryImports } from "./libraryImport.js";
 import { Hono } from "hono";
 import type { TaskDraftSnapshot } from "@graphiti-ui/domain";
@@ -52,6 +54,7 @@ import { mountStatic } from "./static.js";
 import type { SettingsStore } from "./settingsStore.js";
 
 export interface AppDeps {
+  agents?: AgentAccess;
   libraries?: LibraryImports;
   settings: SettingsStore;
   logs: LogBuffer;
@@ -116,6 +119,7 @@ export function createApp(deps: AppDeps): Hono {
     return c.json({ error: message }, failureStatus(error));
   });
 
+  if (deps.agents) mountAgentRoutes(app, deps.agents, memoryDeps);
   const libraries = deps.libraries;
   if (libraries) {
     app.use("/api/libraries/*", async (c, next) => {
@@ -138,7 +142,7 @@ export function createApp(deps: AppDeps): Hono {
     app.post("/api/libraries/batches/:id/step", async c => c.json(await libraries.step(c.req.param("id"), textField(await readObject(c), "targetToken"))));
   }
 
-  app.get("/api/health", (c) => c.json({ ok: true, service: "graphiti-ui", bind: "loopback-only" }));
+  app.get("/api/health", (c) => c.json({ ok: true, service: "graphiti-ui", bind: "loopback-only", ...(deps.agents ? { agentAccess: 1 } : {}) }));
 
   app.get("/api/settings", (c) => c.json(deps.settings.current));
 
