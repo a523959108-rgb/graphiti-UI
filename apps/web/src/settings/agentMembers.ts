@@ -1,12 +1,13 @@
-import type { Settings } from "@graphiti-ui/domain";
+import { agentClients, type Settings } from "@graphiti-ui/domain";
 
-export const clients = { codex: "Codex", "claude-code": "Claude Code", "claude-desktop": "Claude 桌面版" };
+export const clients = agentClients;
 export type Client = keyof typeof clients;
 export type Member = {
   id: string; name: string; client: Client; group: string; endpoint: string; access: "read" | "write";
   revoked: string | null; verified: string | null; installedAt: string | null; serverName: string;
   events: { at: string; tool: string; result: "ok" | "denied" | "failed"; detail: string }[];
 };
+export function clientName(member: Member) { return member.client === "custom" ? member.name : clients[member.client]; }
 export const post = (body: unknown = {}) => ({ method: "POST", body: JSON.stringify(body) });
 export const message = (error: unknown) => error instanceof Error ? error.message : "操作失败，请重试";
 export function library(endpoint: string) {

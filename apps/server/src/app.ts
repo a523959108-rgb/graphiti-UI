@@ -142,7 +142,7 @@ export function createApp(deps: AppDeps): Hono {
     app.post("/api/libraries/batches/:id/step", async c => c.json(await libraries.step(c.req.param("id"), textField(await readObject(c), "targetToken"))));
   }
 
-  app.get("/api/health", (c) => c.json({ ok: true, service: "graphiti-ui", bind: "loopback-only", ...(deps.agents ? { agentAccess: 1, agentRoster: 2 } : {}) }));
+  app.get("/api/health", (c) => c.json({ ok: true, service: "graphiti-ui", bind: "loopback-only", ...(deps.agents ? { agentAccess: 1, agentRoster: 4 } : {}) }));
 
   app.get("/api/settings", (c) => c.json(deps.settings.current));
 

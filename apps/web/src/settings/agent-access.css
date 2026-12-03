@@ -82,3 +82,26 @@
   .am-events li { flex-wrap: wrap; }
 }
 @media (max-width: 650px) { .am-dialog button { min-height: 44px; } }
+
+.am-first { padding: clamp(20px, 3vw, 36px); background: #f8f9fb; border: 1px solid var(--line); border-radius: 14px; }
+.am-first h3 { font-size: 20px; }
+.am-first p, .am-options p { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.am-client-choices { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-top: 20px; }
+.am-client-choices button { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 64px; padding: 10px 14px; text-align: left; font: inherit; font-weight: 600; color: var(--ink); border: 1px solid var(--line); border-radius: 9px; background: white; cursor: pointer; }
+.am-client-choices button:hover:enabled { border-color: var(--accent); }
+.am-client-choices button:disabled { opacity: .55; cursor: default; }
+.am-client-choices button > span:last-child { margin-left: auto; color: var(--muted); }
+.am-first > .text-button { margin-top: 16px; }
+.am-options { margin-top: 18px; color: var(--muted); font-size: 13px; }
+.am-options summary { width: fit-content; padding: 6px 0; cursor: pointer; }
+.am-options label { display: inline-flex; align-items: center; gap: 8px; margin-top: 5px; min-height: 36px; color: var(--ink); cursor: pointer; }
+.am-options input { width: 16px; height: 16px; margin: 0; }
+.am-head [hidden] { display: none; }
+@container (max-width: 650px) {
+  .am-client-choices { grid-template-columns: 1fr; }
+  .am-options summary, .am-options label { min-height: 44px; align-content: center; }
+}
+
+.am-choice-name { min-width: 0; overflow-wrap: anywhere; }
+.am-choice-name small { display: block; font-size: 11px; font-weight: 450; color: var(--muted); }
+.am-terminal-command { display: block; width: fit-content; max-width: 100%; margin-top: 8px; padding: 9px 12px; overflow-wrap: anywhere; background: var(--bg-2); color: var(--ink); user-select: all; }

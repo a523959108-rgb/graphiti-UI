@@ -156,3 +156,19 @@ npm run pack:mac:release
 本轮在测试分组中核对 MCP 和实际 Codex 客户端调用。示例界面截图采用隔离数据。桌面应用使用 ad-hoc 签名。Developer ID 签名、公证及全新下载后的 Gatekeeper 验收仍待 Apple 发布凭据。
 
 [下载 preview.8 工程包、SHA-256 校验和及界面截图](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.8)
+
+### preview.9 多 Agent 与终端接入
+
+个人用户可直接从「客户端接入」选择客户端。Codex、Claude Code、Claude 桌面版、Cursor、Gemini CLI 和 GitHub Copilot CLI 提供配置安装。OpenCode v2 提供专用配置，其他支持本机 stdio MCP 的 Agent 可按名称分别添加。默认共用当前记忆分组，每份授权默认只读。展开「从终端接入」即可在本机或通过 SSH 管理这些连接，多角色管理可按需开启。
+
+| 验收项 | 结果 |
+| --- | --- |
+| 本机与 Mac mini | 两台 Apple Silicon Mac 都已安装并校验本版应用。桌面默认个人模式，Mac mini 上通过图形界面创建的只读授权在开启、关闭多角色后仍能读取原文。 |
+| 无显示器的 Mac mini | 用安装包自带的终端工具建立两个不同名称的自定义连接。一个通过 MCP 将样例写入隔离分组，另一个以只读权限取回相同原文。两份授权均产生成功调用记录，验收后分别撤销。 |
+| Cursor | 本机 Cursor CLI 在隔离项目中启用连接后，列出了事实检索和原文读取两项只读工具。 |
+| 图形工作台 | 四种窗口宽度通过布局检查。个人模式下可分别添加两个自定义 Agent，再次添加同名 Agent 会打开已有连接。 |
+| 自动化检查 | 240 项测试、类型检查和生产构建通过。Gemini CLI、GitHub Copilot CLI 和 OpenCode v2 的原生会话仍待逐项真机验证。 |
+
+本版为 Apple Silicon 工程预览，采用 ad-hoc 签名。Developer ID 签名和 Apple 公证仍待发布凭据就绪。
+
+[下载 preview.9 工程包、SHA-256 校验和及界面截图](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.9)

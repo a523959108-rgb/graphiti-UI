@@ -29,6 +29,8 @@
       "managed/providers.cjs"
     ],
     "extraResources": [
+      { "from": "managed/graphiti-agents", "to": "graphiti-agents" },
+      { "from": "../server/agents-cli.cjs", "to": "agents-cli.cjs" },
       { "from": "../server/agent-bridge.cjs", "to": "agent-bridge.cjs" },
       {
         "from": "dist",

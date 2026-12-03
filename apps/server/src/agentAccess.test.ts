@@ -5,7 +5,7 @@ import path from "node:path";
 import { Hono } from "hono";
 import { DEFAULT_SETTINGS, SampleMemory } from "@graphiti-ui/domain";
 import { AgentAccess } from "./agentAccess.js";
-import { clientConfig } from "./agentInstall.js";
+import { clientCatalog, clientConfig } from "./agentInstall.js";
 import { mountAgentRoutes } from "./agentRoutes.js";
 import { McpClient } from "./mcpClient.js";
 import { LogBuffer } from "./logBuffer.js";
@@ -46,6 +46,63 @@ describe("Agent access", () => {
   const rpc = async (token: string, method: string, params: unknown) =>
     (await request("/api/agent-mcp", { jsonrpc:"2.0", id:1, method, params }, token)).json() as Promise<RpcReply>;
   const call = (token: string, name: string, params={}) => rpc(token,"tools/call",{name, arguments:params});
+  it("defaults existing grants to personal view and preserves authorization when toggling roles and restarting", async () => {
+    const { g, token } = await grant("read");
+    const url = "http://127.0.0.1:4177/api/agents";
+    const roster = async () => (await app.request(url)).json();
+    await load();
+    expect(await roster()).toMatchObject({ rolesEnabled: false, grants: [{ id: g.id, access: "read" }] });
+    expect((await request("/api/agents/preferences", { rolesEnabled: "true" })).status).toBe(400);
+    expect((await request("/api/agents/preferences", { rolesEnabled: true }, token)).status).toBe(403);
+    for (const enabled of [true, false]) {
+      expect((await request("/api/agents/preferences", { rolesEnabled: enabled })).status).toBe(200);
+      await load();
+      expect(await roster()).toMatchObject({ rolesEnabled: enabled, grants: [{ id: g.id, serverName: g.serverName, group: g.group }] });
+      expect((await call(token, "get_episodes")).result.isError).toBeUndefined();
+      expect((await call(token, "add_memory")).error).toBeTruthy();
+    }
+  });
+  it("keeps personal connections unique per client and shared default group while allowing independent roles", async () => {
+    const body = { client: "codex", name: "Codex", group: settings.current.groupId, endpoint, access: "read", personal: true };
+    const statuses = await Promise.all([request("/api/agents", body), request("/api/agents", { ...body, access: "write" })]);
+    expect(statuses.map(r => r.status).sort()).toEqual([201, 409]);
+    expect((await request("/api/agents", { ...body, group: "obsolete" })).status).toBe(409);
+    expect((await request("/api/agents", { ...body, client: "claude-code" })).status).toBe(201);
+    expect((await request("/api/agents", { ...body, name: "Reviewer", personal: false })).status).toBe(201);
+    expect(store.list()).toHaveLength(3);
+    for (const g of store.list().filter(g => g.client === "codex")) await store.revoke(g.id);
+    expect((await request("/api/agents", body)).status).toBe(201);
+  });
+  it("offers terminal presets and independent custom MCP agents with roles off", async () => {
+    const catalog = await (await app.request("http://127.0.0.1:4177/api/agents/clients")).json() as { terminal: string; clients: Awaited<ReturnType<typeof clientCatalog>> };
+    expect(catalog.terminal).toContain("--port 4177");
+    for (const id of ["cursor", "copilot", "gemini", "opencode", "custom"]) expect(catalog.clients).toContainEqual(expect.objectContaining({ id }));
+    for (const [client, name] of [["custom","Writer"], ["custom","Reviewer"], ["opencode","OpenCode"], ["copilot","Copilot"]]) {
+      const response = await request("/api/agents", { client, name, group: settings.current.groupId, endpoint, access: "read", personal: true });
+      expect(response.status).toBe(201);
+      const g = await response.json() as { id: string; serverName: string };
+      const config = await (await app.request("http://127.0.0.1:4177/api/agents/" + g.id + "/config")).json() as ReturnType<typeof clientConfig>;
+      const json = JSON.parse(config.text);
+      if (client === "opencode") {
+        expect(json.mcp.servers[g.serverName]).toMatchObject({ type: "local", command: [config.config.command, ...config.config.args] });
+      } else expect(json.mcpServers[g.serverName]).toMatchObject({ command: config.config.command, args: config.config.args });
+    }
+    expect((await request("/api/agents", { client: "custom", name: "Reviewer", group: settings.current.groupId, endpoint, access: "read", personal: true })).status).toBe(409);
+    expect(store.rolesEnabled).toBe(false);
+  });
+  it("installs Cursor beside existing MCP servers and preserves its other settings", async () => {
+    const home = vi.spyOn(os, "homedir").mockReturnValue(dir);
+    try {
+      const folder = path.join(dir, ".cursor");
+      await mkdir(folder);
+      const file = path.join(folder, "mcp.json");
+      await writeFile(file, JSON.stringify({ mcpServers: { local: { command: "existing" } }, other: true }));
+      const g = await store.create({ client: "cursor", name: "Cursor", group: "scope", access: "read" }, endpoint);
+      expect((await request("/api/agents/" + g.id + "/install", {})).status).toBe(200);
+      const config = JSON.parse(await readFile(file, "utf8"));
+      expect(config).toMatchObject({ other: true, mcpServers: { local: { command: "existing" }, [g.serverName]: { args: expect.arrayContaining([store.ticket(g.id)]) } } });
+    } finally { home.mockRestore(); }
+  });
   it("binds identities to a library and group, filters returned records and independently revokes", async () => {
     const a = await grant("write"), b = await grant("read");
     expect((await rpc(b.token,"tools/list",{})).result.tools.map((t: {name:string})=>t.name)).not.toContain("add_memory");

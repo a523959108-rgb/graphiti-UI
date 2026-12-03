@@ -20,7 +20,7 @@ export function SettingsPage({ settings, error, onOpenAgents, onRefresh, onSave 
     <header className="page-head"><h2>设置</h2></header>
     <nav className="settings-sections" aria-label="设置分类">
       <button aria-current={section === "connection" ? "page" : undefined} onClick={() => setSection("connection")}>连接设置</button>
-      <button onClick={() => { setSection("connection"); onOpenAgents(); }}>接入 Agent</button>
+      <button onClick={() => { setSection("connection"); onOpenAgents(); }}>客户端接入</button>
       <button aria-current={section === "aliases" ? "page" : undefined} onClick={() => { setVisitedAliases(true); setSection("aliases"); }}>来源别名</button>
     </nav>
     <div hidden={section !== "connection"}>

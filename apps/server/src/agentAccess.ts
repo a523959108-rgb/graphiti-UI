@@ -1,9 +1,9 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { normalizeGroupId, normalizeMcpUrl, SettingsError } from "@graphiti-ui/domain";
+import { isAgentClient, type AgentClient, normalizeGroupId, normalizeMcpUrl, SettingsError } from "@graphiti-ui/domain";
 
-export type AgentClient = "codex" | "claude-code" | "claude-desktop";
+export type { AgentClient } from "@graphiti-ui/domain";
 export type AgentEvent = { at: string; tool: string; result: "ok" | "denied" | "failed"; detail: string };
 type WriteClaim = { fingerprint: string; submissionId: string; queued: boolean };
 export interface AgentGrant {
@@ -29,21 +29,40 @@ export function publicGrant({ digest: _digest, writes: _writes, ...visible }: Ag
   return { ...visible, installedAt: visible.installedAt ?? null, serverName: agentServerName(visible) };
 }
 
+export class PersonalConnectionExists extends SettingsError {}
+
 export class AgentAccess {
+  private roles = false;
+  get rolesEnabled() { return this.roles; }
   private book: GrantBook = {};
   private chain: Promise<unknown> = Promise.resolve();
   constructor(readonly dir: string) {}
 
-  async bind(gateway: string) {
+  private async writeFile(name: string, content: string) {
     await mkdir(this.dir, { recursive: true, mode: 0o700 });
     const tmp = path.join(this.dir, randomUUID() + ".tmp");
     try {
-      await writeFile(tmp, gateway, { mode: 0o600, flag: "wx" });
-      await rename(tmp, path.join(this.dir, "gateway"));
+      await writeFile(tmp, content, { mode: 0o600, flag: "wx" });
+      await rename(tmp, path.join(this.dir, name));
     } finally { await rm(tmp, { force: true }); }
   }
 
+  bind(gateway: string) { return this.writeFile("gateway", gateway); }
+
+  setRolesEnabled(enabled: boolean) {
+    const operation = this.chain.then(async () => {
+      await this.writeFile("preferences.json", JSON.stringify({ rolesEnabled: enabled }));
+      this.roles = enabled;
+    });
+    this.chain = operation.catch(() => {});
+    return operation;
+  }
+
   async load() {
+    try {
+      const prefs = JSON.parse(await readFile(path.join(this.dir, "preferences.json"), "utf8"));
+      this.roles = prefs.rolesEnabled === true;
+    } catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err; }
     try { this.book = JSON.parse(await readFile(path.join(this.dir, "grants.json"), "utf8")); }
     catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err; }
   }
@@ -61,12 +80,7 @@ export class AgentAccess {
     const operation = this.chain.then(async () => {
       const next: GrantBook = structuredClone(this.book);
       const result = fn(next);
-      await mkdir(this.dir, { recursive: true, mode: 0o700 });
-      const tmp = path.join(this.dir, randomUUID() + ".tmp");
-      try {
-        await writeFile(tmp, JSON.stringify(next), { mode: 0o600, flag: "wx" });
-        await rename(tmp, path.join(this.dir, "grants.json"));
-      } finally { await rm(tmp, { force: true }); }
+      await this.writeFile("grants.json", JSON.stringify(next));
       this.book = next;
       return result;
     });
@@ -76,7 +90,7 @@ export class AgentAccess {
 
   async create(input: Record<string, unknown>, endpoint: string) {
     const { client, access } = input;
-    if (client !== "codex" && client !== "claude-code" && client !== "claude-desktop") throw new SettingsError("请选择客户端");
+    if (!isAgentClient(client)) throw new SettingsError("请选择客户端");
     if (access !== "read" && access !== "write") throw new SettingsError("请选择读写权限");
     const group = normalizeGroupId(String(input.group ?? ""));
     const name = typeof input.name === "string" ? input.name.trim() : "";
@@ -88,7 +102,15 @@ export class AgentAccess {
       digest: digest(token), created: new Date().toISOString(), revoked: null, installedAt: null, verified: null, events: [], writes: {} };
     await mkdir(this.dir, { recursive: true, mode: 0o700 });
     await writeFile(this.ticket(id), JSON.stringify({ token }), { mode: 0o600, flag: "wx" });
-    try { await this.change(book => { book[id] = grant; }); }
+    try {
+      await this.change(book => {
+        if (input.personal === true && Object.values(book).some(g => !g.revoked &&
+          g.endpoint === grant.endpoint && g.group === group && g.client === client && (client !== "custom" || g.name === name))) {
+          throw new PersonalConnectionExists("此客户端已有连接，请返回连接列表查看。");
+        }
+        book[id] = grant;
+      });
+    }
     catch (error) { await rm(this.ticket(id), { force: true }); throw error; }
     return publicGrant(grant);
   }

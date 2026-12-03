@@ -2,11 +2,11 @@
 
 在本机写入、检索和核对 Graphiti 记忆。Apple Silicon 工程预览提供桌面服务中心，可创建带本地模型的新库，也可连接已有的 Graphiti MCP。网页和桌面共用控制台服务。已有库的默认连接地址为 `http://127.0.0.1:8765/mcp`。
 
-Mac 服务中心的「模型设置」可选择本机托管、自建兼容服务、OpenAI 或阿里云百炼。本机托管自动准备模型，自建服务可填写自己的端点，第三方预设提供连接地址、推荐模型和 API Key 输入栏。界面可分别测试抽取与向量模型。[下载 Mac 工程预览](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.8) · [模型预设及接入说明](docs/PACKAGING.md#在-mac-服务中心选择模型)
+Mac 服务中心的「模型设置」可选择本机托管、自建兼容服务、OpenAI 或阿里云百炼。本机托管自动准备模型，自建服务可填写自己的端点，第三方预设提供连接地址、推荐模型和 API Key 输入栏。界面可分别测试抽取与向量模型。[下载 Mac 工程预览](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.9) · [模型预设及接入说明](docs/PACKAGING.md#在-mac-服务中心选择模型)
 
 工作台从「我的记忆库」打开。可以直接搜索、写入或点开最近记忆查看来源；按 ⌘K（Windows 和 Linux 用 Ctrl+K）可从其他页面回到搜索框。
 
-在「协作 → Agent 成员」查看谁在共用记忆。选择成员可查看权限和最近调用，点「添加同组成员」即可让另一位 Agent 接入同一分组。支持 Codex、Claude Code 和 Claude 桌面版，每份授权都可单独撤销。[Agent 接入与权限说明](docs/SERVICE-AND-CLIENTS.md#多-agent-接入的演进)
+打开「客户端接入」，选择 Codex、Claude、Cursor、Gemini CLI、GitHub Copilot CLI 或 OpenCode v2。其他支持本机 MCP（stdio）的 Agent 可按名称逐个添加。它们共用默认记忆分组，每个连接默认只读，可单独授权写入。通过 SSH 使用 Mac 时，「从终端接入」提供同一份连接列表。多角色管理可在「高级选项」开启。[Agent 接入与权限说明](docs/SERVICE-AND-CLIENTS.md#多-agent-接入的演进)
 
 规格见 [docs/PRD.md](docs/PRD.md)。许可证是 MIT。
 
@@ -18,6 +18,7 @@ Mac 服务中心的「模型设置」可选择本机托管、自建兼容服务�
 | 2. 运维控制台 | 已完成 | 状态探测、事实/节点/片段查询、add_memory、脱敏日志、启动守卫、样例模式。 |
 | 3. 子图可视化 | 已完成 | 2D/3D、三种边线型、类型筛选、侧栏、从查询结果跳转。真实图只是搜索加最近片段拼出的子图。 |
 | 4. Mac 图形安装 | 工程预览已实测，待 Apple 公证 | 在无显示器的 M4 Mac mini 上用干净的 macOS 虚拟机实测了图形安装、首写、自然语言检索和系统重启后读回。已有库支持分组预览、差异审阅、批次恢复和原文核验。见 [安装与验收记录](docs/PACKAGING.md)。 |
+| 个人客户端接入 | 工程预览 9 已实测 | 桌面、网页和终端可管理多个 Agent。支持自定义 MCP 客户端，按连接授权。 |
 | Codync 任务结论 | 已接线，待审阅 | macOS 实测 Codync 2.56.0 能通过 MCP 握手，任务页成功显示空列表。样例另覆盖结论导入。 |
 | 派单 | 待审阅 | 样例里可派单、跟踪、换 Bot 评审并回写。和导入共用 `CodyncCaller`。真实派单尚待单独授权验证。 |
 
@@ -78,7 +79,7 @@ npm run dev
 
 `npm run build && npm start` 会在 `127.0.0.1:4177` 同时提供界面和 API。开发时用 `npm run dev`，界面在 `http://127.0.0.1:5173`。
 
-Mac 工程预览提供 DMG、校验和与实测截图。[下载工程预览](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.8) · [安装与构建](docs/PACKAGING.md)
+Mac 工程预览提供 DMG、校验和与实测截图。[下载工程预览](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.9) · [安装与构建](docs/PACKAGING.md)
 
 ## 截至某日、收藏查询与复制证据
 

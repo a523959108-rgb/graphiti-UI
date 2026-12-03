@@ -23,7 +23,7 @@ import { WritePage } from "./pages/WritePage";
 const navigation = [
   { title: "记忆", items: [["home", "记忆库"], ["query", "查询"], ["write", "写入"], ["graph", "图谱"], ["timeline", "时间线"]] },
   { title: "整理", items: [["libraries", "旧库导入"], ["review", "待核对"], ["retrieval", "检索测试"]] },
-  { title: "协作", items: [["agents", "Agent 成员"], ["codync", "Codync 任务"], ["dispatch", "派单"], ["activity", "活动"]] },
+  { title: "协作", items: [["agents", "客户端接入"], ["codync", "Codync 任务"], ["dispatch", "派单"], ["activity", "活动"]] },
   { title: "系统", items: [["status", "状态"], ["logs", "日志"], ["settings", "设置"]] },
 ] as const;
 type Page = (typeof navigation)[number]["items"][number][0];
@@ -134,7 +134,7 @@ export function App() {
           </button>
         </header>
         <main className="workspace-content">
-          {sample && <div className="sample-note" role="status">{page === "agents" ? "样例模式 · 可查看已有授权，接入成员需要实时记忆库" : "样例工作区 · 本次操作仅保存在演示数据中"}</div>}
+          {sample && <div className="sample-note" role="status">{page === "agents" ? "样例模式 · 可查看已有授权，连接新客户端需要实时记忆库" : "样例工作区 · 本次操作仅保存在演示数据中"}</div>}
           {page === "home" && error && <div className="banner banner-danger" role="alert">{error} <button className="text-button" onClick={() => navigate("status")}>检查连接</button></div>}
           {page === "home" && <HomePage settings={settings} connectionFailed={Boolean(error)} connected={Boolean(liveUp)} onWrite={() => navigate("write")} onSearch={search}
             onStatus={() => navigate("status")} onEpisode={episode => openGraph({kind:"episode",query:"",highlight:episode.uuid,groupId:episode.group_id,episodeName:episode.name,episode,sourceTab:"episodes"})}/>}

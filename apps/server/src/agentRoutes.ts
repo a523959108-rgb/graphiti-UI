@@ -1,8 +1,8 @@
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { buildAddMemoryArgs, buildEpisodeQuery, buildFactQuery, normalizeMcpUrl, SettingsError } from "@graphiti-ui/domain";
-import { AgentAccess, agentServerName, digest, type AgentGrant } from "./agentAccess.js";
-import { clientConfig, installClient } from "./agentInstall.js";
+import { AgentAccess, PersonalConnectionExists, agentServerName, digest, type AgentGrant } from "./agentAccess.js";
+import { clientCatalog, clientConfig, installClient, terminalCommand } from "./agentInstall.js";
 import { submitMemory, type MemoryReceiptDeps } from "./memoryReceipt.js";
 import { fetchTransport, McpClient } from "./mcpClient.js";
 
@@ -44,13 +44,25 @@ export function mountAgentRoutes(app: Hono, store: AgentAccess, deps: Omit<Memor
     await next();
   });
   app.use("/api/agent*", bodyLimit({ maxSize: 512 * 1024 }));
-  app.get("/api/agents", c => c.json({ grants: store.list() }));
+  app.get("/api/agents/clients", async c => c.json({ clients: await clientCatalog(),
+    terminal: terminalCommand(new URL(c.req.url).port || "80") }));
+  app.get("/api/agents", c => c.json({ grants: store.list(), rolesEnabled: store.rolesEnabled }));
+  app.post("/api/agents/preferences", async c => {
+    const { rolesEnabled } = object(await c.req.json());
+    if (typeof rolesEnabled !== "boolean") return c.json({ error: "请选择是否启用多角色管理" }, 400);
+    await store.setRolesEnabled(rolesEnabled);
+    return c.json({ rolesEnabled });
+  });
   app.post("/api/agents", async c => {
     const input = object(await c.req.json());
     const current = deps.settings.current;
     if (current.mode !== "live" || input.endpoint !== current.mcpUrl) return c.json({ error: "当前库已切换，请重新选择实时记忆库" }, 409);
-    const grant = await store.create(input, current.mcpUrl);
-    return c.json(grant, 201);
+    if (input.personal === true && input.group !== current.groupId) return c.json({ error: "默认分组已变更，请刷新后重试" }, 409);
+    try { return c.json(await store.create(input, current.mcpUrl), 201); }
+    catch (error) {
+      if (error instanceof PersonalConnectionExists) return c.json({ error: error.message }, 409);
+      throw error;
+    }
   });
   app.post("/api/agents/:id/revoke", async c => {
     await store.revoke(c.req.param("id")); return c.json({ ok: true });
@@ -79,7 +91,7 @@ export function mountAgentRoutes(app: Hono, store: AgentAccess, deps: Omit<Memor
     const tools = g.access === "write" ? [...reads, write] : reads;
     if (rpc.method === "initialize") return result({ protocolVersion: "2025-06-18", capabilities: { tools: {} },
       serverInfo: { name: agentServerName(g), title: g.name, version: "1.0.0" },
-      instructions: "成员「" + g.name + "」可使用记忆分组 " + g.group + "，权限为" + (g.access === "read" ? "只读" : "读写") });
+      instructions: "「" + g.name + "」可使用记忆分组 " + g.group + "，权限为" + (g.access === "read" ? "只读" : "读写") });
     if (rpc.method === "ping") return result({});
     if (rpc.method === "tools/list") return result({ tools });
     if (rpc.method !== "tools/call") return fail(-32601, "方法不可用");
