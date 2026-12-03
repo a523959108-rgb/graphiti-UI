@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
 import { spawn } from "node:child_process";
 import { assertLoopbackUrl, parseMcpBody, redact, SampleCodyncBoard, stripSensitive, ToolDeniedError } from "@graphiti-ui/domain";
 import type { JsonRpcResponse } from "@graphiti-ui/domain";
@@ -5,14 +8,23 @@ import { CODYNC_SAMPLE_THREAD_LIST, CODYNC_SAMPLE_THREAD_READ, codyncReadKey } f
 
 /**
  * 本机 Codync 客户端。导入和派单共用这一份。
- * 实时传输是 MCP stdio，按 Content-Length 分帧。
+ * 实时传输是 MCP stdio，新版本用逐行 JSON，显式旧命令沿用 Content-Length。
  * 令牌只放进子进程环境变量 CODYNC_MCP_TOKEN，不进入参数、数据文件、日志或 HTTP 响应。
  * 导入调用 thread_list（status: done）和 thread_read（view: summary）。
  * 派单再调用 worker_capabilities、thread_launch 和 thread_wait。
  * 不调用 thread_send、thread_steer、thread_interrupt、routine_run、workflow_run。
  */
 
-const DEFAULT_ARGV = ["codync-host", "mcp"] as const;
+function installedCodync(): string {
+  if (process.platform === "darwin") {
+    const binary = "Codync.app/Contents/Resources/codync-host";
+    for (const apps of ["/Applications", path.join(homedir(), "Applications")]) {
+      const candidate = path.join(apps, binary);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return "codync-host";
+}
 const PROTOCOL_VERSIONS = ["2025-03-26", "2024-11-05"] as const;
 const MAX_FRAME_BYTES = 8 * 1024 * 1024;
 
@@ -246,7 +258,7 @@ function endpoint(state: CodyncState): string {
 
 function readArgv(env: NodeJS.ProcessEnv): string[] {
   const raw = env.CODYNC_MCP_ARGV;
-  if (raw == null || raw.trim() === "") return [...DEFAULT_ARGV];
+  if (raw == null || raw.trim() === "") return [installedCodync(), "mcp", "network"];
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -294,7 +306,9 @@ async function stdioCall(
     safeKill(child);
     throw new CodyncUnavailable();
   }
-  const reader = new FrameReader();
+  const lines = argv.includes("network") || state.env.CODYNC_MCP_FRAMING === "ndjson";
+  const reader = new FrameReader(lines);
+  const send = (payload: unknown) => writeFrame(child, payload, lines);
   child.stdout.on("data", (chunk) => reader.push(asBuffer(chunk)));
   child.stdout.on("end", () => reader.finish());
   child.stderr?.on("data", () => undefined);
@@ -309,18 +323,18 @@ async function stdioCall(
     for (const protocolVersion of PROTOCOL_VERSIONS) {
       const requestId = id;
       id += 1;
-      writeFrame(child, initializeRequest(requestId, protocolVersion));
+      send(initializeRequest(requestId, protocolVersion));
       const message = await reader.wait(requestId);
       if (message.error && isProtocolMismatch(message.error.message)) continue;
       if (message.error) throw new CodyncUnavailable();
-      writeFrame(child, { jsonrpc: "2.0", method: "notifications/initialized" });
+      send({ jsonrpc: "2.0", method: "notifications/initialized" });
       ready = true;
       break;
     }
     if (!ready) throw new CodyncUnavailable();
     if (!tool) return undefined;
     const requestId = id;
-    writeFrame(child, toolRequest(requestId, tool, args));
+    send(toolRequest(requestId, tool, args));
     return rawToolPayload(await reader.wait(requestId));
   } catch (error) {
     if (error instanceof CodyncUnavailable || isToolError(error)) throw error;
@@ -414,12 +428,12 @@ function isProtocolMismatch(message: string | undefined): boolean {
 }
 
 function isToolError(error: unknown): boolean {
-  return error instanceof Error && error.name === "CodyncToolError";
+  return error instanceof Error && (error.name === "CodyncToolError" || error.name === "CodyncPermissionError");
 }
 
 function toolError(message: string): Error {
   const error = new Error(redact(message) || "Codync 工具调用失败");
-  error.name = "CodyncToolError";
+  error.name = /unauthori[sz]ed|forbidden|permission denied|not permitted|not allowed|未授权|权限不足/i.test(message) ? "CodyncPermissionError" : "CodyncToolError";
   return error;
 }
 
@@ -463,9 +477,9 @@ function encodeFrame(payload: unknown): Buffer {
   return Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`, "utf8"), body]);
 }
 
-function writeFrame(child: CodyncChild, payload: unknown): void {
+function writeFrame(child: CodyncChild, payload: unknown, lines: boolean): void {
   try {
-    child.stdin.write(encodeFrame(payload));
+    child.stdin.write(lines ? JSON.stringify(payload) + "\n" : encodeFrame(payload));
   } catch {
     throw new CodyncUnavailable();
   }
@@ -492,6 +506,8 @@ interface FrameWaiter {
 }
 
 class FrameReader {
+  constructor(private readonly lines: boolean) {}
+
   private buffer = Buffer.alloc(0);
   private failed: Error | null = null;
   private readonly pending = new Map<number, JsonRpcResponse>();
@@ -539,6 +555,15 @@ class FrameReader {
 
   private drain(): void {
     while (!this.failed) {
+      if (this.lines) {
+        const end = this.buffer.indexOf(10);
+        if (end > MAX_FRAME_BYTES || (end === -1 && this.buffer.length > MAX_FRAME_BYTES)) throw new CodyncUnavailable();
+        if (end === -1) return;
+        const line = this.buffer.subarray(0, end).toString("utf8").trim();
+        this.buffer = this.buffer.subarray(end + 1);
+        if (line) this.deliver(JSON.parse(line) as JsonRpcResponse);
+        continue;
+      }
       const header = readHeader(this.buffer);
       if (!header) return;
       if (this.buffer.length < header.next + header.length) return;

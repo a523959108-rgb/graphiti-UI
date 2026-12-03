@@ -1,3 +1,4 @@
+import { LibraryImports } from "./libraryImport.js";
 import path from "node:path";
 import { existsSync } from "node:fs";
 import { SampleMemory, redact, taskPrepDraftToSnapshot } from "@graphiti-ui/domain";
@@ -62,6 +63,7 @@ export async function createRuntime(dataFile?: string | null) {
   const logs = new LogBuffer();
   const mcp = new McpClient(fetchTransport(fetch), () => settings.current.mcpUrl);
   const app = createApp({
+    libraries: dataDir ? new LibraryImports(dataDir) : undefined,
     settings,
     logs,
     mcp,
@@ -93,7 +95,7 @@ export async function createRuntime(dataFile?: string | null) {
 /** 样例模式走共用样例，不启动子进程。其他模式用 stdio，令牌只留在 CODYNC_MCP_TOKEN。 */
 function codyncCaller(settings: SettingsStore): CodyncCaller {
   const sample = new CodyncCaller({ transport: "sample" });
-  const stdio = new CodyncCaller({ transport: "stdio" });
+  const stdio = new CodyncCaller();
   const current = () => (settings.current.mode === "sample" ? sample : stdio);
   return {
     get transport() {

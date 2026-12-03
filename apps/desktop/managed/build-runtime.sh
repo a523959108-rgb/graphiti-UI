@@ -28,5 +28,8 @@ if [[ ! -f "$archive" ]]; then
 fi
 echo "c335802128e9ac33fc0599fa9da661c3d44fbe0dc0176bb6a2f4134386205942  $archive" | shasum -a 256 -c -
 tar xzf "$archive" -C "$runtime/ollama"
+if [[ "${GRAPHITI_OFFICIAL_BUILD:-}" == 1 ]]; then
+  /usr/bin/python3 "$PWD/sign-runtime.py" "$runtime"
+fi
 COPYFILE_DISABLE=1 tar czf ../dist/runtime.tgz.part -C "$runtime" .
 mv ../dist/runtime.tgz.part ../dist/runtime.tgz

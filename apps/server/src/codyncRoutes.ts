@@ -143,6 +143,7 @@ async function loadDetail(
   try {
     raw = await deps.codync.read(botId, taskId);
   } catch (error) {
+    if (error instanceof Error && error.name === "CodyncPermissionError") throw error;
     return { ok: false, status: isUnavailable(error) ? 503 : 404 };
   }
   if (raw == null) return { ok: false, status: 404 };

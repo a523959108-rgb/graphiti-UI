@@ -43,6 +43,7 @@
       ]
     },
     "npmRebuild": false,
-    "afterPack": "managed/sign-test-build.cjs"
+    "afterPack": "managed/sign-test-build.cjs",
+    "afterSign": "managed/notarize-app.cjs"
   }
 }

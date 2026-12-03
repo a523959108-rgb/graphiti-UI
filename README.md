@@ -11,9 +11,9 @@
 | 1. 规格、脚手架、应用壳、回环绑定 | 已完成 | 中文 PRD、workspaces、回环校验、脱敏、应用壳。 |
 | 2. 运维控制台 | 已完成 | 状态探测、事实/节点/片段查询、add_memory、脱敏日志、启动守卫、样例模式。 |
 | 3. 子图可视化 | 已完成 | 2D/3D、三种边线型、类型筛选、侧栏、从查询结果跳转。真实图只是搜索加最近片段拼出的子图。 |
-| 4. Mac 图形安装 | 工程预览已实测 | M4 Mac mini 已完成新建库、真实首写、自然语言检索、来源核对和后台重启读回。已有库支持连接，批次导入排入首版。见 [安装与验收记录](docs/PACKAGING.md)。 |
-| Codync 任务结论 | 已接线，待审阅 | 样例可导入。同一 Bot 的两条导入去掉提交标识后共用别名。本环境没有连接真实 Codync，也没有连接 `127.0.0.1:8765`。 |
-| 派单 | 待审阅 | 样例里可派单、跟踪、换 Bot 评审并回写。和导入共用 `CodyncCaller`。本环境没有连接真实 Codync，也没有连接 `127.0.0.1:8765`。 |
+| 4. Mac 图形安装 | 工程预览已实测 | M4 Mac mini 已完成新建库、真实首写、自然语言检索、来源核对和后台重启读回。已有库支持分组预览、差异审阅、批次恢复和原文核验。见 [安装与验收记录](docs/PACKAGING.md)。 |
+| Codync 任务结论 | 已接线，待审阅 | macOS 实测 Codync 2.56.0 能通过 MCP 握手，任务页成功显示空列表。样例另覆盖结论导入。 |
+| 派单 | 待审阅 | 样例里可派单、跟踪、换 Bot 评审并回写。和导入共用 `CodyncCaller`。真实派单尚待单独授权验证。 |
 
 接手时从 `docs/PRD.md` 里第一个未完成阶段的进入标准做起。每完成一个阶段单独提交，并更新本表。
 
@@ -120,7 +120,7 @@ npx vite --config apps/web/vite.activity.config.ts
 
 ## Codync 任务结论
 
-左侧导航有「任务」，渲染 `apps/web/src/codync/CodyncPage.tsx`。样例模式不启动 Codync 子进程，列表来自 `packages/domain/src/codync.ts` 的共用样例。实时模式用 stdio：`CODYNC_MCP_ARGV` 是 JSON 数组时用它，否则用 `codync-host mcp`。令牌只放在环境变量 `CODYNC_MCP_TOKEN`，不进参数、数据文件、日志或接口响应。导入记录写在数据目录的 `codync-imports.json`，和 `receipts.json` 同级。
+左侧导航有「任务」，渲染 `apps/web/src/codync/CodyncPage.tsx`。样例模式不启动 Codync 子进程，列表来自 `packages/domain/src/codync.ts` 的共用样例。实时模式用 stdio：`CODYNC_MCP_ARGV` 是 JSON 数组时用它，否则自动定位 macOS 的 Codync 应用并启动 `codync-host mcp network`（逐行 JSON）。显式指定的旧命令继续用 Content-Length，自定义逐行代理可设置 `CODYNC_MCP_FRAMING=ndjson`。令牌只放在环境变量 `CODYNC_MCP_TOKEN`，不进参数、数据文件、日志或接口响应。导入记录写在数据目录的 `codync-imports.json`，和 `receipts.json` 同级。
 
 本节记录 Codync 的 Linux 样例验收。Mac 图形安装的实测记录见上方安装文档。
 

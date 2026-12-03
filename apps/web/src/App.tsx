@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Settings, StatusReport } from "@graphiti-ui/domain";
+import { LibraryImportPage } from "./pages/LibraryImportPage";
 import { ActivityPage } from "./activity/ActivityPage";
 import { api } from "./api";
 import { CodyncPage } from "./codync/CodyncPage";
@@ -17,7 +18,7 @@ import { StatusPage } from "./pages/StatusPage";
 import { DispatchPage } from "./dispatch/DispatchPage";
 import { WritePage } from "./pages/WritePage";
 
-type Page = "status" | "query" | "retrieval" | "activity" | "codync" | "write" | "dispatch" | "logs" | "graph" | "review" | "timeline" | "settings";
+type Page = "libraries" | "status" | "query" | "retrieval" | "activity" | "codync" | "write" | "dispatch" | "logs" | "graph" | "review" | "timeline" | "settings";
 
 const PAGES: { id: Page; label: string }[] = [
   { id: "status", label: "状态" },
@@ -25,6 +26,7 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "retrieval", label: "检索测试" },
   { id: "activity", label: "活动" },
   { id: "codync", label: "任务" },
+  { id: "libraries", label: "旧库导入" },
   { id: "write", label: "写入" },
   { id: "dispatch", label: "派单" },
   { id: "logs", label: "日志" },
@@ -139,6 +141,7 @@ export function App() {
           ) : null}
           {page === "retrieval" ? <RetrievalTestsPage settings={settings} onOpenGraph={openGraph} /> : null}
           {page === "activity" ? <ActivityPage /> : null}
+          {page === "libraries" && settings ? <LibraryImportPage settings={settings} /> : null}
           {page === "codync" ? <CodyncPage /> : null}
           {page === "write" ? (
             <WritePage settings={settings} liveConnected={Boolean(liveUp)} onOpenGraph={openGraph} />
