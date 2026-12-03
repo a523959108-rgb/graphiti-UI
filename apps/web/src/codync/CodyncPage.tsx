@@ -211,9 +211,10 @@ export function CodyncPage() {
   return (
     <section className="page codync-page">
       <div className="page-head">
-        <h2>任务</h2>
+        <h2>Codync 任务</h2>
         <p>选择一条已完成的任务，核对结论后写入分组。写入仍走现有记忆通道。</p>
       </div>
+      {phase === "ready" && mode === "live" ? <p className="hint">本机 Codync 已连接</p> : null}
       {phase === "loading" ? <p className="hint">正在读取已完成的任务。</p> : null}
       {mode === "sample" ? <div className="banner banner-amber">样例模式：列表来自共用样例，不是本机 Codync。</div> : null}
       {settingsError && phase !== "loading" ? <div className="banner banner-danger">{settingsError}</div> : null}
@@ -249,7 +250,7 @@ export function CodyncPage() {
             ) : null}
           </div>
           <div className="codync-editor">
-            {!selectedKey ? <p className="hint">先选一条已完成的任务。</p> : null}
+            {tasks.length > 0 && !selectedKey ? <p className="hint">先选一条已完成的任务。</p> : null}
             {viewBusy ? <p className="hint">正在读取这条任务的结论。</p> : null}
             {viewError ? <div className="banner banner-danger">{viewError}</div> : null}
             {view ? (

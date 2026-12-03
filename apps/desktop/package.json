@@ -24,7 +24,8 @@
       "preload.cjs",
       "setup.*",
       "managed/service.cjs",
-      "managed/models.cjs"
+      "managed/models.cjs",
+      "managed/providers.cjs"
     ],
     "extraResources": [
       {
@@ -34,6 +35,10 @@
       {
         "from": "../web/dist",
         "to": "web"
+      },
+      {
+        "from": "managed/model-engine.py",
+        "to": "model-engine.py"
       }
     ],
     "mac": {

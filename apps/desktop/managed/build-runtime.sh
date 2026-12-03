@@ -21,6 +21,7 @@ uv python install --no-bin 3.12.13
 pythonroot="$UV_PYTHON_INSTALL_DIR/cpython-3.12.13-macos-aarch64-none"
 cp -R "$pythonroot" "$runtime/python"
 uv pip install --no-config --only-binary :all: --require-hashes --target "$runtime/site" --python "$runtime/python/bin/python3" -r requirements.txt
+patch -s -d "$runtime" -p1 < provider-runtime.patch
 archive="$assets/ollama-darwin.tgz"
 if [[ ! -f "$archive" ]]; then
   curl -fL --retry 3 https://github.com/ollama/ollama/releases/download/v0.40.19/ollama-darwin.tgz -o "$archive.part"

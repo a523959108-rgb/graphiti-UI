@@ -98,7 +98,7 @@ export function App() {
         <div className="topbar-meta">
           <span className={sample ? "pill pill-amber" : liveUp ? "pill pill-ok" : "pill pill-muted"}>
             <span className="pill-dot" aria-hidden="true" />
-            {sample ? "样例模式" : liveUp ? "运行中" : status ? "未连接" : "正在检查"}
+            {sample ? "样例模式" : liveUp ? "Graphiti 运行中" : status ? "Graphiti 未连接" : "正在检查 Graphiti"}
           </span>
           <span className="pill pill-muted">分组 {status?.groupId ?? settings?.groupId ?? "main"}</span>
         </div>

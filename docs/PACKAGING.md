@@ -84,3 +84,26 @@ npm run pack:mac:release
 测试镜像预设关闭 Gatekeeper 评估。Apple 的预分发检查报告 ad hoc 签名和缺少公证票据。默认策略下的公开安装验收仍需正式签名、公证及独立复测。
 
 [下载 preview.3 工程包、校验和与本次图谱原文截图](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.3)
+
+## 在 Mac 服务中心选择模型
+
+「工作台」可以打开或接入现有 Graphiti。「模型设置」配置由本应用启动的新库。选择模型来源后，界面显示 Base URL、抽取模型 ID、向量模型 ID 和密码格式的 API Key 栏。
+
+| 来源 | 适用场景 | 预设连接地址 | 抽取 / 向量 |
+| --- | --- | --- | --- |
+| 本机托管 | 在 Mac 上处理记忆，首次自动下载约 5.4 GB | 应用管理的本机 Ollama | Qwen2.5 7B / Qwen3 Embedding 0.6B |
+| 自建兼容服务 | 已部署 Ollama 或兼容的推理服务 | `http://127.0.0.1:11434/v1`，可修改 | 填写实际部署的两个模型 ID。[Ollama 接口说明](https://docs.ollama.com/api/openai-compatibility) |
+| OpenAI | 已有 OpenAI API 账户，希望一个端点承担两项工作 | `https://api.openai.com/v1` | [gpt-4.1-mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini) / [text-embedding-3-small](https://developers.openai.com/api/docs/models/text-embedding-3-small) |
+| 阿里云百炼 | 使用中文千问模型和百炼按量付费 Key | 北京预设 `https://dashscope.aliyuncs.com/compatible-mode/v1`，也可填写所属地域的业务空间端点 | qwen-plus / text-embedding-v4。[北京公共端点](https://help.aliyun.com/zh/model-studio/use-chat-client-or-development-tool/) · [业务空间端点](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope) · [向量模型](https://help.aliyun.com/zh/model-studio/text-embedding-synchronous-api) |
+
+「测试连接」发送固定测试文本，分别验证结构化抽取和向量响应，显示实际返回的维度。第三方按账户规则计费。点击「应用并打开工作台」才保存模型设置并启动对应记忆库。API Key 保存在当前 macOS 用户的登录钥匙串，服务重启时重新读取。更换向量模型、维度或端点时使用独立库和回执目录，切回原配置可以继续使用原库。已有 Graphiti 的模型仍由其原服务配置。
+
+### preview.4 本机界面验收
+
+在 Apple Silicon Mac 的「应用程序」中启动桌面版，用自建端点通过了结构化抽取和 1024 维向量测试。在独立测试库写入「杏林项目的例会在星期三举行」，随后用自然语言搜回事实，并在图谱展开原文。通过服务中心切换端点、再切回原配置后，仍能读回同一来源。
+
+另用需要鉴权的本机测试端点验证了 API Key 输入、保存和复用。重启托管引擎后，用钥匙串凭据完成了向量检索。OpenAI 和百炼预设通过接口契约测试和缺少密钥的界面测试，真实云账户调用仍待验收。
+
+重新普通启动桌面版后，已有 Graphiti 的六项健康检查通过。Codync 2.56.0 的任务页显示本机已连接，派单页可列出三个 Bot。本轮未发送真实任务。
+
+[下载 preview.4 工程包、校验和与界面截图](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.4)

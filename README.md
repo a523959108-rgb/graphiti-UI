@@ -2,6 +2,8 @@
 
 在本机写入、检索和核对 Graphiti 记忆。Apple Silicon 工程预览提供桌面服务中心，可创建带本地模型的新库，也可连接已有的 Graphiti MCP。网页和桌面共用控制台服务。已有库的默认连接地址为 `http://127.0.0.1:8765/mcp`。
 
+Mac 服务中心的「模型设置」可选择本机托管、自建兼容服务、OpenAI 或阿里云百炼。本机托管自动准备模型，自建服务可填写自己的端点，第三方预设提供连接地址、推荐模型和 API Key 输入栏。界面可分别测试抽取与向量模型。[下载 Mac 工程预览](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.4) · [模型预设及接入说明](docs/PACKAGING.md#在-mac-服务中心选择模型)
+
 规格见 [docs/PRD.md](docs/PRD.md)。许可证是 MIT。
 
 ## 当前进度

@@ -9,6 +9,7 @@ let setupWindow;
 let manager;
 let progress = '请选择要使用的记忆库';
 let endpoint;
+let currentMode;
 let busy = false;
 
 function showSetup() {
@@ -25,23 +26,28 @@ function showSetup() {
   setupWindow.loadFile(setupFile);
 }
 
-async function handleSetup(event, action) {
+async function handleSetup(event, action, input) {
   if (event.senderFrame?.url !== setupPage || event.sender !== setupWindow.webContents) throw Error('无权管理服务');
-  if (action === 'status') return {progress, ready: Boolean(endpoint), busy, downloading:manager.downloading};
+  if (action === 'modelForm') return manager.modelForm();
+  if (action === 'status') return {progress, currentMode, ready: Boolean(endpoint), busy, downloading:manager.downloading};
   if (action === 'pause') return manager.pause();
   if (action === 'logs') return shell.openPath(manager.root);
-  if (action === 'start' || action === 'existing') {
-    if (busy) return;
+  if (['start','existing','external','test'].includes(action)) {
+    if (busy) throw Error('另一项操作正在进行。');
     busy = true;
-    endpoint = undefined;
     try {
-      endpoint = await manager.start(action);
+      const result = await manager.start(action,input);
+      if (action === 'test') {
+        progress = '抽取模型和向量模型连接成功 · ' + result.dimensions + ' 维';
+        return result;
+      }
+      endpoint = result;
+      currentMode = action;
       progress = action === 'existing' ? '已有库工作台已启动，请在「状态」核对 MCP 连接' : '本地记忆服务已就绪';
     } catch (error) {
       progress = error.message;
-    } finally {
-      busy = false;
-    }
+      throw Error(progress);
+    } finally { busy = false; }
     return;
   }
   if (!endpoint) throw Error('请先启动控制台服务');
@@ -60,8 +66,14 @@ async function handleSetup(event, action) {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', showSetup);
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     manager = createManager(app, text => { progress = text; });
+    const restored=await manager.restore().catch(()=>null);
+    if (restored) {
+      endpoint=restored.endpoint;
+      currentMode=restored.part === 'console' ? 'start' : restored.part;
+      progress='工作台已就绪';
+    }
     ipcMain.handle('setup', handleSetup);
     showSetup();
   });
