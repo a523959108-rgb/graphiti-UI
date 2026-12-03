@@ -62,7 +62,7 @@
 
 - **接入第一位成员。** 点「添加 Agent」，选择客户端、名称、分组和权限。点「添加并安装」写入本机客户端配置，也可选「手动配置」。如果客户端未安装，已建好的成员会保留，可在详情重试或复制配置。
 - **接入下一位成员。** 从现有成员详情点「添加同组成员」，默认沿用记忆库和分组。新授权默认只读。创建前可看到会与谁共用记忆，创建后可以在这些成员间切换。
-- **核对连接。** 成员详情显示与客户端一致的 MCP 服务名，支持按此名搜索、复制专属验证指令并查看最近成功调用的时间。新授权的服务名包含可识别的英文名称或客户端、分组及唯一后缀，旧配置沿用原名。自动安装成功后显示「待验证」，首次成功调用记忆工具后显示「已验证」。最新一次调用受限或失败时，名单也会提示。手动复制配置不会产生安装或验证记录。
+- **核对连接。** 成员详情显示与客户端一致的 MCP 服务名，支持按此名搜索、复制专属验证指令并查看最近成功调用的时间。新授权的服务名包含可识别的英文名称或客户端、分组及唯一后缀，旧配置沿用原名。配置写入或启动器创建后显示「等待首次连接」。工作台收到真实 MCP 握手后显示在线。客户端正常退出会关闭此会话，同一授权的最后一个会话关闭后显示离线。异常退出按 45 秒心跳期限判定，网页每 4 秒刷新。详情单独显示最近握手和工具调用结果。旧客户端有调用历史、尚未上报会话时，显示「等待会话上报」。
 - **管理单个成员。** 最近调用最多保留十条，显示工具操作、时间与结果。「管理授权」提供重新安装和撤销。工作台按每份授权记录调用，同一用户在同一客户端的多个会话都能使用该客户端已注册的服务。若需按 Bot 隔离访问，应使用独立的客户端配置环境。Codync 的任务记录继续在「Codync 任务」中查看。
 
 
@@ -75,11 +75,18 @@
 | Gemini CLI | 调用本机 Gemini CLI 注册用户级 MCP，也可复制 JSON | 新开会话后用 `/mcp` 查看 |
 | GitHub Copilot CLI | 调用本机 Copilot CLI 注册 MCP，也可复制 JSON | 用 `copilot mcp list` 查看 |
 | OpenCode v2 | 生成配置，合并到 `opencode.jsonc` 的 `mcp.servers` | 用 `opencode mcp list` 查看 |
+| Google Antigravity、Pi | 通过客户端的 MCP 注册命令写入配置，Pi 要求 0.99 及以上 | 启动或重开客户端 |
+| Qwen Code、Factory Droid、Kiro CLI、Kimi Code、oh-my-pi、WorkBuddy | 合并所选客户端的 MCP 配置，保留其他服务和偏好 | 在该客户端中验证 |
+| 单个 ACP Bot | 在支持该方式的 Agent 下选择「单个 Bot」，填写名字并创建专用启动器 | 在目标 Bot 的 Agent 设置选择 Custom command，粘贴启动命令，打开新会话 |
 | 其他 MCP Agent | 命名连接，在客户端的本地 stdio 设置中填入生成的命令、参数及环境变量 | 在该 Agent 中发送详情页的验证指令 |
 
-终端和图形界面操作同一份连接列表。在「客户端接入 → 从终端接入」取得当前服务的启动命令，在这台 Mac 的终端或 SSH 会话中运行。Mac 安装包自带终端入口。按 `A` 新增，选择客户端，按回车即可接受默认只读权限。选择已有连接的编号，可查看配置、重新安装受支持的客户端或撤销授权。首次成功读取后，终端和图形界面都会显示「已验证」。
+终端和图形界面操作同一份连接列表。在「客户端接入 → 从终端接入」取得当前服务的启动命令，在这台 Mac 的终端或 SSH 会话中运行。Mac 安装包自带终端入口。按 `A` 新增，选择客户端，按回车即可接受默认只读权限。选择已有连接的编号，可查看配置、重新安装受支持的客户端或撤销授权。用终端的 `status <连接 ID>` 可查看 MCP 状态、最近握手和调用结果。
 
 从源码运行时可用 `npm run agents -- --port 4177`（端口按实际服务填写）。添加自定义连接也可用 `npm run agents -- --port 4177 add custom --name 核对助手`，需要读写时加上 `--write`。
+
+目录对照 2026-12-03 的 Codync 名单与 ACP 注册表快照，共 49 个 Agent，另有 Claude 桌面版和自定义 MCP 入口。可以搜索全目录。支持单 Bot 接入的 Agent 会在会话创建或恢复时收到自己专属的 MCP 配置。Codync 的宿主和记忆工作台须位于同一台电脑。首次启动前，在宿主上准备所选 Agent 和适配器；使用 npx 或 uvx 的注册表条目可能在首次启动时下载软件。部分 Agent 还要求先登录或选择模型。终端示例为 `graphiti-agents add claude-code --bot 研究助手 --install`。创建第二个同类型 Bot 时使用另一个名称。[Codync 的 Agent 名单与 Custom command](https://www.codync.dev/docs/agents) · [ACP 注册表](https://agentclientprotocol.com/registry) · [ACP 会话与 MCP 参数](https://agentclientprotocol.com/protocol/v1/session-setup)
+
+原生配置参考各客户端文档。[Qwen Code](https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/mcp.md) · [Kimi Code](https://github.com/MoonshotAI/kimi-code/blob/main/docs/en/customization/mcp.md) · [Kiro](https://kiro.dev/docs/mcp/configuration/) · [Factory Droid](https://docs.factory.ai/cli/configuration/mcp) · [oh-my-pi](https://github.com/can1357/oh-my-pi/blob/main/docs/mcp-config.md) · [WorkBuddy](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/MCP-Guide) · [Pi](https://docs.pi.dev/latest/mcp)
 
 客户端配置格式见各项目的说明。[Gemini CLI](https://geminicli.com/docs/tools/mcp-server/) · [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers) · [OpenCode v2](https://opencode.ai/docs/mcp-servers/)
 

@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { isAgentClient, type AgentClient, normalizeGroupId, normalizeMcpUrl, SettingsError } from "@graphiti-ui/domain";
+import { usesAcp, supportsAcp, isAgentClient, type AgentClient, normalizeGroupId, normalizeMcpUrl, SettingsError } from "@graphiti-ui/domain";
 
 export type { AgentClient } from "@graphiti-ui/domain";
 export type AgentEvent = { at: string; tool: string; result: "ok" | "denied" | "failed"; detail: string };
@@ -9,7 +9,7 @@ type WriteClaim = { fingerprint: string; submissionId: string; queued: boolean }
 export interface AgentGrant {
   id: string; name: string; client: AgentClient; group: string; endpoint: string;
   access: "read" | "write"; digest: string; created: string; revoked: string | null;
-  serverName?: string; installedAt?: string | null; verified: string | null; events: AgentEvent[]; writes: Record<string, WriteClaim>;
+  via?: "acp" | "native"; lastHandshake?: string; monitored?: boolean; serverName?: string; installedAt?: string | null; verified: string | null; events: AgentEvent[]; writes: Record<string, WriteClaim>;
 }
 type GrantBook = Record<string, AgentGrant>;
 export const digest = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -66,7 +66,40 @@ export class AgentAccess {
     try { this.book = JSON.parse(await readFile(path.join(this.dir, "grants.json"), "utf8")); }
     catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err; }
   }
-  list() { return Object.values(this.book).reverse().map(publicGrant); }
+  private sessions = new Map<string, Map<string, number>>();
+  private activeSessions(id: string) {
+    const sessions = this.sessions.get(id);
+    if (sessions) {
+      const cutoff = Date.now() - 45_000;
+      for (const [key, at] of sessions) if (at <= cutoff) sessions.delete(key);
+      if (!sessions.size) this.sessions.delete(id);
+    }
+    return sessions;
+  }
+  heartbeat(id: string, session: string, opened = false) {
+    const sessions = this.activeSessions(id) ?? new Map<string, number>();
+    if (!opened && !sessions.has(session)) return false;
+    sessions.set(session, Date.now());
+    this.sessions.set(id, sessions);
+    return true;
+  }
+  async handshake(id: string, session?: string) {
+    await this.change(book => {
+      if (book[id].revoked) throw new SettingsError("授权已撤销");
+      if (session) book[id].monitored = true;
+      book[id].lastHandshake = new Date().toISOString();
+    });
+    if (session) this.heartbeat(id, session, true);
+  }
+  disconnect(id: string, session: string) {
+    this.sessions.get(id)?.delete(session);
+    this.activeSessions(id);
+  }
+  list() {
+    return Object.values(this.book).reverse().map(g => ({
+      ...publicGrant(g), online: !g.revoked && Boolean(this.activeSessions(g.id)?.size),
+    }));
+  }
   ticket(id: string) { return path.join(this.dir, id + ".json"); }
   get(id: string) { return Object.hasOwn(this.book, id) ? this.book[id] : undefined; }
   authorize(header: string) {
@@ -92,12 +125,16 @@ export class AgentAccess {
     const { client, access } = input;
     if (!isAgentClient(client)) throw new SettingsError("请选择客户端");
     if (access !== "read" && access !== "write") throw new SettingsError("请选择读写权限");
+    if (input.via !== undefined && input.via !== "native" && input.via !== "acp") throw new SettingsError("接入方式无效");
+    if (input.via === "acp" && !supportsAcp(client) || input.via === "native" && usesAcp(client))
+      throw new SettingsError("此 Agent 不支持所选接入方式");
+    const via = usesAcp(client, input.via) ? "acp" : "native";
     const group = normalizeGroupId(String(input.group ?? ""));
     const name = typeof input.name === "string" ? input.name.trim() : "";
     if (!name || name.length > 60 || /[\x00-\x1f]/.test(name)) throw new SettingsError("名称须为 1 到 60 个可见字符");
     const id = randomUUID();
     const token = "ga_" + randomBytes(32).toString("hex");
-    const grant: AgentGrant = { id, name, group, access, client, endpoint: normalizeMcpUrl(endpoint),
+    const grant: AgentGrant = { id, name, group, access, client, via, endpoint: normalizeMcpUrl(endpoint),
       serverName: newServerName(name, client, group, id),
       digest: digest(token), created: new Date().toISOString(), revoked: null, installedAt: null, verified: null, events: [], writes: {} };
     await mkdir(this.dir, { recursive: true, mode: 0o700 });
@@ -105,7 +142,8 @@ export class AgentAccess {
     try {
       await this.change(book => {
         if (input.personal === true && Object.values(book).some(g => !g.revoked &&
-          g.endpoint === grant.endpoint && g.group === group && g.client === client && (client !== "custom" || g.name === name))) {
+          g.endpoint === grant.endpoint && g.group === group && g.client === client && (g.via ?? "native") === via &&
+          ((client !== "custom" && via !== "acp") || g.name === name))) {
           throw new PersonalConnectionExists("此客户端已有连接，请返回连接列表查看。");
         }
         book[id] = grant;
@@ -127,6 +165,7 @@ export class AgentAccess {
       if (!g) throw new SettingsError("找不到授权");
       g.revoked ??= new Date().toISOString();
     });
+    this.sessions.delete(id);
     await rm(this.ticket(id), { force: true });
   }
   async record(id: string, tool: string, result: AgentEvent["result"], detail: string) {

@@ -172,3 +172,16 @@ npm run pack:mac:release
 本版为 Apple Silicon 工程预览，采用 ad-hoc 签名。Developer ID 签名和 Apple 公证仍待发布凭据就绪。
 
 [下载 preview.9 工程包、SHA-256 校验和及界面截图](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.9)
+
+### preview.10 Agent 目录与 MCP 状态
+
+在「客户端接入」中搜索 Agent。默认只读。原生接入写入所选客户端配置。给单个 Bot 授权时，创建专用启动器，在该 Bot 的设置中粘贴启动命令。先查看首次握手，再用详情中的验证指令读取一条记忆。终端的 `list`、`status <连接 ID>` 和桌面共用状态。
+
+| 验收项目 | 结果 |
+| --- | --- |
+| 原生注册 | 本机 Google Antigravity CLI 列出通过图形界面写入的 MCP。Cursor CLI 从隔离工程发现检索和读取工具。 |
+| 单个 Bot | 通过专用启动器启动已安装的 Claude ACP 适配器，创建真实会话后收到 MCP 握手。 |
+| 工作台 | 检查 51 个入口、搜索、单 Bot 授权及 375 像素宽度。读取测试分组后显示成功记录，客户端退出后显示离线。 |
+| 自动化 | 243 项测试通过，覆盖并发会话、超时、重启后重新握手、定向写入、同类 Bot 独立授权以及撤销。 |
+
+目录按 2026-12-03 的 Codync 命名 Agent 和 ACP 注册表快照维护。逐客户端实机覆盖范围见上表。工程包使用 ad-hoc 签名，正式分发仍需 Developer ID 签名和 Apple 公证。[下载 preview.10 工程包及校验和](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.10)

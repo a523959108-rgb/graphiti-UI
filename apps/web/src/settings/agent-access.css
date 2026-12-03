@@ -105,3 +105,6 @@
 .am-choice-name { min-width: 0; overflow-wrap: anywhere; }
 .am-choice-name small { display: block; font-size: 11px; font-weight: 450; color: var(--muted); }
 .am-terminal-command { display: block; width: fit-content; max-width: 100%; margin-top: 8px; padding: 9px 12px; overflow-wrap: anywhere; background: var(--bg-2); color: var(--ink); user-select: all; }
+
+.am-agent-search { width: min(100%, 30rem); margin-top: 16px; }
+.am-agent-search + .am-client-choices { margin-top: 12px; }

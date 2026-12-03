@@ -4,10 +4,11 @@ export const clients = agentClients;
 export type Client = keyof typeof clients;
 export type Member = {
   id: string; name: string; client: Client; group: string; endpoint: string; access: "read" | "write";
+  via?: "native" | "acp"; online?: boolean; monitored?: boolean; lastHandshake?: string;
   revoked: string | null; verified: string | null; installedAt: string | null; serverName: string;
   events: { at: string; tool: string; result: "ok" | "denied" | "failed"; detail: string }[];
 };
-export function clientName(member: Member) { return member.client === "custom" ? member.name : clients[member.client]; }
+export function clientName(member: Member) { return member.client === "custom" || member.via === "acp" ? member.name : clients[member.client]; }
 export const post = (body: unknown = {}) => ({ method: "POST", body: JSON.stringify(body) });
 export const message = (error: unknown) => error instanceof Error ? error.message : "操作失败，请重试";
 export function library(endpoint: string) {
@@ -20,10 +21,10 @@ export function library(endpoint: string) {
 export function memberState(g: Member, settings: Settings) {
   if (g.revoked) return { text: "已撤销", tone: "muted" };
   if (settings.mode !== "live" || g.endpoint !== settings.mcpUrl) return { text: "已暂停", tone: "muted" };
-  if (g.events[0]?.result === "denied") return { text: "调用受限", tone: "warn" };
-  if (g.events[0]?.result === "failed") return { text: "调用失败", tone: "warn" };
-  if (g.verified) return { text: "已验证", tone: "ok" };
-  if (g.installedAt) return { text: "待验证", tone: "pending" };
+  if (g.online) return { text: "MCP 在线", tone: "ok" };
+  if (g.monitored) return { text: "MCP 离线", tone: "muted" };
+  if (g.lastHandshake || g.verified) return { text: "等待会话上报", tone: "pending" };
+  if (g.installedAt) return { text: "等待首次连接", tone: "pending" };
   return { text: "待接入", tone: "pending" };
 }
 export function sameGroup(grants: Member[], endpoint: string, group: string) {

@@ -2,11 +2,11 @@
 
 在本机写入、检索和核对 Graphiti 记忆。Apple Silicon 工程预览提供桌面服务中心，可创建带本地模型的新库，也可连接已有的 Graphiti MCP。网页和桌面共用控制台服务。已有库的默认连接地址为 `http://127.0.0.1:8765/mcp`。
 
-Mac 服务中心的「模型设置」可选择本机托管、自建兼容服务、OpenAI 或阿里云百炼。本机托管自动准备模型，自建服务可填写自己的端点，第三方预设提供连接地址、推荐模型和 API Key 输入栏。界面可分别测试抽取与向量模型。[下载 Mac 工程预览](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.9) · [模型预设及接入说明](docs/PACKAGING.md#在-mac-服务中心选择模型)
+Mac 服务中心的「模型设置」可选择本机托管、自建兼容服务、OpenAI 或阿里云百炼。本机托管自动准备模型，自建服务可填写自己的端点，第三方预设提供连接地址、推荐模型和 API Key 输入栏。界面可分别测试抽取与向量模型。[下载 Mac 工程预览](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.10) · [模型预设及接入说明](docs/PACKAGING.md#在-mac-服务中心选择模型)
 
 工作台从「我的记忆库」打开。可以直接搜索、写入或点开最近记忆查看来源；按 ⌘K（Windows 和 Linux 用 Ctrl+K）可从其他页面回到搜索框。
 
-打开「客户端接入」，选择 Codex、Claude、Cursor、Gemini CLI、GitHub Copilot CLI 或 OpenCode v2。其他支持本机 MCP（stdio）的 Agent 可按名称逐个添加。它们共用默认记忆分组，每个连接默认只读，可单独授权写入。通过 SSH 使用 Mac 时，「从终端接入」提供同一份连接列表。多角色管理可在「高级选项」开启。[Agent 接入与权限说明](docs/SERVICE-AND-CLIENTS.md#多-agent-接入的演进)
+打开「客户端接入」，搜索 Codync 目录中的 Agent。选择本机客户端可按其原生方式注册 MCP。选择单个 ACP Bot 可创建专用启动器，供目标 Bot 使用。同一款 Agent 的多个 Bot 可以分别命名、授权并查看 MCP 在线状态和最近调用。个人模式默认只读，终端与图形界面共用名单。[Agent 接入与权限说明](docs/SERVICE-AND-CLIENTS.md#多-agent-接入的演进)
 
 规格见 [docs/PRD.md](docs/PRD.md)。许可证是 MIT。
 
@@ -79,7 +79,7 @@ npm run dev
 
 `npm run build && npm start` 会在 `127.0.0.1:4177` 同时提供界面和 API。开发时用 `npm run dev`，界面在 `http://127.0.0.1:5173`。
 
-Mac 工程预览提供 DMG、校验和与实测截图。[下载工程预览](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.9) · [安装与构建](docs/PACKAGING.md)
+Mac 工程预览提供 DMG、校验和与实测截图。[下载工程预览](https://github.com/a523959108-rgb/graphiti-UI/releases/tag/v0.1.0-mac-preview.10) · [安装与构建](docs/PACKAGING.md)
 
 ## 截至某日、收藏查询与复制证据
 

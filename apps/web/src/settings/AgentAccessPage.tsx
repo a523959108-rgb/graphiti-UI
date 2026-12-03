@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Settings } from "@graphiti-ui/domain";
+import { agentMethod, usesAcp, type Settings } from "@graphiti-ui/domain";
 import { api } from "../api";
 import { AddAgentDialog, type NewAgent } from "./AddAgentDialog";
 import { AgentMember, Avatar, State } from "./AgentMember";
@@ -23,6 +23,8 @@ export function AgentAccessPage({ settings, changeLibrary }: { settings: Setting
   const [listError, setListError] = useState("");
   const [setup, setSetup] = useState({ id: "", message: "", manual: false });
   const [catalog, setCatalog] = useState<{ clients: { id: Client; installed: boolean | null }[]; terminal: string } | null>(null);
+  const [clientQuery, setClientQuery] = useState("");
+  const [showAll, setShowAll] = useState(false);
   const [catalogError, setCatalogError] = useState("");
   const seq = useRef(0);
   const submitting = useRef(false);
@@ -47,6 +49,9 @@ export function AgentAccessPage({ settings, changeLibrary }: { settings: Setting
   }, []);
   const detected = new Set(catalog?.clients.filter(c => c.installed).map(c => c.id));
   const choices = (Object.keys(clients) as Client[]).sort((a,b) => Number(detected.has(b)) - Number(detected.has(a)));
+  const search = clientQuery.trim().toLowerCase();
+  const matches = choices.filter(id => (id + " " + clients[id]).toLowerCase().includes(search));
+  const visible = search || showAll ? matches : choices.filter((id, i) => i < 5 || detected.has(id) || id === "custom");
   const all = members ?? [];
   const current = all.filter(g => Boolean(g.revoked) === archive);
   const groups = [...new Set(current.map(g => g.group))].sort();
@@ -87,7 +92,7 @@ export function AgentAccessPage({ settings, changeLibrary }: { settings: Setting
       }
       ++seq.current;
       setMembers(old => [grant, ...(old ?? []).filter(g => g.id !== grant.id)]);
-      setSetup({ id: grant.id, message: feedback, manual: !install });
+      setSetup({ id: grant.id, message: feedback, manual: !install || usesAcp(input.client, input.via) });
       setAdding(null); select(grant, true); await refresh();
     } catch (e) { setError(message(e)); await refresh(); }
     finally { setBusy(false); submitting.current = false; }
@@ -102,10 +107,14 @@ export function AgentAccessPage({ settings, changeLibrary }: { settings: Setting
     {!members ? !listError && <p role="status">正在读取连接…</p> :
       personalStart ? <section className="am-first">
         <h3>选择要连接的客户端</h3><p>{live ? "接入后，就能直接在对话里查找你的记忆。" : "先连接实时记忆库，再选择客户端。"}</p>
-        <div className="am-client-choices">{choices.map(client =>
+        <input className="am-agent-search" type="search" aria-label="搜索可接入的 Agent" placeholder="搜索 Agent 名称" value={clientQuery} onChange={e => setClientQuery(e.target.value)}/>
+        <div className="am-client-choices">{visible.map(client =>
           <button key={client} aria-label={clients[client]} disabled={!live || savingMode} onClick={() => add(settings.groupId, client)}>
             <span className="am-avatar" data-client={client} aria-hidden="true">{client === "custom" ? "+" : clients[client][0]}</span>
-            <span className="am-choice-name">{clients[client]}{detected.has(client) && <small>已在本机找到</small>}</span><span aria-hidden="true">›</span></button>)}</div>
+            <span className="am-choice-name">{clients[client]}<small>{detected.has(client) ? "本机已找到 · " : ""}{agentMethod(client)}</small></span><span aria-hidden="true">›</span></button>)}</div>
+        {!visible.length && <p role="status">没有匹配的 Agent。支持 stdio 的客户端可选择「其他 MCP Agent」。</p>}
+        {search && !visible.length && <button className="text-button" disabled={!live} onClick={() => add(settings.groupId, "custom")}>连接其他 MCP Agent</button>}
+        {!search && <button className="text-button" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? "收起目录" : "查看全部 " + choices.length + " 个选项"}</button>}
         {archived > 0 && <button className="text-button" onClick={() => filterArchived(true)}>查看已撤销的连接（{archived}）</button>}
       </section> : <div className="am-workbench" data-detail={inDetail && !!member}>
         <section className="am-list" aria-label={roles ? "成员名单" : "连接列表"}>
@@ -117,7 +126,7 @@ export function AgentAccessPage({ settings, changeLibrary }: { settings: Setting
             {groups.map(g => <option key={g}>{g}</option>)}</select>}</div>
           <div className="am-rows">{filtered.map(g =>
             <button id={"member-" + g.id} className="am-row" key={g.id} aria-current={member?.id === g.id ? "true" : undefined} onClick={() => select(g)}>
-              <Avatar member={g}/><span className="am-identity"><strong>{roles ? g.name : clientName(g)}</strong><small>{roles ? clients[g.client] + " · " : g.name !== clientName(g) ? g.name + " · " : ""}{g.group}</small></span>
+              <Avatar member={g}/><span className="am-identity"><strong>{roles ? g.name : clientName(g)}</strong><small>{roles ? clients[g.client] + " · " : g.via === "acp" ? clients[g.client] + " · " : g.name !== clientName(g) ? g.name + " · " : ""}{g.group}</small></span>
               <State member={g} settings={settings}/></button>)}</div>
           {!filtered.length && <div className="am-empty"><strong>{current.length ? "没有匹配的成员" : archive ? "没有已撤销的连接" : "还没有 Agent 成员"}</strong>
             {current.length ? <button className="text-button" onClick={() => { setQuery(""); setScope("*"); }}>清除筛选</button> :

@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { buildAddMemoryArgs, buildEpisodeQuery, buildFactQuery, normalizeMcpUrl, SettingsError } from "@graphiti-ui/domain";
 import { AgentAccess, PersonalConnectionExists, agentServerName, digest, type AgentGrant } from "./agentAccess.js";
-import { clientCatalog, clientConfig, installClient, terminalCommand } from "./agentInstall.js";
+import { clientCatalog, clientConfig, installClient, removeLauncher, terminalCommand } from "./agentInstall.js";
 import { submitMemory, type MemoryReceiptDeps } from "./memoryReceipt.js";
 import { fetchTransport, McpClient } from "./mcpClient.js";
 
@@ -46,7 +46,9 @@ export function mountAgentRoutes(app: Hono, store: AgentAccess, deps: Omit<Memor
   app.use("/api/agent*", bodyLimit({ maxSize: 512 * 1024 }));
   app.get("/api/agents/clients", async c => c.json({ clients: await clientCatalog(),
     terminal: terminalCommand(new URL(c.req.url).port || "80") }));
-  app.get("/api/agents", c => c.json({ grants: store.list(), rolesEnabled: store.rolesEnabled }));
+  app.get("/api/agents", c => c.json({ grants: store.list().map(g => ({
+    ...g, paused: deps.settings.current.mode !== "live" || g.endpoint !== deps.settings.current.mcpUrl,
+  })), rolesEnabled: store.rolesEnabled }));
   app.post("/api/agents/preferences", async c => {
     const { rolesEnabled } = object(await c.req.json());
     if (typeof rolesEnabled !== "boolean") return c.json({ error: "请选择是否启用多角色管理" }, 400);
@@ -65,7 +67,10 @@ export function mountAgentRoutes(app: Hono, store: AgentAccess, deps: Omit<Memor
     }
   });
   app.post("/api/agents/:id/revoke", async c => {
-    await store.revoke(c.req.param("id")); return c.json({ ok: true });
+    const id = c.req.param("id");
+    await store.revoke(id);
+    await removeLauncher(store.get(id)!, store.ticket(id));
+    return c.json({ ok: true });
   });
   app.get("/api/agents/:id/config", c => {
     const g = store.get(c.req.param("id"));
@@ -76,7 +81,8 @@ export function mountAgentRoutes(app: Hono, store: AgentAccess, deps: Omit<Memor
     const g = store.get(c.req.param("id"));
     if (!g || g.revoked) return c.json({ error: "授权不可用" }, 404);
     await installClient(g, store.ticket(g.id));
-    await store.markInstalled(g.id);
+    try { await store.markInstalled(g.id); }
+    catch (error) { await removeLauncher(g, store.ticket(g.id)); throw error; }
     return c.json({ ok: true });
   });
   app.post("/api/agent-mcp", async c => {
@@ -87,12 +93,23 @@ export function mountAgentRoutes(app: Hono, store: AgentAccess, deps: Omit<Memor
     const result = (value: unknown) => c.json({ jsonrpc: "2.0", id, result: value });
     const fail = (code: number, message: string) => c.json({ jsonrpc: "2.0", id, error: { code, message } });
     if (rpc.jsonrpc !== "2.0" || typeof rpc.method !== "string") return fail(-32600, "请求无效");
-    if (rpc.id === undefined && rpc.method.startsWith("notifications/")) return c.body(null, 202);
+    const header = c.req.header("X-Graphiti-Session") ?? "";
+    const session = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(header) ? header : undefined;
+    if (rpc.id === undefined && rpc.method.startsWith("notifications/")) {
+      if (session && rpc.method === "notifications/graphiti/closed") store.disconnect(g.id, session);
+      return c.body(null, 202);
+    }
     const tools = g.access === "write" ? [...reads, write] : reads;
-    if (rpc.method === "initialize") return result({ protocolVersion: "2025-06-18", capabilities: { tools: {} },
+    if (rpc.method === "initialize") {
+      await store.handshake(g.id, session);
+      return result({ protocolVersion: "2025-06-18", capabilities: { tools: {} },
       serverInfo: { name: agentServerName(g), title: g.name, version: "1.0.0" },
       instructions: "「" + g.name + "」可使用记忆分组 " + g.group + "，权限为" + (g.access === "read" ? "只读" : "读写") });
-    if (rpc.method === "ping") return result({});
+    }
+    if (rpc.method === "ping") {
+      if (session && !store.heartbeat(g.id, session)) c.header("X-Graphiti-Reinitialize", "1");
+      return result({});
+    }
     if (rpc.method === "tools/list") return result({ tools });
     if (rpc.method !== "tools/call") return fail(-32601, "方法不可用");
     const params = object(rpc.params);

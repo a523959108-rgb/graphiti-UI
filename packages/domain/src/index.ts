@@ -1,4 +1,4 @@
-export { agentClients, canInstallAgent, isAgentClient, type AgentClient } from "./agentClients.js";
+export { agentClients, agentMethod, supportsAcp, usesAcp, jsonAgentFiles, canInstallAgent, isAgentClient, type AgentClient } from "./agentClients.js";
 export { LoopbackError, McpCallError, SettingsError, ToolDeniedError } from "./errors.js";
 export { assertBindHost, assertLoopbackUrl, normalizeMcpUrl } from "./loopback.js";
 export { isSensitiveField, redact, stripSensitive } from "./redact.js";

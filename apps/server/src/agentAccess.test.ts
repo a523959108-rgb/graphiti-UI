@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
-import { DEFAULT_SETTINGS, SampleMemory } from "@graphiti-ui/domain";
+import { agentClients, jsonAgentFiles, supportsAcp, DEFAULT_SETTINGS, SampleMemory } from "@graphiti-ui/domain";
 import { AgentAccess } from "./agentAccess.js";
 import { clientCatalog, clientConfig } from "./agentInstall.js";
 import { mountAgentRoutes } from "./agentRoutes.js";
@@ -101,6 +103,85 @@ describe("Agent access", () => {
       expect((await request("/api/agents/" + g.id + "/install", {})).status).toBe(200);
       const config = JSON.parse(await readFile(file, "utf8"));
       expect(config).toMatchObject({ other: true, mcpServers: { local: { command: "existing" }, [g.serverName]: { args: expect.arrayContaining([store.ticket(g.id)]) } } });
+    } finally { home.mockRestore(); }
+  });
+  it("tracks the authenticated MCP sessions independently of installation and tool activity", async () => {
+    const a = await grant("read"), b = await grant("read");
+    const send = (token: string, session: string, method: string) => app.request("http://127.0.0.1:4177/api/agent-mcp", {
+      method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json", "x-graphiti-session": session },
+      body: JSON.stringify({ jsonrpc: "2.0", ...(method.startsWith("notifications/") ? {} : { id: 1 }), method }),
+    });
+    const first = randomUUID(), second = randomUUID();
+    const row = (id: string) => store.list().find(g => g.id === id)!;
+    await send(a.token, first, "ping");
+    expect(row(a.g.id).online).toBe(false);
+    await send(a.token, first, "initialize");
+    await send(a.token, second, "initialize");
+    expect(row(a.g.id)).toMatchObject({ online: true, installedAt: null, verified: null, events: [] });
+    expect(row(b.g.id).online).toBe(false);
+    await send(a.token, first, "notifications/graphiti/closed");
+    expect(row(a.g.id).online).toBe(true);
+    await send(a.token, second, "notifications/graphiti/closed");
+    expect(row(a.g.id)).toMatchObject({ online: false, lastHandshake: expect.any(String) });
+    await load();
+    expect(row(a.g.id).online).toBe(false);
+    expect((await send(a.token, second, "ping")).headers.get("X-Graphiti-Reinitialize")).toBe("1");
+    await send(a.token, second, "initialize");
+    expect(row(a.g.id).online).toBe(true);
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 46_000);
+    try { expect(row(a.g.id).online).toBe(false); } finally { now.mockRestore(); }
+    await store.revoke(a.g.id);
+    expect((await send(a.token, first, "initialize")).status).toBe(401);
+  });
+  it("installs a selected native preset without touching any other client's configuration", async () => {
+    const home = vi.spyOn(os, "homedir").mockReturnValue(dir);
+    try {
+      const g = await store.create({ client: "factory-droid", name: "Droid", group: "scope", access: "read" }, endpoint);
+      await mkdir(path.join(dir, ".factory"));
+      const file = path.join(dir, jsonAgentFiles["factory-droid"]!);
+      await writeFile(file, JSON.stringify({ mcpServers: { keep: { command: "keep" } }, preference: 1 }));
+      expect((await request("/api/agents/" + g.id + "/install", {})).status).toBe(200);
+      expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({ preference: 1,
+        mcpServers: { keep: { command: "keep" }, [g.serverName]: { type: "stdio", args: expect.arrayContaining([store.ticket(g.id)]) } } });
+      await expect(stat(path.join(dir, jsonAgentFiles["qwen-code"]!))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally { home.mockRestore(); }
+  });
+  it("launches a scoped ACP peer, preserves other MCPs, handles reloads and revokes one bot", async () => {
+    const home = vi.spyOn(os, "homedir").mockReturnValue(dir);
+    try {
+      const make = (name: string) => store.create({ name, client: "goose", via: "acp", group: "scope", access: "read", personal: true }, endpoint);
+      const a = await make("Research"), b = await make("Review");
+      await expect(make("Research")).rejects.toThrow();
+      await expect(store.create({ name:"bad", client:"claude-desktop", via:"acp", access:"read", group:"scope" }, endpoint)).rejects.toThrow();
+      for (const g of [a,b]) expect((await request("/api/agents/" + g.id + "/install", {})).status).toBe(200);
+      const launcher = clientConfig(store.get(a.id)!, store.ticket(a.id)).text;
+      expect(launcher).toBe(path.join(dir, ".local/bin/graphiti-agent-" + a.id));
+      const bin = path.join(dir, "goose");
+      await writeFile(bin, "#!/bin/sh\nexec cat\n", {mode: 0o700});
+      const requests = ["initialize", "session/new", "session/load"].map((method, id) => ({
+        jsonrpc: "2.0", id, method, params: { mcpServers: [{ name: "keep" }] },
+      }));
+      const child = execFile(launcher, [], {env: {...process.env, PATH: dir + path.delimiter + process.env.PATH}});
+      const output = new Promise<string>((resolve,reject) => {
+        let text = "";
+        child.stdout!.on("data", data => { text += data; });
+        child.once("error", reject);
+        child.once("close", code => code === 0 ? resolve(text) : reject(Error("ACP launcher failed " + code)));
+      });
+      child.stdin!.end(requests.map(v => JSON.stringify(v)).join("\n") + "\n");
+      const messages = (await output).trim().split("\n").map(line => JSON.parse(line));
+      expect(messages[0]).toEqual(requests[0]);
+      for (const m of messages.slice(1)) {
+        expect(m.params.mcpServers).toEqual([{name:"keep"}, {name:a.serverName, command:process.execPath,
+          args:[expect.stringContaining("agent-bridge.cjs"),store.ticket(a.id)], env:[]}]);
+        expect(JSON.stringify(m)).not.toContain(b.id);
+      }
+      expect((await request("/api/agents/" + a.id + "/revoke", {})).status).toBe(200);
+      await expect(stat(launcher)).rejects.toMatchObject({code:"ENOENT"});
+      expect(await stat(clientConfig(store.get(b.id)!, store.ticket(b.id)).text)).toBeTruthy();
+      for (const client of Object.keys(agentClients) as (keyof typeof agentClients)[]) if (supportsAcp(client)) {
+        expect(clientConfig({...store.get(b.id)!,client,via:"acp",installedAt:null}, store.ticket(b.id)).text).toContain("acp-memory.cjs");
+      }
     } finally { home.mockRestore(); }
   });
   it("binds identities to a library and group, filters returned records and independently revokes", async () => {
