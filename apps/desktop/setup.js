@@ -1,6 +1,7 @@
 const id = name => document.getElementById(name);
 const call = (action, data) => window.services.call(action, data);
 let settings, localBusy=false;
+let feedback=null;
 function tab(models) {
   id('models').hidden=!models; id('home').hidden=models;
   id('modelsTab').setAttribute('aria-current',models?'page':'false');
@@ -27,23 +28,38 @@ function keyHint() {
 async function refresh() {
   const s=await call('status');
   const busy=localBusy||s.busy;
-  id('status').textContent=s.progress;
+  document.body.dataset.ready=String(s.ready);
+  id('connectionState').textContent=busy?'正在处理':s.ready?'控制台已启动':'尚未启动';
+  const onModels=!id('models').hidden;
+  const currentFeedback=feedback?.models===onModels ? feedback : null;
+  const message=currentFeedback?.text || (!onModels || busy ? s.progress : '');
+  const visible=currentFeedback || busy || !['工作台已就绪','请选择要使用的记忆库','本地记忆服务已就绪'].includes(message);
+  const next=visible ? message : '';
+  if (id('status').textContent!==next) id('status').textContent=next;
+  document.body.dataset.feedback=currentFeedback?.kind || '';
   const labels={start:'本机托管模型',existing:'已有 Graphiti',external:'自建或第三方模型'};
-  id('active').textContent=s.ready?(labels[s.currentMode]||'记忆工作台'):'记忆工作台';
-  id('readyTitle').textContent=s.ready?'工作台已就绪':'选择记忆库';
-  for(const name of ['existing','start','provider','test','apply']) id(name).disabled=busy;
+  id('active').textContent=s.ready?(labels[s.currentMode]||'记忆工作台'):'首次使用可直接安装本机模型，也可接入已有服务。';
+  id('readyTitle').textContent=s.ready?'工作台已就绪':'设置你的记忆库';
+  for(const name of ['existing','start','provider','test','apply','key','chat','embedding','url']) id(name).disabled=busy;
   for(const name of ['desktop','browser']) id(name).disabled=!s.ready||busy;
   id('pause').hidden=!s.downloading;
 }
 async function act(action,data) {
-  localBusy=true;
-  try {await refresh();await call(action,data);return true;}
-  catch(error){id('status').textContent=error.message;return false;}
+  const models=!id('models').hidden;
+  localBusy=true;feedback=null;
+  try {
+    await refresh();const result=await call(action,data);
+    if (action==='test') feedback={models,kind:'success',text:'抽取模型和向量模型连接成功 · '+result.dimensions+' 维'};
+    return true;
+  }
+  catch(error){feedback={models,kind:'error',text:error.message.replace(/^Error invoking remote method .*?Error: /,'')};return false;}
   finally {localBusy=false; await refresh();}
 }
 for(const name of ['start','pause','existing','logs','browser','desktop']) id(name).onclick=()=>act(name);
-id('homeTab').onclick=()=>tab(false);id('modelsTab').onclick=()=>tab(true);
-id('provider').onchange=renderProvider; id('url').oninput=()=>{id('key').value='';keyHint();};
+id('homeTab').onclick=()=>{tab(false);void refresh();};
+id('modelsTab').onclick=()=>{tab(true);void refresh();};
+id('profile').oninput=()=>{if(feedback){feedback=null;void refresh();}};
+id('provider').onchange=()=>{feedback=null;renderProvider();void refresh();}; id('url').oninput=()=>{id('key').value='';keyHint();};
 function payload(){return Object.fromEntries(['provider','url','chat','embedding','key'].map(k=>[k,id(k).value]));}
 id('test').onclick=()=>act('test',payload());
 id('profile').onsubmit=async event=>{

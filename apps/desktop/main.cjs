@@ -34,11 +34,11 @@ async function handleSetup(event, action, input) {
   if (action === 'logs') return shell.openPath(manager.root);
   if (['start','existing','external','test'].includes(action)) {
     if (busy) throw Error('另一项操作正在进行。');
+    const previousProgress = progress;
     busy = true;
     try {
       const result = await manager.start(action,input);
       if (action === 'test') {
-        progress = '抽取模型和向量模型连接成功 · ' + result.dimensions + ' 维';
         return result;
       }
       endpoint = result;
@@ -47,7 +47,10 @@ async function handleSetup(event, action, input) {
     } catch (error) {
       progress = error.message;
       throw Error(progress);
-    } finally { busy = false; }
+    } finally {
+      if (action === 'test') progress = previousProgress;
+      busy = false;
+    }
     return;
   }
   if (!endpoint) throw Error('请先启动控制台服务');
