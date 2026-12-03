@@ -72,6 +72,7 @@ id('profile').onsubmit=async event=>{
 (async()=>{
   settings=await call('modelForm');
   for(const [value,preset] of Object.entries(settings.presets)) id('provider').add(new Option(preset.name,value));
-  if(settings.saved) id('provider').value=settings.saved.provider;
+  const savedProvider=settings.saved?.provider;
+  id('provider').value=Object.hasOwn(settings.presets,savedProvider) ? savedProvider : 'managed';
   renderProvider();await refresh();setInterval(refresh,800);
 })().catch(()=>{id('status').textContent='无法读取服务中心配置，请重新打开应用。';});
