@@ -22,6 +22,7 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "workbench-preload.cjs",
       "setup.*",
       "managed/service.cjs",
       "managed/models.cjs",

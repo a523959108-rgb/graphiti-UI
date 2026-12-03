@@ -5,7 +5,9 @@ const {createManager} = require('./managed/service.cjs');
 
 const setupFile = path.join(__dirname, 'setup.html');
 const setupPage = pathToFileURL(setupFile).href;
+const workbenchOrigins = new WeakMap();
 let setupWindow;
+let setupReady;
 let manager;
 let progress = '请选择要使用的记忆库';
 let endpoint;
@@ -14,8 +16,9 @@ let busy = false;
 
 function showSetup() {
   if (setupWindow && !setupWindow.isDestroyed()) {
+    if (setupWindow.isMinimized()) setupWindow.restore();
     setupWindow.show();
-    return;
+    return setupReady;
   }
   setupWindow = new BrowserWindow({
     width: 920, height: 760, title: 'Graphiti 服务中心',
@@ -23,7 +26,8 @@ function showSetup() {
   });
   setupWindow.webContents.setWindowOpenHandler(() => ({action:'deny'}));
   setupWindow.webContents.on('will-navigate', (event, target) => { if (target !== setupPage) event.preventDefault(); });
-  setupWindow.loadFile(setupFile);
+  setupReady = setupWindow.loadFile(setupFile);
+  return setupReady;
 }
 
 async function handleSetup(event, action, input) {
@@ -56,12 +60,14 @@ async function handleSetup(event, action, input) {
   if (!endpoint) throw Error('请先启动控制台服务');
   if (action === 'browser') return shell.openExternal(endpoint);
   if (action !== 'desktop') throw Error('未知操作');
+  const origin = new URL(endpoint).origin;
   const workbench = new BrowserWindow({
-    width: 1280, height: 840, webPreferences: {sandbox:true, contextIsolation:true, nodeIntegration:false}
+    width: 1280, height: 840, webPreferences: {preload: path.join(__dirname, 'workbench-preload.cjs'), sandbox:true, contextIsolation:true, nodeIntegration:false}
   });
+  workbenchOrigins.set(workbench.webContents, origin);
   workbench.webContents.setWindowOpenHandler(() => ({action:'deny'}));
   workbench.webContents.on('will-navigate', (event,target) => {
-    if (new URL(target).origin !== endpoint) event.preventDefault();
+    if (new URL(target).origin !== origin) event.preventDefault();
   });
   await workbench.loadURL(endpoint);
 }
@@ -78,6 +84,19 @@ else {
       progress='工作台已就绪';
     }
     ipcMain.handle('setup', handleSetup);
+    ipcMain.handle('workbench:open-model-settings', async event => {
+      const frame = event.senderFrame;
+      const origin = workbenchOrigins.get(event.sender);
+      if (!origin || !frame || frame !== event.sender.mainFrame || new URL(frame.url).origin !== origin) {
+        throw Error('无权打开模型设置');
+      }
+      await showSetup();
+      const center = setupWindow;
+      if (!center.isDestroyed()) {
+        center.webContents.send('setup:show-models');
+        center.focus();
+      }
+    });
     showSetup();
   });
   app.on('window-all-closed', () => app.quit());

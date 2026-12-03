@@ -1,0 +1,75 @@
+.settings-page { max-width: 800px; }
+.settings-sections {
+  display: flex; gap: 24px; margin-bottom: 22px;
+  border-bottom: 1px solid var(--line);
+}
+.settings-sections button {
+  border: 0; border-bottom: 2px solid transparent; padding: 9px 2px;
+  background: transparent; color: var(--muted); cursor: pointer; font-size: 14px;
+}
+.settings-sections button[aria-current="page"] { border-bottom-color: var(--accent); color: var(--accent); font-weight: 600; }
+.settings-page :is(button, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.connection-form { border: 1px solid var(--line); background: var(--card); border-radius: var(--radius); }
+.connection-title { color: var(--ink); font-size: 18px; line-height: 1.4; margin: 22px 24px 17px; }
+.connection-form fieldset { border: 0; min-width: 0; margin: 0; }
+.connection-body { padding: 0 24px; }
+.connection-modes { padding: 0; }
+.connection-modes legend, .connection-form label { padding: 0; font-size: 13px; font-weight: 500; color: var(--ink-soft); }
+.mode-picker {
+  display: inline-flex; align-items: center; padding: 3px; margin-top: 6px;
+  border-radius: 8px; background: var(--surface-recessed); border: 1px solid var(--line);
+}
+.mode-picker label { position: relative; cursor: pointer; }
+.mode-picker input { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; }
+.mode-picker span { padding: 5px 16px; border-radius: 5px; line-height: 22px; color: var(--muted); }
+.mode-picker input:checked + span { background: var(--card); color: var(--accent); font-weight: 600; box-shadow: 0 1px 3px #20232a24; }
+.mode-picker input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+.connection-form .field-note, .connection-advanced summary small {
+  color: var(--muted); font-weight: 400; font-size: 13px; line-height: 1.55;
+}
+.connection-form .field-note { margin: 5px 0 0; }
+.connection-fields, .annotation-fields {
+  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 16px; align-items: start; margin: 18px 0 22px;
+}
+.connection-form label { min-width: 0; align-content: start; }
+.connection-form input:not([type="radio"]) { height: 40px; }
+.connection-form :is(input:not([type="radio"]), textarea) {
+  min-width: 0; font-family: var(--mono); font-size: 13px;
+}
+.connection-form h4 { margin: 0; font-size: 14px; font-weight: 600; }
+.connection-models {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 20px;
+  padding: 17px 0; border-block: 1px solid var(--line);
+}
+.connection-models .field-note { margin-top: 3px; }
+.connection-advanced summary {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 56px;
+  padding: 12px 2px; cursor: pointer; list-style: none; font-size: 14px; font-weight: 600;
+}
+.connection-advanced summary::-webkit-details-marker { display: none; }
+.connection-advanced summary::after {
+  content: ""; width: 7px; height: 7px; margin: 0 5px 3px auto;
+  border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg);
+}
+.connection-advanced[open] summary::after { transform: rotate(225deg); margin-bottom: -3px; }
+.advanced-fields { display: grid; gap: 14px; padding: 0 0 20px; }
+.advanced-fields #command-note { margin-top: -10px; }
+.model-annotations { padding-top: 14px; border-top: 1px solid var(--line); }
+.annotation-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 12px 0 0; }
+.connection-footer {
+  display: flex; gap: 8px 14px; align-items: center; justify-content: flex-end; flex-wrap: wrap;
+  border-top: 1px solid var(--line); padding: 13px 24px; background: var(--card-hover);
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+.connection-footer .field-note { margin: 0; }
+.connection-error { color: var(--danger); font-size: 13px; overflow-wrap: anywhere; }
+@media (max-width: 650px) {
+  .settings-sections { margin-bottom: 16px; }
+  .connection-title { margin: 17px 16px 13px; }
+  .connection-body { padding: 0 16px; }
+  .connection-fields, .annotation-fields { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .connection-footer { padding: 12px 16px; }
+  .settings-sections button, .connection-form button, .mode-picker span { min-height: 44px; }
+  .mode-picker span { display: grid; align-items: center; }
+}

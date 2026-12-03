@@ -58,6 +58,7 @@ async function act(action,data) {
 for(const name of ['start','pause','existing','logs','browser','desktop']) id(name).onclick=()=>act(name);
 id('homeTab').onclick=()=>{tab(false);void refresh();};
 id('modelsTab').onclick=()=>{tab(true);void refresh();};
+window.services.onOpenModels(() => { tab(true); id('modelsTab').focus(); void refresh(); });
 id('profile').oninput=()=>{if(feedback){feedback=null;void refresh();}};
 id('provider').onchange=()=>{feedback=null;renderProvider();void refresh();}; id('url').oninput=()=>{id('key').value='';keyHint();};
 function payload(){return Object.fromEntries(['provider','url','chat','embedding','key'].map(k=>[k,id(k).value]));}

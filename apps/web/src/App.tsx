@@ -14,7 +14,7 @@ import type { ReviewBundle } from "./review/handoff";
 import { ReviewPage } from "./review/ReviewPage";
 import type { TimelineBundle } from "./timeline/handoff";
 import { TimelinePage } from "./timeline/TimelinePage";
-import { SourceAliasPage } from "./settings/SourceAliasPage";
+import { SettingsPage } from "./settings/SettingsPage";
 import { StatusPage } from "./pages/StatusPage";
 import { DispatchPage } from "./dispatch/DispatchPage";
 import { WritePage } from "./pages/WritePage";
@@ -43,12 +43,10 @@ export function App() {
   const timelineNonceRef = useRef(0);
 
   const refreshStatus = useCallback(async () => {
-    const [nextSettings, nextStatus] = await Promise.all([
-      api<Settings>("/api/settings"),
-      api<StatusReport>("/api/status"),
+    await Promise.all([
+      api<Settings>("/api/settings").then(setSettings),
+      api<StatusReport>("/api/status").then(setStatus),
     ]);
-    setSettings(nextSettings);
-    setStatus(nextStatus);
     setError(null);
   }, []);
 
@@ -143,10 +141,7 @@ export function App() {
               status={status}
               error={error}
               onRefresh={refreshStatus}
-              onSettings={async (next) => {
-                await api("/api/settings", { method: "PUT", body: JSON.stringify(next) });
-                await refreshStatus();
-              }}
+              onOpenSettings={() => navigate("settings")}
             />
           ) : null}
           {page === "query" ? (
@@ -164,7 +159,14 @@ export function App() {
           ) : null}
           {page === "review" ? <ReviewPage bundle={reviewBundle} onOpenGraph={openGraph} /> : null}
           {page === "timeline" ? <TimelinePage bundle={timelineBundle} onOpenGraph={openGraph} /> : null}
-          {page === "settings" ? <SourceAliasPage /> : null}
+          {page === "settings" && <SettingsPage settings={settings} error={error}
+            onRefresh={() => refreshStatus().catch(caught => setError(caught instanceof Error ? caught.message : "读取失败"))}
+            onSave={async (next) => {
+              const saved = await api<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(next) });
+              setSettings(saved);
+              void refreshStatus().catch(() => setError("设置已保存。服务状态暂时无法刷新。"));
+            }}
+          />}
         </main>
       </div>
     </div>
